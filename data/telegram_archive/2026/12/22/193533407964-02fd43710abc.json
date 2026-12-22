@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "193533407964-02fd43710abc",
+  "sent_at": "2026-12-22T19:35:33.407945+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "🔐 NEXUS SMC | وضعیت آخرین پنجره مجاز بازار\n🔴 پنجره باز | SELL مجاز\nهر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز SELL است.\nمنبع: آخرین snapshot موتور دوم؛ داده قدیمی یا نامعتبر هرگز مجوز باز محسوب نمی‌شود.",
+  "caption": "",
+  "telegram_message_id": 482,
+  "telegram_date": 1797968131,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}
