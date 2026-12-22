@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from .fatigue_guard import evaluate_hourly_fatigue
+from .engine1 import _rsi_signal_pair
 
 
 SCHEMA_VERSION = "nexus.engine2.smc-selection.v5"
@@ -67,13 +68,27 @@ class TrendIntelligenceEngine:
         smc = btc.get("smc_30m_latest_breakout") or {}
         event = smc.get("event") or {}
         direction = str(smc.get("direction") or event.get("direction") or "").lower()
-        fatigue = evaluate_hourly_fatigue(_hourly_candles(btc), direction)
+        candles_1h = _hourly_candles(btc)
+        fatigue = evaluate_hourly_fatigue(candles_1h, direction)
         fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
+        rsi_value, rsi_signal = _rsi_signal_pair(candles_1h)
+        rsi_available = rsi_value is not None and rsi_signal is not None
+        rsi_aligned = bool(
+            rsi_available and (
+                rsi_value > rsi_signal if direction == "bullish" else
+                rsi_signal > rsi_value if direction == "bearish" else False
+            )
+        )
         smc_ok = smc.get("status") == "ok" and direction in ("bullish", "bearish")
-        valid = smc_ok and fatigue_ok
+        valid = smc_ok and fatigue_ok and rsi_aligned
         return {
             "active": valid, "direction": direction if valid else None,
             "hourly_fatigue_guard": fatigue, "fatigue_allowed": fatigue_ok,
+            "rsi_1h": {"status": "ok" if rsi_available else "unknown",
+                       "value": round(rsi_value, 4) if rsi_value is not None else None,
+                       "signal": round(rsi_signal, 4) if rsi_signal is not None else None,
+                       "allowed": rsi_aligned, "timeframe": "1h",
+                       "rule": "BUY: RSI above SMA9 signal; SELL: RSI below SMA9 signal"},
             "stage": "smc_breakout" if valid else "unknown",
             "stage_fa": "شکست SMC نیم‌ساعته" if valid else "نامشخص",
             "timeframe": "30m", "source": "Scanner-1 LuxAlgo SMC latest BTC breakout",
@@ -82,7 +97,8 @@ class TrendIntelligenceEngine:
             "last_closed_candle_time": event.get("candle_time"),
             "rejection_reasons": [] if valid else (
                 ["btc_30m_smc_breakout_unavailable"] if not smc_ok else
-                ["btc_hourly_fatigue_blocked_or_unknown"]
+                ["btc_hourly_fatigue_blocked_or_unknown"] if not fatigue_ok else
+                ["btc_hourly_rsi_signal_misaligned_or_unknown"]
             ),
             "confidence": None,
         }
@@ -191,7 +207,7 @@ class TrendIntelligenceEngine:
                 "active": gate_active,
                 "dominant_direction": direction if gate_active else None,
                 "timeframe": "30m", "source": "latest BTC SMC breakout",
-                "policy": "The latest valid BTC 30m SMC breakout and healthy, available BTC 1H fatigue guard set direction permission; each asset must have a same-direction 15m SMC breakout. Engine 3 applies asset 1H fatigue only after all three ordered MACD filters pass and rechecks BTC 30m SMC plus BTC 1H fatigue before issuing a signal.",
+                "policy": "The latest valid BTC 30m SMC breakout, absence of directional BTC 1H fatigue, and aligned BTC 1H RSI(14) versus its SMA9 signal line jointly set direction permission; BUY requires RSI above signal and SELL requires RSI below signal. Any missing or failed gate closes the market window. Engine 3 rechecks all BTC gates before issuing a signal.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "permission_timeframe": "30m SMC",
@@ -200,7 +216,7 @@ class TrendIntelligenceEngine:
                 "candidate_retention_minutes": 60,
                 "retention_invalidation": "opposite_direction_15m_SMC_box_touch",
                 "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
-                "note": "A coin enters only after a confirmed same-direction 15m SMC breakout within the latest three closed candles, active BTC 30m SMC permission and a healthy, available BTC 1H fatigue guard. Hourly asset fatigue is checked later in Engine 3, after the three ordered MACD filters; BTC 1H fatigue is rechecked immediately before signal issuance. Select the ten highest direction-aligned 24h changes first, then ten additional highest direction-aligned 6h changes; remaining same-direction SMC breakouts fill open slots.",
+                "note": "A coin enters only after a confirmed same-direction 15m SMC breakout within the latest three closed candles and all BTC market-window gates pass: latest 30m SMC direction, no directional 1H fatigue, and aligned 1H RSI(14)/SMA9 signal. Any failed or unavailable gate produces an empty list. Engine 3 rechecks all BTC gates immediately before signal issuance. Select the ten highest direction-aligned 24h changes first, then ten additional highest direction-aligned 6h changes; remaining same-direction SMC breakouts fill open slots.",
             },
             "universe_count": len(assets), "scored_count": len(eligible),
             "eligible_count": len(eligible), "selected_count": len(selected),
