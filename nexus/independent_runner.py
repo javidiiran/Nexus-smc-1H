@@ -1018,11 +1018,29 @@ def _merge_smc_candidate_retention(
             return None
         if not symbol or candidate_direction != direction or not event_id:
             return None
-        # Scanner-1 timestamps are candle-open milliseconds. Once the 15m
-        # breakout candle closes, this exact box receives a two-hour lifetime.
+        # Scanner-1 timestamps are candle-open milliseconds. The two-hour
+        # clock starts when this exact breakout first enters the selected list,
+        # not on every refresh and not from a later repeated scan cycle.
         confirmed_at_ms = event_time_ms + 15 * 60 * 1000
-        expires_at_ms = confirmed_at_ms + 2 * 60 * 60 * 1000
-        if now_ms >= expires_at_ms or now_ms < confirmed_at_ms:
+        candidate_id = hashlib.sha256(
+            f"{symbol}|{direction}|{event_id}".encode("utf-8")
+        ).hexdigest()[:32]
+        prior_same_breakout = pool.get(symbol) or {}
+        prior_same_id = str(prior_same_breakout.get("candidate_id") or "") == candidate_id
+        entered_at_raw = candidate.get("list_entered_at_ms")
+        if entered_at_raw is None and prior_same_id:
+            entered_at_raw = prior_same_breakout.get("list_entered_at_ms")
+        if entered_at_raw is None:
+            # Legacy retained rows have no immutable list-entry timestamp;
+            # anchor them to breakout confirmation so deployment cannot extend
+            # an already-running candidate's lifetime.
+            entered_at_raw = confirmed_at_ms if retained or prior_same_id else now_ms
+        try:
+            entered_at_ms = int(float(entered_at_raw))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        expires_at_ms = entered_at_ms + 2 * 60 * 60 * 1000
+        if now_ms >= expires_at_ms or now_ms < confirmed_at_ms or entered_at_ms > now_ms:
             return None
 
         asset = assets_by_symbol.get(symbol) or {}
@@ -1058,10 +1076,9 @@ def _merge_smc_candidate_retention(
             candidate["daily_return_24h_pct"] = daily
         if six_hour is not None:
             candidate["change_6h_pct"] = six_hour
-        candidate["candidate_id"] = hashlib.sha256(
-            f"{symbol}|{direction}|{event_id}".encode("utf-8")
-        ).hexdigest()[:32]
+        candidate["candidate_id"] = candidate_id
         candidate["breakout_confirmed_at_ms"] = confirmed_at_ms
+        candidate["list_entered_at_ms"] = entered_at_ms
         candidate["retention_expires_at_ms"] = expires_at_ms
         candidate["retained"] = retained
         candidate["last_selected_at"] = utc_now().isoformat()
@@ -2182,7 +2199,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     result = planner.run(ranked)
     # MACD confirmation is simultaneous: only the latest two CLOSED
     # histogram tips in each timeframe are checked on this cycle. No latches.
-    # The independent one-hour deadline from the 15M SMC breakout is retained.
+    # The independent two-hour deadline from first list entry is enforced.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
         if not cid or plan.get("status") == "invalidated":
@@ -2197,7 +2214,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             plan.update({
                 "status": "invalidated",
                 "signal_gate_status": "smc_breakout_two_hour_window_expired",
-                "plan_status": "smc_breakout_one_hour_window_expired",
+                "plan_status": "smc_breakout_two_hour_window_expired",
                 "entry_setup_confirmed": False,
                 "reason": "مهلت دوساعته از بسته‌شدن کندل شکست SMC پانزده‌دقیقه‌ای تمام شده است؛ صدور سیگنال برای این نامزد ممنوع شد.",
             })
@@ -2205,7 +2222,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             resolved[cid] = {
                 "symbol": str(candidate.get("symbol") or ""),
                 "direction": str(candidate.get("direction") or ""),
-                "reason": "smc_breakout_one_hour_window_expired",
+                "reason": "smc_breakout_two_hour_window_expired",
                 "resolved_at": now.isoformat(),
             }
             continue
@@ -2243,7 +2260,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "no_lookback_pair_search": True,
             "no_zero_line_condition": True,
             "policy_version": "macd_latest_two_tips_slope_simultaneous_v3",
-            "deadline_seconds_from_15m_smc_breakout_close": 3600,
+            "deadline_seconds_from_first_engine2_list_entry": 7200,
         }
         plan["entry_setup_confirmed"] = all_passed
         if all_passed:
