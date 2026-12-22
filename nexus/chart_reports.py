@@ -21,7 +21,11 @@ def _number(value: Any) -> float | None:
 def find_15m_order_blocks(
     candles: list[dict[str, Any]], *, limit: int | None = None, lookback_bars: int = 12,
 ) -> list[dict[str, Any]]:
-    """Return recent confirmed 15m order blocks, newest displacement first.
+    """Return confirmed 15m order blocks, newest displacement first.
+
+    ``lookback_bars`` controls how far back displacement candles are scanned;
+    ``limit`` caps the returned newest boxes. Defaults preserve the short
+    latest-breakout reporting behavior used by Engine 1.
 
     A bullish block is the last bearish candle among the five candles before a
     close above the preceding ten-candle high. A bearish block is the last
