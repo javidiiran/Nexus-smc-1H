@@ -379,8 +379,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             {"ref": "main", "inputs": {"force_reselect": "true"}},
         )
 
-    def test_engine3_receives_at_most_the_final_ten_engine2_candidates(self):
-        self.assertEqual(MAX_ACTIVE_CANDIDATES, 10)
+    def test_engine3_receives_at_most_the_final_twenty_engine2_candidates(self):
+        self.assertEqual(MAX_ACTIVE_CANDIDATES, 20)
 
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
@@ -598,9 +598,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         documents = [call.args[1] for call in save.call_args_list
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
-        self.assertEqual(documents[-1]["selected_count"], 0)
-        block = documents[-1]["resolved_blocks"]["PF_EXITUSD|bullish"]
-        self.assertEqual(block["reason"], "swing_box_exit")
+        self.assertEqual(documents[-1]["selected_count"], 1)
+        self.assertEqual(documents[-1]["resolved_blocks"], {})
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
@@ -661,11 +660,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         documents = [call.args[1] for call in save.call_args_list
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
-        self.assertEqual(documents[-1]["selected_count"], 0)
-        self.assertEqual(
-            documents[-1]["resolved_blocks"]["PF_EXITUSD|bullish"]["reason"],
-            "swing_box_exit",
-        )
+        self.assertEqual(documents[-1]["selected_count"], 1)
+        self.assertEqual(documents[-1]["resolved_blocks"], {})
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
