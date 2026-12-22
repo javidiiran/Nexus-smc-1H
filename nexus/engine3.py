@@ -158,6 +158,50 @@ def _macd_color_transition_filter(
         return {**empty, "reason": "macd_histogram_warmup_incomplete"}
 
     offset = len(candles) - len(histogram)
+    if not require_latest_dark:
+        first_current = max(2, len(histogram) - count)
+        for index in range(len(histogram) - 1, first_current - 1, -1):
+            older, previous, current = (
+                float(histogram[index - 2]), float(histogram[index - 1]), float(histogram[index])
+            )
+            previous_color = (
+                previous < 0 and previous > older if side == "long"
+                else previous > 0 and previous < older
+            )
+            current_color = (
+                current < 0 and current < previous if side == "long"
+                else current > 0 and current > previous
+            )
+            if previous_color and current_color:
+                candle_index = offset + index
+                raw_time = candles[candle_index].get("time")
+                try:
+                    stamp = int(float(raw_time))
+                    if stamp < 10_000_000_000:
+                        stamp *= 1000
+                except (TypeError, ValueError, OverflowError):
+                    stamp = None
+                return {
+                    "confirmed": True, "timeframe": timeframe, "direction": direction,
+                    "lookback_closed_candles": count,
+                    "color_transition": "light_red_to_dark_red" if side == "long" else "light_green_to_dark_green",
+                    "zero_line_side": "below_zero" if side == "long" else "above_zero",
+                    "trigger_candle_time_ms": stamp,
+                    "trigger_candle_close_time_ms": (
+                        stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
+                        if stamp is not None else None
+                    ),
+                    "histogram_previous": previous, "histogram": current, "score": 1,
+                    "checks": {"previous_bar_light_color": True, "current_bar_dark_color": True},
+                    "reason": "ordered_macd_histogram_color_transition_confirmed",
+                }
+        return {
+            **empty, "histogram_previous": float(histogram[-2]),
+            "histogram": float(histogram[-1]),
+            "checks": {"required_color_transition": False},
+            "reason": "required_macd_histogram_color_transition_not_found_in_last_five_closed_candles",
+        }
+
     latest_previous, latest = float(histogram[-2]), float(histogram[-1])
     latest_is_dark = (
         latest < 0 and latest < latest_previous
