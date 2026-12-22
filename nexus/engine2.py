@@ -852,7 +852,8 @@ class TrendIntelligenceEngine:
             "eligible_count": len(eligible), "selected_count": len(selected),
             "selection_diagnostics": {
                 "eligible_smc_breakouts": len(eligible), "daily_priority_count": len(daily_selected),
-                "six_hour_priority_count": len(six_hour_selected),\n                "remaining_smc_breakout_count": len(fallback_selected),
+                "six_hour_priority_count": len(six_hour_selected),
+                "remaining_smc_breakout_count": len(fallback_selected),
                 "rejection_counts": {reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
                                      for reason in sorted({r for x in evaluations for r in (x.get("rejection_reasons") or [])})},
                 "selection_cap": MAX_CANDIDATES,
