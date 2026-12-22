@@ -32,7 +32,11 @@ def context(direction="bullish", assets=None):
                 "event": {"direction": direction, "color": "green" if direction == "bullish" else "red",
                           "event_id": "btc-latest", "candle_time": 1000},
             },
-            "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
+            "discovery_1h_candles": [
+                {"time": i * 3600000, "open": 100.0, "high": 101.0,
+                 "low": 99.0, "close": 100.0, "volume": 1000.0}
+                for i in range(90)
+            ],
         },
         "assets": assets or {},
     }
@@ -54,15 +58,23 @@ class Engine2SMCSelectionTests(unittest.TestCase):
         self.assertFalse(gate["active"])
         self.assertIsNone(gate["direction"])
 
-    def test_hourly_fatigue_is_deferred_to_engine3_after_macd(self):
-        blocked_btc = context("bullish", {"PF_BUY": asset("PF_BUY", 1.0, 0.5)})
-        blocked_btc["btc"]["hourly_fatigue_guard"] = {"status": "blocked", "blocked": True}
-        self.assertTrue(TrendIntelligenceEngine._btc_gate(blocked_btc)["active"])
-        asset_with_fatigue = asset("PF_BUY", 1.0, 0.5)
-        asset_with_fatigue["hourly_fatigue_guard"] = {"status": "blocked", "blocked": True}
-        selected = TrendIntelligenceEngine().run(context("bullish", {"PF_BUY": asset_with_fatigue}))
-        self.assertEqual([x["symbol"] for x in selected["selected_top_20"]], ["PF_BUY"])
-        self.assertNotIn("hourly_fatigue_guard", selected["selected_top_20"][0])
+    def test_btc_hourly_fatigue_is_a_hard_engine2_permission_gate(self):
+        data = context("bullish", {"PF_BUY": asset("PF_BUY", 1.0, 0.5)})
+        with patch("nexus.engine2.evaluate_hourly_fatigue", return_value={
+            "status": "blocked", "blocked": True, "score": 70,
+        }):
+            gate = TrendIntelligenceEngine._btc_gate(data)
+            result = TrendIntelligenceEngine().run(data)
+        self.assertFalse(gate["active"])
+        self.assertEqual(gate["rejection_reasons"], ["btc_hourly_fatigue_blocked_or_unknown"])
+        self.assertEqual(result["selected_top_20"], [])
+
+    def test_missing_btc_hourly_fatigue_data_closes_engine2_permission(self):
+        data = context()
+        data["btc"]["discovery_1h_candles"] = []
+        gate = TrendIntelligenceEngine._btc_gate(data)
+        self.assertFalse(gate["active"])
+        self.assertEqual(gate["hourly_fatigue_guard"]["status"], "unknown")
 
     def test_only_same_direction_15m_smc_breakouts_enter_candidates(self):
         assets = {
