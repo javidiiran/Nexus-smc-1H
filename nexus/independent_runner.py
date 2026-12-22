@@ -1018,29 +1018,9 @@ def _merge_smc_candidate_retention(
             return None
 
         asset = assets_by_symbol.get(symbol) or {}
-        # Every candidate, including a retained one, must still pass all three
-        # per-asset admission gates on the current Engine 1 snapshot.
-        current_smc = asset.get("smc_15m_breakout") or {}
-        current_event = current_smc.get("event") or {}
-        expected_color = "green" if direction == "bullish" else "red"
-        current_event_id = str(
-            current_event.get("event_id") or current_event.get("candle_time") or ""
-        )
-        try:
-            current_smc_lookback = int(current_smc.get("lookback_closed_candles") or 0)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        if not (
-            current_smc.get("status") == "ok"
-            and str(current_event.get("direction") or "").lower() == direction
-            and str(current_event.get("color") or "").lower() == expected_color
-            and current_smc_lookback == 3
-            and current_event_id == event_id
-        ):
-            return None
-
-        # The remaining two per-asset gates are re-evaluated from the newest
-        # closed 1H candles; missing/stale data fails closed.
+        # Re-evaluate the current 1H RSI/signal and directional fatigue for
+        # every fresh or retained candidate. The original 15m SMC breakout
+        # remains valid for its one-hour window unless an opposite box is touched.
         current_1h = _hourly_candles(asset)
         if not _hourly_candles_fresh(current_1h, now_ms):
             return None
@@ -1950,6 +1930,38 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # handoff document still contains a previously selected list.
     btc_gate = document.get("btc_gate") or {}
     candidates = list(document.get("selected_top_20") or []) if btc_gate.get("active") is True else []
+    archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
+    archive = archive if isinstance(archive, dict) else {"events": []}
+    archive_cleared_at = archive.get("cleared_at")
+    archive_events = list(archive.get("events") or [])
+    pending_doc, _ = load_json(ENGINE3_PENDING_DELIVERY_PATH, token, repository, default={"events": []})
+    pending_doc = pending_doc if isinstance(pending_doc, dict) else {"events": []}
+    events = list(pending_doc.get("events") or [])
+    pending_ids = {str(item.get("signal_id") or "") for item in events}
+    for legacy_event in archive_events:
+        if legacy_event.get("delivery_status") in ("pending", "charts_pending"):
+            legacy_id = str(legacy_event.get("signal_id") or "")
+            if legacy_id not in pending_ids:
+                events.append(dict(legacy_event))
+                pending_ids.add(legacy_id)
+    cleared_time = parse_time(archive_cleared_at)
+    archive_keys = {(str(x.get("symbol") or "").upper(), str(x.get("direction") or "").lower(),
+                     str(x.get("signal_at") or "")) for x in archive_events}
+    for pending_event in events:
+        stamp = parse_time(pending_event.get("signal_at"))
+        if stamp is None or (cleared_time and stamp <= cleared_time):
+            continue
+        key = (str(pending_event.get("symbol") or "").upper(), str(pending_event.get("direction") or "").lower(),
+               str(pending_event.get("signal_at") or ""))
+        if key not in archive_keys:
+            archive_events.append(_signal_archive_record(pending_event))
+            archive_keys.add(key)
+    if len(archive_events) != len(archive.get("events") or []):
+        save_json(ENGINE3_ARCHIVE_PATH,
+                  {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
+                   **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
+                  token, repository, "Reconcile NEXUS final-signal archive", compress=True)
+
     # An empty or closed Engine 2 handoff disables Engine 3 immediately:
     # no market client, archive price scan, pending delivery, or entry planning.
     if not candidates or btc_gate.get("active") is not True:
@@ -1988,37 +2000,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "reason": inactive_status["reason"], "candidate_count": 0,
         }, ensure_ascii=False), flush=True)
         return
-    archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
-    archive = archive if isinstance(archive, dict) else {"events": []}
-    archive_cleared_at = archive.get("cleared_at")
-    archive_events = list(archive.get("events") or [])
-    pending_doc, _ = load_json(ENGINE3_PENDING_DELIVERY_PATH, token, repository, default={"events": []})
-    pending_doc = pending_doc if isinstance(pending_doc, dict) else {"events": []}
-    events = list(pending_doc.get("events") or [])
-    pending_ids = {str(item.get("signal_id") or "") for item in events}
-    for legacy_event in archive_events:
-        if legacy_event.get("delivery_status") in ("pending", "charts_pending"):
-            legacy_id = str(legacy_event.get("signal_id") or "")
-            if legacy_id not in pending_ids:
-                events.append(dict(legacy_event))
-                pending_ids.add(legacy_id)
-    cleared_time = parse_time(archive_cleared_at)
-    archive_keys = {(str(x.get("symbol") or "").upper(), str(x.get("direction") or "").lower(),
-                     str(x.get("signal_at") or "")) for x in archive_events}
-    for pending_event in events:
-        stamp = parse_time(pending_event.get("signal_at"))
-        if stamp is None or (cleared_time and stamp <= cleared_time):
-            continue
-        key = (str(pending_event.get("symbol") or "").upper(), str(pending_event.get("direction") or "").lower(),
-               str(pending_event.get("signal_at") or ""))
-        if key not in archive_keys:
-            archive_events.append(_signal_archive_record(pending_event))
-            archive_keys.add(key)
-    if len(archive_events) != len(archive.get("events") or []):
-        save_json(ENGINE3_ARCHIVE_PATH,
-                  {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
-                   **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
-                  token, repository, "Reconcile NEXUS final-signal archive", compress=True)
     market_client = KrakenPublicClient()
     _update_signal_archive_price_checkpoints(
         archive_events, market_client, token, repository, archive_cleared_at
