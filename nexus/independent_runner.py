@@ -474,6 +474,8 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "btc_1h_is_neutral_or_range": "روند یک‌ساعته بیت‌کوین خنثی یا رنج است",
         "btc_1h_trend_is_late": "بیت‌کوین در انتهای روند یک‌ساعته است",
         "btc_1h_trend_stage_unavailable": "مرحله روند یک‌ساعته بیت‌کوین نامشخص است",
+        "btc_hourly_rsi_signal_misaligned_or_unknown": "RSI یک‌ساعته بیت‌کوین نسبت به خط سیگنال در جهت مجاز نیست یا داده آن موجود نیست",
+        "btc_hourly_fatigue_blocked_or_unknown": "بیت‌کوین در جهت مجاز در یک‌ساعته خسته است یا داده خستگی موجود نیست",
     }
     frames = btc.get("timeframes") or {}
     h1 = frames.get("1h") or {}
