@@ -784,8 +784,8 @@ class EngineThreeTests(unittest.TestCase):
                     self.assertTrue(result["confirmed"], result)
                     self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
                     self.assertTrue(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
-                    self.assertEqual(result["light_bar_time_ms"], bars[55]["time"])
-                    self.assertEqual(result["trigger_candle_time_ms"], bars[-1]["time"])
+                    self.assertEqual(result["light_bar_time_ms"], bars[55]["time"] * 1000)
+                    self.assertEqual(result["trigger_candle_time_ms"], bars[-1]["time"] * 1000)
 
     def test_staged_macd_rule_rejects_when_no_light_bar_exists_in_last_five(self):
         bars = [candle(i * 60000, 100.0) for i in range(60)]
