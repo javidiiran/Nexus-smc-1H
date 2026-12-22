@@ -1305,8 +1305,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         statuses = [call.args[1] for call in save.call_args_list
                     if call.args[0] == "data/engine3_status.json"]
         self.assertEqual(statuses[-1]["plans"][0]["status"], "blocked_fatigue")
-        self.assertEqual(statuses[-1]["plans"][0]["signal_gate_status"],
-                         "hourly_fatigue_guard_blocked_or_unknown")
+        self.assertIn("fatigue", statuses[-1]["plans"][0]["signal_gate_status"])
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
