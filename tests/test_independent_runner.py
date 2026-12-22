@@ -1989,7 +1989,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "reason": "btc_30m_smc_and_1h_fatigue_confirmed"}) as btc_permission_check:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bullish", "reason": "btc_30m_smc_fatigue_and_rsi_confirmed"}) as btc_permission_check:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
