@@ -339,16 +339,16 @@ def send_top20_candidates() -> None:
         for item in (document.get("active_candidates") or [])
     ]
     btc_snapshot = engine1_context.get("btc") or {}
-    btc_hourly = ((btc_snapshot.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
-    btc_h1 = (btc_snapshot.get("timeframes") or {}).get("1h") or {}
-    btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
-    gate_open = bool(gate.get("active"))
-    # The list remains available throughout a confirmed BTC 1H directional regime.
-    if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_hourly_direction != permitted_direction:
+    btc_smc = btc_snapshot.get("smc_30m_latest_breakout") or {}
+    btc_smc_event = btc_smc.get("event") or {}
+    btc_smc_direction = btc_smc.get("direction") or btc_smc_event.get("direction")
+    gate_open = bool(gate.get("active")) and btc_smc.get("status") == "ok"
+    # The SMC 30m BTC breakout is the sole list permission source.
+    if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_smc_direction != permitted_direction:
         send_report(
             "📊 NEXUS FUTURES | لیست ارزها\n"
-            "روند یک‌ساعته BTC خنثی، نامشخص یا فاقد داده معتبر است؛ "
-            "تا زمان تشکیل روند صعودی یا نزولی مشخص، فهرست فعال نمایش داده نمی‌شود."
+            "آخرین شکست معتبر SMC نیم‌ساعته BTC در snapshot موجود نیست یا با جهت مجاز هم‌خوانی ندارد؛ "
+            "تا ثبت شکست معتبر سبز/قرمز، فهرست فعال نمایش داده نمی‌شود."
         )
         return
     if (
@@ -358,7 +358,7 @@ def send_top20_candidates() -> None:
         or selected_identity != active_identity
         or any(not item[0] for item in selected_identity)
     ):
-        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت یک‌ساعته سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
+        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز SMC نیم‌ساعته سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
     try:
         selected_at = datetime.fromisoformat(str(document.get("generated_at") or "").replace("Z", "+00:00"))
@@ -405,11 +405,11 @@ def send_top20_candidates() -> None:
             f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}."
         )
     if (permitted_direction not in ("bullish", "bearish")
-            or btc_hourly_direction != permitted_direction
+            or btc_smc_direction != permitted_direction
             or any(item.get("direction") != permitted_direction for item in candidates)):
-        lines.append("⚠️ جهت یک‌ساعته BTC با جهت فهرست منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
+        lines.append("⚠️ جهت آخرین شکست SMC نیم‌ساعته BTC با جهت فهرست منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
     elif not gate_open:
-        lines.append("⚠️ پذیرش نامزد جدید به‌علت نبود جهت صعودی/نزولی معتبر یا قدیمی بودن داده یک‌ساعته BTC متوقف است؛ مرحله روند فقط اطلاعاتی است.")
+        lines.append("⚠️ پذیرش نامزد جدید به‌علت نبود شکست معتبر SMC نیم‌ساعته BTC متوقف است؛ آخرین شکست معتبر منبع جهت مجاز است.")
     if not candidates:
         lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز یک‌ساعتهٔ BTC بسته است.")
     from main import format_asset_summary
