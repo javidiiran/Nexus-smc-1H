@@ -49,6 +49,7 @@ def context(direction="bullish", assets=None):
 
 
 class Engine2SMCSelectionTests(unittest.TestCase):
+    """Regression coverage for BTC SMC, directional fatigue and RSI signal gates."""
     def test_latest_btc_smc_breakout_is_the_only_direction_permission(self):
         for direction, color in (("bullish", "green"), ("bearish", "red")):
             gate = TrendIntelligenceEngine._btc_gate(context(direction))
