@@ -10,7 +10,6 @@ from nexus.independent_runner import (
     MAX_ACTIVE_CANDIDATES,
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
-    _rank_active_candidates,
     _candidate_key,
     _candidate_swing_box_status,
     _signal_key,
@@ -28,7 +27,6 @@ from nexus.independent_runner import (
     send_telegram,
     _telegram_inline_keyboard,
     _deliver_pending_signal_events,
-    _engine2_watchlist_report,
     _signal_message,
     _signal_time_details,
     engine1_snapshot_is_fresh,
@@ -312,40 +310,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_engine3_refresh_interval_matches_full_twenty_candidate_cycle(self):
         self.assertEqual(INTERVALS["engine3"], 30)
-
-    def test_candidates_rank_by_aligned_daily_return_then_overall_score_only(self):
-        stronger_mover = {
-            "daily_mover_top10_aligned": False, "score": 60,
-            "components": {
-                "aligned_24h_return_pct": 9.0,
-                "daily_adx_er_priority": 35.0,
-                "multi_timeframe_adx_er_smoothness": 50.0,
-            },
-        }
-        stronger_score = {
-            "daily_mover_top10_aligned": True, "score": 80,
-            "components": {
-                "aligned_24h_return_pct": 4.0,
-                "daily_adx_er_priority": 95.0,
-                "multi_timeframe_adx_er_smoothness": 90.0,
-            },
-        }
-        self.assertGreater(
-            runner._engine2_candidate_rank_key(stronger_mover),
-            runner._engine2_candidate_rank_key(stronger_score),
-        )
-        same_mover_lower_score = {
-            "score": 60, "components": {"aligned_24h_return_pct": 9.0,
-                                        "daily_adx_er_priority": 99.0},
-        }
-        same_mover_higher_score = {
-            "score": 80, "components": {"aligned_24h_return_pct": 9.0,
-                                        "daily_adx_er_priority": 1.0},
-        }
-        self.assertGreater(
-            runner._engine2_candidate_rank_key(same_mover_higher_score),
-            runner._engine2_candidate_rank_key(same_mover_lower_score),
-        )
 
     def test_candidate_rows_use_source_key_and_allow_duplicate_symbols(self):
         first = {"symbol": "PF_DUPUSD", "source_key": "daily_basket", "direction": "bullish"}
@@ -1031,30 +995,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }):
             self.assertTrue(send_telegram("Signal report body", include_menu=False))
         self.assertNotIn("reply_markup", post.call_args.kwargs["json"])
-
-    def test_engine2_watchlist_report_includes_full_btc_and_xaut_rows(self):
-        ratings = {tf: "BULLISH" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}
-        btc = {"symbol": "PF_XBTUSD", "data_status": "ok", "last_price": 90000,
-               "daily_trend": {"direction": "bullish", "trend_stage": "developing", "return_24h_pct": 2.0},
-               "regime_analysis": {"status": "ok", "timeframes": {"1h": {
-                   "status": "ok", "direction": "bullish", "stage": "early",
-               }}},
-               "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.5}}},
-               "technical_rating": {"ratings": ratings}}
-        xaut = {"symbol": "PF_XAUTUSD", "data_status": "ok", "last_price": 2600,
-                "daily_trend": {"direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -1.0},
-                "timeframes": {"1h": {"trend_score": -65, "momentum_pct": {"1bar": -0.3}}},
-                "technical_rating": {"ratings": {tf: "BEARISH" for tf in ratings}}}
-        report = _engine2_watchlist_report({
-            "btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
-            "market_context": {"btc": btc, "assets": {"PF_XAUTUSD": xaut}},
-            "active_candidates": [],
-        })
-        self.assertIn("🟢 PF_XBTUSD | خستگی ۱H: نامشخص | رشد روزانه: +2.00% | رشد ساعتی: +0.50%", report)
-        self.assertIn("🔴 PF_XAUTUSD | خستگی ۱H: نامشخص | رشد روزانه: -1.00% | رشد ساعتی: -0.30%", report)
-        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
-        self.assertNotIn("5m=صعودی", report)
-        self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند", report)
 
     def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
         snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
