@@ -1199,10 +1199,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "color": "green" if live_direction == "bullish" else "red",
             "event_id": "btc-live-breakout",
         } if smc_event else None)
+        rsi_pair = (60.0, 50.0) if rsi_aligned else (40.0, 50.0)
         with patch("nexus.independent_runner._closed_candles", side_effect=lambda raw, interval, now: raw):
             with patch("nexus.smc_breakout.latest_smc_breakout", return_value=breakout):
                 with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
-                    return _btc_final_signal_gate(client, direction)
+                    with patch("nexus.independent_runner._rsi_signal_pair", return_value=rsi_pair):
+                        return _btc_final_signal_gate(client, direction)
 
     def test_btc_final_gate_revalidates_live_30m_smc_and_1h_fatigue(self):
         result = self._run_btc_final_gate(direction="bullish", smc_direction="bullish")
