@@ -737,16 +737,23 @@ class TrendIntelligenceEngine:
         smc = btc.get("smc_30m_latest_breakout") or {}
         event = smc.get("event") or {}
         direction = str(smc.get("direction") or event.get("direction") or "").lower()
-        valid = smc.get("status") == "ok" and direction in ("bullish", "bearish")
+        fatigue = btc.get("hourly_fatigue_guard") or {"status": "unknown", "blocked": False}
+        fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
+        valid = (
+            smc.get("status") == "ok" and direction in ("bullish", "bearish")
+            and fatigue_ok
+        )
         return {
             "active": valid, "direction": direction if valid else None,
+            "hourly_fatigue_guard": fatigue,
+            "fatigue_allowed": fatigue_ok,
             "stage": "smc_breakout" if valid else "unknown",
             "stage_fa": "شکست SMC نیم‌ساعته" if valid else "نامشخص",
             "timeframe": "30m", "source": "Scanner-1 LuxAlgo SMC latest BTC breakout",
             "breakout_color": smc.get("color") or event.get("color"),
             "event": event if valid else None,
             "last_closed_candle_time": event.get("candle_time"),
-            "rejection_reasons": [] if valid else ["btc_30m_smc_breakout_unavailable"],
+            "rejection_reasons": [] if valid else (["btc_30m_smc_breakout_unavailable"] if smc.get("status") != "ok" or direction not in ("bullish", "bearish") else ["btc_hourly_fatigue_blocked_or_unknown"]),
             "confidence": None,
         }
 
@@ -764,11 +771,13 @@ class TrendIntelligenceEngine:
             smc = asset.get("smc_15m_breakout") or {}
             event = smc.get("event") or {}
             event_direction = str(event.get("direction") or "").lower()
+            asset_fatigue = evaluate_hourly_fatigue(_hourly_candles(asset), direction) if direction in ("bullish", "bearish") else {"status": "unknown", "blocked": False}
+            asset_fatigue_ok = asset_fatigue.get("status") != "unknown" and not asset_fatigue.get("blocked")
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
             six_hour = _number(momentum.get("6bar"))
             is_eligible = bool(
-                gate_active and smc.get("status") == "ok" and event
+                gate_active and asset_fatigue_ok and smc.get("status") == "ok" and event
                 and event_direction == direction
             )
             item = {
@@ -777,8 +786,10 @@ class TrendIntelligenceEngine:
                 "eligible": is_eligible, "evaluation_status": "scored" if is_eligible else "rejected",
                 "rejection_reasons": [] if is_eligible else (
                     ["btc_30m_smc_gate_closed"] if not gate_active else
+                    ["asset_hourly_fatigue_blocked_or_unknown"] if not asset_fatigue_ok else
                     ["asset_15m_smc_breakout_missing_or_wrong_direction"]
                 ),
+                "hourly_fatigue_guard": asset_fatigue,
                 "smc_15m_breakout": event, "daily_return_24h_pct": daily,
                 "change_6h_pct": six_hour, "last_price": _number(asset.get("last_price")),
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
@@ -840,14 +851,14 @@ class TrendIntelligenceEngine:
             "market_direction_gate": {
                 "active": gate_active, "dominant_direction": direction if gate_active else None,
                 "timeframe": "30m", "source": "latest BTC SMC breakout",
-                "policy": "Only the latest valid Scanner-1 SMC 30m BTC breakout controls permission: green=BUY, red=SELL. No trend, fatigue, stage, alignment, or zone-position filters apply.",
+                "policy": "The latest valid Scanner-1 SMC 30m BTC breakout sets direction; BTC and each asset must also pass directional hourly fatigue guards. Asset trend alignment and zone position are not filters.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "permission_timeframe": "30m SMC",
                 "asset_breakout_timeframe": "15m SMC", "asset_breakout_window_closed_candles": 3,
                 "candidate_retention_minutes": 60, "retention_invalidation": "opposite_direction_15m_SMC_box_touch",
                 "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
-                "note": "A coin enters only after a confirmed Scanner-1 SMC 15m Order Block breakout in the BTC-permitted direction within the latest three closed 15m candles. Select up to ten aligned daily leaders first, then up to ten additional aligned six-hour leaders; if slots remain, fill them with other same-direction SMC breakouts.",
+                "note": "A coin enters only after a confirmed Scanner-1 SMC 15m Order Block breakout in the BTC-permitted direction within the latest three closed 15m candles and after BTC plus asset directional hourly fatigue guards pass. Select the ten highest direction-aligned 24h changes first, then ten additional highest direction-aligned 6h changes; remaining same-direction SMC breakouts fill open slots.",
             },
             "universe_count": len(assets), "scored_count": len(eligible),
             "eligible_count": len(eligible), "selected_count": len(selected),
