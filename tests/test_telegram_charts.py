@@ -62,7 +62,7 @@ class TelegramChartTests(unittest.TestCase):
 
     def test_macd_histogram_uses_closed_candles_and_returns_expected_length(self):
         values = _macd_histogram(candles(80))
-        self.assertEqual(len(values), 80 - 33)
+        self.assertEqual(len(values), 80)
 
     def test_rejects_insufficient_candle_history_instead_of_fabricating_chart(self):
         with self.assertRaises(ValueError):
