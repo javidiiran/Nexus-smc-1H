@@ -746,11 +746,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
                 "late_or_extended": False, "range_like": False,
             }},
-            "assets": {"PF_EXITUSD": {"last_price": 102.0, "smc_15m_breakout": {
-                "status": "ok", "lookback_closed_candles": 3,
-                "event": {"event_id": "test-breakout", "candle_time": int(now.timestamp() * 1000) - 15 * 60 * 1000,
-                          "direction": "bullish", "color": "green"},
-            }, "timeframes": {
+            "assets": {"PF_EXITUSD": {"last_price": 102.0, "timeframes": {
                 "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
             }}},
         }
@@ -806,11 +802,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
                 "late_or_extended": False, "range_like": False,
             }},
-            "assets": {"PF_EXITUSD": {"last_price": 100.0, "smc_15m_breakout": {
-                "status": "ok", "lookback_closed_candles": 3,
-                "event": {"event_id": "test-breakout", "candle_time": int(now.timestamp() * 1000) - 15 * 60 * 1000,
-                          "direction": "bullish", "color": "green"},
-            }, "timeframes": {
+            "assets": {"PF_EXITUSD": {"last_price": 100.0, "timeframes": {
                 "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
             }}},
         }
