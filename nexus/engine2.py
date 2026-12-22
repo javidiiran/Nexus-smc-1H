@@ -13,7 +13,7 @@ from .technical_ratings import TV_INTERVAL_COLUMNS
 from .fatigue_guard import evaluate_hourly_fatigue
 
 SCHEMA_VERSION = "nexus.engine2.soft-zone-discovery.v3"
-MAX_CANDIDATES = 10
+MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 
 
@@ -729,169 +729,109 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: BTC direction permission -> near-level/early-departure 1H discovery -> top-20 ranking."""
+    """Engine 2: Scanner-1 SMC-only permission and candidate selection."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
         btc = context.get("btc") or {}
-        regime = btc.get("regime_analysis") or {}
-        hourly = (regime.get("timeframes") or {}).get("1h") or {}
-        if hourly.get("status") != "ok":
-            hourly = (btc.get("timeframes") or {}).get("1h") or {}
-        direction = str(hourly.get("direction") or "unknown").lower()
-        stage = str(hourly.get("stage") or hourly.get("trend_lifecycle_stage") or "unknown").lower()
-        reasons = []
-        fatigue = btc.get("hourly_fatigue_guard") or {
-            "status": "unknown", "score": None, "blocked": False,
-            "reason": "btc_hourly_fatigue_data_missing",
-        }
-        if hourly.get("status") != "ok":
-            reasons.append("btc_1h_data_unavailable")
-        if direction not in ("bullish", "bearish"):
-            reasons.append("btc_1h_has_no_directional_trend")
-        if fatigue.get("status") == "unknown":
-            reasons.append("btc_1h_fatigue_data_unavailable")
-        elif fatigue.get("blocked"):
-            reasons.append("btc_1h_directional_fatigue_blocked")
-        stamp = _number(hourly.get("last_closed_candle_time") or btc.get("last_closed_1h_candle_ms"))
-        if stamp is not None and stamp < 10_000_000_000:
-            stamp *= 1000
-        age = int(time.time()*1000-stamp) if stamp is not None else None
-        if age is None or age < -5*60*1000 or age > 2*60*60*1000:
-            reasons.append("btc_1h_data_stale")
-        # BTC permission is direction-only. Lifecycle stage is diagnostic metadata;
-        # it must never pause discovery while a valid directional trend exists.
-        reasons = list(dict.fromkeys(reasons))
-        stage_fa = {"early": "ابتدای روند", "middle": "میانه روند", "mid": "میانه روند",
-                    "late": "انتهای روند", "range": "رنج", "transition": "گذار"}.get(stage, "نامشخص")
+        smc = btc.get("smc_30m_latest_breakout") or {}
+        event = smc.get("event") or {}
+        direction = str(smc.get("direction") or event.get("direction") or "").lower()
+        valid = smc.get("status") == "ok" and direction in ("bullish", "bearish")
         return {
-            "active": not reasons, "direction": direction if direction in ("bullish", "bearish") else None,
-            "stage": stage, "stage_fa": stage_fa, "timeframe": "1h",
-            "last_closed_candle_time": stamp, "rejection_reasons": reasons,
-            "confidence": _number(hourly.get("confidence")),
-            "hourly_fatigue_guard": fatigue,
+            "active": valid, "direction": direction if valid else None,
+            "stage": "smc_breakout" if valid else "unknown",
+            "stage_fa": "شکست SMC نیم‌ساعته" if valid else "نامشخص",
+            "timeframe": "30m", "source": "Scanner-1 LuxAlgo SMC latest BTC breakout",
+            "breakout_color": smc.get("color") or event.get("color"),
+            "event": event if valid else None,
+            "last_closed_candle_time": event.get("candle_time"),
+            "rejection_reasons": [] if valid else ["btc_30m_smc_breakout_unavailable"],
+            "confidence": None,
         }
 
     def run(self, engine1_context: dict[str, Any]) -> dict[str, Any]:
         assets = engine1_context.get("assets") or {}
-        btc_gate = self._btc_gate(engine1_context)
-        direction = btc_gate.get("direction")
-        gate_active = bool(btc_gate.get("active"))
-        available_assets = {
-            key: value for key, value in assets.items()
-            if isinstance(value, dict) and value.get("data_status") == "ok"
-        } if gate_active else {}
-        movers = [(key, _number((value.get("daily_trend") or {}).get("return_24h_pct")))
-                  for key, value in available_assets.items()]
-        aligned = [(key, value) for key, value in movers if value is not None and
-                   ((direction == "bullish" and value > 0) or
-                    (direction == "bearish" and value < 0))]
-        daily_ordered = sorted(aligned, key=lambda item: abs(item[1]), reverse=True)
-        daily_rank = {key: index for index, (key, _) in enumerate(daily_ordered, 1)}
-        daily_top10_keys = {key for key, _ in daily_ordered[:10]}
-        # Evaluate the full valid market universe first. The support/resistance
-        # zone is a hard eligibility gate; daily movement is ranking only.
-        scoring_assets = available_assets
-        volumes = [_number((value.get("derivatives") or {}).get("quote_volume_24h"))
-                   for value in scoring_assets.values()]
-        max_volume = max((value for value in volumes if value is not None and value > 0), default=0.0)
-
+        gate = self._btc_gate(engine1_context)
+        direction = gate.get("direction")
+        gate_active = bool(gate.get("active"))
         evaluations = []
-        for key, asset in scoring_assets.items():
-            item = _asset_score(asset, max_volume, key in daily_top10_keys,
-                                direction_override=direction)
-            item["source_key"] = str(key)
-            item["btc_direction"] = direction
-            item["daily_mover_rank"] = daily_rank.get(key)
-            item["daily_mover_top10_aligned"] = key in daily_top10_keys
+        eligible = []
+
+        def aligned(value: float | None) -> bool:
+            return value is not None and (
+                (direction == "bullish" and value > 0) or
+                (direction == "bearish" and value < 0)
+            )
+
+        for key, raw_asset in assets.items():
+            asset = raw_asset if isinstance(raw_asset, dict) else {}
+            smc = asset.get("smc_15m_breakout") or {}
+            event = smc.get("event") or {}
+            event_direction = str(event.get("direction") or "").lower()
+            daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
+            momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
+            six_hour = _number(momentum.get("6bar"))
+            is_eligible = bool(
+                gate_active and smc.get("status") == "ok" and event
+                and event_direction == direction and aligned(daily) and aligned(six_hour)
+            )
+            item = {
+                "symbol": str(asset.get("symbol") or key).upper(), "source_key": str(key),
+                "direction": direction or "unknown", "btc_direction": direction,
+                "eligible": is_eligible, "evaluation_status": "scored" if is_eligible else "rejected",
+                "rejection_reasons": [] if is_eligible else (
+                    ["btc_30m_smc_gate_closed"] if not gate_active else
+                    ["asset_15m_smc_breakout_missing_or_wrong_direction"] if
+                    smc.get("status") != "ok" or not event or event_direction != direction else
+                    ["daily_or_6h_change_not_aligned_or_unavailable"]
+                ),
+                "smc_15m_breakout": event, "daily_return_24h_pct": daily,
+                "change_6h_pct": six_hour, "last_price": _number(asset.get("last_price")),
+                "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
+            }
             evaluations.append(item)
-        for key, asset in assets.items():
-            if key not in scoring_assets:
-                valid_data = key in available_assets
-                skip_reasons = (["asset_data_unavailable"] if not valid_data and gate_active else
-                                list(btc_gate.get("rejection_reasons") or ["btc_1h_gate_closed"]))
-                evaluations.append({
-                    "symbol": str((asset or {}).get("symbol") or key).upper(),
-                    "source_key": str(key), "direction": direction or "unknown",
-                    "phase": "skipped_by_btc_regime_gate" if not gate_active else "invalid_asset_data",
-                    "score": None, "eligible": False, "evaluation_status": "not_scored",
-                    "rejection_reasons": skip_reasons,
-                    "evidence": [], "daily": {}, "hourly": {}, "quote_volume_24h": None,
-                })
-        eligible = [x for x in evaluations if x.get("eligible") is True]
-        # Ranking is strictly: aligned 24h return first, overall score second.
-        # Top-10 and ADX/ER flags remain diagnostic only and never alter rank or score.
-        for item in eligible:
-            item["daily_mover_top10_aligned"] = bool(item.get("daily_mover_top10_aligned"))
-            item["daily_adx_er_top10"] = False
-            item["priority_bonus"] = 0.0
-            item["score_before_priority_bonus"] = item["score"]
-        eligible.sort(key=lambda x: (
-            float((x.get("components") or {}).get("aligned_24h_return_pct") or 0.0),
-            float(x.get("score") or 0.0),
-        ), reverse=True)
-        selected = eligible[:MAX_CANDIDATES]
+            if is_eligible:
+                eligible.append(item)
+
+        daily_order = sorted(eligible, key=lambda x: abs(float(x.get("daily_return_24h_pct") or 0.0)), reverse=True)
+        six_hour_order = sorted(eligible, key=lambda x: abs(float(x.get("change_6h_pct") or 0.0)), reverse=True)
+        daily_selected = daily_order[:10]
+        daily_keys = {x["source_key"] for x in daily_selected}
+        six_hour_selected = [x for x in six_hour_order if x["source_key"] not in daily_keys][:10]
+        selected = daily_selected + six_hour_selected
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["btc_direction"] = direction
-
-        rejection_counts = {}
-        zone_rejections = {}
-        for item in evaluations:
-            for reason in item.get("rejection_reasons") or []:
-                rejection_counts[reason] = rejection_counts.get(reason, 0)+1
-            zone = (item.get("discovery_setup") or {}).get("zone") or {}
-            if item.get("evaluation_status") == "scored" and not zone.get("qualified"):
-                reason = zone.get("reason") or "zone_not_qualified"
-                zone_rejections[reason] = zone_rejections.get(reason, 0)+1
+            item["selection_priority"] = "daily_top10" if rank <= len(daily_selected) else "six_hour_top10"
+            item["score"] = abs(float(item.get("daily_return_24h_pct") or 0.0)) if rank <= len(daily_selected) else abs(float(item.get("change_6h_pct") or 0.0))
 
         return {
-            "schema_version": SCHEMA_VERSION, "engine": "btc_1h_soft_zone_discovery_ranker",
-            "generated_at": engine1_context.get("generated_at"),
-            "source_schema": engine1_context.get("schema_version"),
-            "btc_gate": btc_gate,
-            "btc_timing_alarm": {"role": "informational_only", "near_level": False,
-                                 "trigger_confirmed": False, "direction": direction},
+            "schema_version": SCHEMA_VERSION, "engine": "scanner1_smc_30m_permission_15m_breakout_selector",
+            "generated_at": engine1_context.get("generated_at"), "source_schema": engine1_context.get("schema_version"),
+            "btc_gate": gate, "btc_timing_alarm": {"role": "disabled", "blocks_coin_scanning": False},
             "market_direction_gate": {
-                "active": gate_active,
-                "market_state": "btc_bullish_1h" if direction == "bullish" and gate_active else
-                                "btc_bearish_1h" if direction == "bearish" and gate_active else "btc_1h_gate_closed",
-                "dominant_direction": direction if gate_active else None,
-                "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 1H direction is the sole permitted direction. A candidate is eligible only when its current price is strictly inside a valid 1H support box for BUY or resistance box for SELL; being a top daily mover never overrides this hard location gate. The asset's own 1H and 4H directions must also match BTC 1H, and the directional fatigue/data gates must pass. Unknown fatigue data fails closed. BTC 1H directional fatigue and each asset's own 1H directional fatigue are independent hard admission gates; unknown fatigue data fails closed. Engine 3 revalidates both BTC and asset fatigue before entry. After all hard gates, ranking uses aligned 24h return first and overall score second.",
+                "active": gate_active, "dominant_direction": direction if gate_active else None,
+                "timeframe": "30m", "source": "latest BTC SMC breakout",
+                "policy": "Only the latest valid Scanner-1 SMC 30m BTC breakout controls permission: green=BUY, red=SELL. No trend, fatigue, stage, alignment, or zone-position filters apply.",
             },
             "selection_policy": {
-                "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
-                "entry_timeframe_owner": "engine3",
-                "ranking_priority": ["hard_1h_support_resistance_zone_eligibility",
-                                     "aligned_daily_return_24h_desc",
-                                     "overall_score_desc"],
-                "score_weights": {"aligned_24h_return": 10, "daily_adx_er": 18,
-                                  "hourly_adx_er": 12, "zone_quality": 25,
-                                  "turn_confirmation": 20, "4h_confluence": 8,
-                                  "liquidity": 5, "technical_rating": 3},
-                "note": "The box is rebuilt each Engine 1 cycle from repeated 1H price interactions, ATR, approximate OHLCV volume profile, displacement, anchored VWAP and Fibonacci confluence. Current price must be strictly inside the valid 1H support box for BUY or resistance box for SELL; no daily-mover rank can bypass this condition. Matching asset 1H/4H directions and existing fatigue/data gates are also mandatory. Only candidates passing every hard gate are ranked by aligned 24h return, then overall score. Pivot and 15M/5M/1M entry confirmation remain in Engine 3.",
+                "max_selected": MAX_CANDIDATES, "permission_timeframe": "30m SMC",
+                "asset_breakout_timeframe": "15m SMC", "asset_breakout_window_closed_candles": 3,
+                "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
+                "note": "A coin enters only after a confirmed Scanner-1 SMC 15m Order Block breakout in the BTC-permitted direction within the latest three closed 15m candles. Select up to ten daily leaders first, then up to ten additional six-hour leaders.",
             },
-            "universe_count": len(assets), "scored_count": len(scoring_assets),
+            "universe_count": len(assets), "scored_count": len(eligible),
             "eligible_count": len(eligible), "selected_count": len(selected),
             "selection_diagnostics": {
-                "scored_count": len(scoring_assets), "eligible_count": len(eligible),
-                "rejection_counts": rejection_counts, "zone_rejection_counts": zone_rejections,
+                "eligible_smc_breakouts": len(eligible), "daily_priority_count": len(daily_selected),
+                "six_hour_priority_count": len(six_hour_selected),
+                "rejection_counts": {reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
+                                     for reason in sorted({r for x in evaluations for r in (x.get("rejection_reasons") or [])})},
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "All valid assets are evaluated; candidates outside the permitted 1H support/resistance box or failing other hard eligibility gates are rejected before ranking. Eligible assets are ranked by aligned 24h return, then overall score.",
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
-            "daily_leader_review": {
-                "policy": "Diagnostic only: show the strongest same-direction daily movers for review. This list does not prefilter candidates, change eligibility, add ranking bonuses, or override the mandatory support/resistance zone gate.",
-                "gainers": [{"symbol": k, "return_24h_pct": v} for k, v in sorted(
-                    [(k,v) for k,v in movers if v is not None and v>0], key=lambda x:x[1], reverse=True)[:20]],
-                "losers": [{"symbol": k, "return_24h_pct": v} for k,v in sorted(
-                    [(k,v) for k,v in movers if v is not None and v<0], key=lambda x:x[1])[:20]],
-                "wave2_watchlist": [],
-            },
             "handoff_to_engine3": {
-                "instruction": "Engine 2 hands off only BTC-1H-direction candidates whose current price is strictly inside a valid 1H support/resistance box and which pass all other hard eligibility gates. Engine 3 confirms pivots, reversal, entry timing and final signal.",
+                "instruction": "Engine 3 receives only the selected 15m SMC breakout candidates; its internal logic is unchanged.",
                 "candidate_symbols": [x["symbol"] for x in selected],
-                "wave2_review_symbols": [],
             },
         }
