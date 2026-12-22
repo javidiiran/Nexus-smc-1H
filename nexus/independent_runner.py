@@ -21,7 +21,7 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import TrendIntelligenceEngine, _hourly_candles, _number
+from .engine2 import TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh, _number
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
 from .pipeline_store import load_json, save_json
@@ -949,7 +949,7 @@ def _merge_smc_candidate_retention(
         # fatigue gates. Re-evaluate both from the newest Engine 1 closed candles
         # for fresh and retained candidates alike; missing data fails closed.
         current_1h = _hourly_candles(asset)
-        if not engine2._hourly_candles_fresh(current_1h, now_ms):
+        if not _hourly_candles_fresh(current_1h, now_ms):
             return None
         current_fatigue = evaluate_hourly_fatigue(current_1h, direction)
         if current_fatigue.get("status") == "unknown" or current_fatigue.get("blocked") is True:
