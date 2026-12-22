@@ -39,8 +39,8 @@ class EngineOneTests(unittest.TestCase):
         self.assertEqual(_rsi([float(30-x) for x in range(30)]),0.0)
 
     def test_rsi_signal_pair_matches_chart_smma14_and_sma9(self):
-        rising = [{"close": float(i)} for i in range(30)]
-        falling = [{"close": float(30-i)} for i in range(30)]
+        rising = [{"close": 100.0} for _ in range(25)] + [{"close": float(100+i)} for i in range(1, 6)]
+        falling = [{"close": 100.0} for _ in range(25)] + [{"close": float(100-i)} for i in range(1, 6)]
         rsi_up, signal_up = _rsi_signal_pair(rising)
         rsi_down, signal_down = _rsi_signal_pair(falling)
         self.assertGreater(rsi_up, signal_up)
