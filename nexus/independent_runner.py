@@ -2302,7 +2302,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "source_engine2_generated_at": document.get("generated_at"),
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "btc_gate": document.get("btc_gate") or {},
-            "btc_final_check": btc_check,
+            "btc_final_check": plan.get("btc_final_check") or {},
             "btc_market": _market_snapshot(document.get("market_context") or {}, BTC_SYMBOL, prices),
             "gold_market": _market_snapshot(document.get("market_context") or {}, "PF_XAUTUSD", prices),
             "asset_market": _candidate_market_snapshot(candidate, live_price),
