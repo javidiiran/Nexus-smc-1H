@@ -4,6 +4,26 @@ from unittest.mock import patch
 from nexus.engine2 import TrendIntelligenceEngine
 
 
+def hourly_candles(direction):
+    rows = []
+    close = 100.0
+    for i in range(90):
+        if i >= 81:
+            change = 0.22 if direction == "bullish" else -0.22
+        else:
+            change = (0.16 if i % 2 == 0 else -0.06)
+            if direction == "bearish":
+                change = -change
+        open_price = close
+        close = close + change
+        rows.append({
+            "time": i * 3600000, "open": open_price, "close": close,
+            "high": max(open_price, close) + 0.05,
+            "low": min(open_price, close) - 0.05, "volume": 1000.0,
+        })
+    return rows
+
+
 def asset(symbol, daily, six_hour, direction="bullish", event_time=1):
     return {
         "symbol": symbol,
@@ -18,24 +38,8 @@ def asset(symbol, daily, six_hour, direction="bullish", event_time=1):
             },
         },
         "last_price": 100.0,
-        "discovery_1h_candles": [
-            {
-                "time": i * 3600000,
-                "open": (100.0 + i * (0.1 if direction == "bullish" else -0.1)),
-                "close": (100.0 + i * (0.1 if direction == "bullish" else -0.1)
-                          + (0.04 if direction == "bullish" else -0.04) * (1 if i >= 85 else 0.5)),
-                "high": max(100.0 + i * (0.1 if direction == "bullish" else -0.1),
-                            100.0 + i * (0.1 if direction == "bullish" else -0.1)
-                            + (0.04 if direction == "bullish" else -0.04) * (1 if i >= 85 else 0.5)) + 0.08,
-                "low": min(100.0 + i * (0.1 if direction == "bullish" else -0.1),
-                           100.0 + i * (0.1 if direction == "bullish" else -0.1)
-                           + (0.04 if direction == "bullish" else -0.04) * (1 if i >= 85 else 0.5)) - 0.08,
-                "volume": 1000.0,
-            }
-            for i in range(90)
-        ],
+        "discovery_1h_candles": hourly_candles(direction),
     }
-
 
 def context(direction="bullish", assets=None):
     return {
