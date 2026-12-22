@@ -392,6 +392,28 @@ def build_entry_report(
         "ترتیب ارزها دقیقاً مطابق فهرست موتور دوم است؛ اگر کمتر از ۲۰ ارز واجد شرایط باشند، فهرست با ارز نامعتبر پُر نمی‌شود.",
         "",
     ]
+    if plans:
+        lines.extend([
+            "📊 خلاصه عبور فیلترهای ورود هر ارز (۱۵M ← ۵M ← ۱M)",
+            "هر مرحله یک فیلتر مستقل است؛ ✓ یعنی عبور کرده و ✗ یعنی هنوز عبور نکرده است.",
+        ])
+        for plan in plans:
+            final_for_plan = (
+                plan.get("status") in ("setup_ready", "signal_issued")
+                or plan.get("signal_gate_status") == "signal_issued"
+            )
+            passed_15m = bool((plan.get("15m_trigger") or {}).get("confirmed", final_for_plan))
+            passed_5m = bool((plan.get("5m_alignment") or {}).get("confirmed", final_for_plan))
+            passed_1m = bool((plan.get("1m_macd_alignment") or {}).get("confirmed", final_for_plan))
+            passed_count = sum((passed_15m, passed_5m, passed_1m))
+            lines.append(
+                f"{plan.get('symbol', 'نامشخص')}: عبور {passed_count}/3"
+                f" | ۱۵M {'✓' if passed_15m else '✗'}"
+                f" | ۵M {'✓' if passed_5m else '✗'}"
+                f" | ۱M {'✓' if passed_1m else '✗'}"
+            )
+        lines.append("")
+
     final_signal_plan = next(
         (item for item in plans if item.get("status") in ("setup_ready", "signal_issued")
          or item.get("signal_gate_status") == "signal_issued"),
