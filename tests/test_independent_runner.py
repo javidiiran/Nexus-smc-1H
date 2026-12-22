@@ -21,6 +21,7 @@ from nexus.independent_runner import (
     _publish_btc_lifecycle_transition,
     _btc_three_state,
     _btc_summary,
+    _candidate_smc_deadline_ms,
     _btc_regime_transition_changed,
     run_engine1_cycle,
     run_engine2_cycle,
@@ -160,6 +161,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     def test_btc_summary_uses_the_same_authoritative_regime_as_the_scan_gate(self):
         context = {"btc": {
             "daily_trend": {"trend_stage": "developing"},
+            "smc_15m_latest_breakout": {"status": "no_valid_breakout", "timeframe": "15m", "event": None},
             "regime_analysis": {"status": "ok", "timeframes": {
                 "1h": {"status": "ok", "direction": "bullish", "stage": "middle",
                        "stage_fa": "میانهٔ روند", "trend_score": 42.5, "adx14": 22.0},
@@ -182,7 +184,33 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(summary["hourly_context"]["4h_direction"], "bullish")
         self.assertEqual(summary["hourly_context"]["1h_trend_score"], 42.5)
         self.assertEqual(summary["hourly_context"]["1h_adx14"], 22.0)
+        self.assertEqual(summary["smc_15m_status"], "no_valid_breakout")
 
+
+    def test_candidate_smc_deadline_uses_persisted_retention_timestamp(self):
+        deadline = 1_797_946_200_000
+        self.assertEqual(
+            _candidate_smc_deadline_ms({"retention_expires_at_ms": deadline}),
+            deadline,
+        )
+
+    def test_candidate_smc_deadline_is_one_hour_after_15m_breakout_close(self):
+        candle_open_ms = 1_797_900_000_000
+        self.assertEqual(
+            _candidate_smc_deadline_ms({
+                "smc_15m_breakout": {"candle_time": candle_open_ms},
+            }),
+            candle_open_ms + 75 * 60 * 1000,
+        )
+
+    def test_candidate_smc_deadline_accepts_second_based_event_timestamps(self):
+        candle_open_seconds = 1_797_900_000
+        self.assertEqual(
+            _candidate_smc_deadline_ms({
+                "smc_15m_breakout": {"candle_time": candle_open_seconds},
+            }),
+            candle_open_seconds * 1000 + 75 * 60 * 1000,
+        )
 
     def test_neutral_to_bullish_middle_reports_current_stage_not_start_stage(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
