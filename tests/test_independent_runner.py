@@ -177,7 +177,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "checked_at": "t1", "candidate_count": 1,
                 "source_engine2_generated_at": "engine2-1",
                 "plans": [{
-                    "candidate_id": "candidate-1", "symbol": "PF_TESTUSD",
+                    "candidate_id": "candidate-1", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD",
                     "direction": "bullish", "status": "waiting_confirmation",
                     "live_price": 100.0,
                     "condition_status": {"btc_direction_matches": True},
@@ -1670,7 +1670,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         candidate = {
-            "candidate_id": "cooldown-candidate", "symbol": "PF_TESTUSD",
+            "candidate_id": "cooldown-candidate", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD",
             "direction": "bullish", "expires_at": now.timestamp() + 3600,
         }
         planner_class.return_value.run.return_value = {"plans": [{
@@ -1877,7 +1877,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         candidate = {
-            "candidate_id": "rolling-seven-bars", "symbol": "PF_TESTUSD",
+            "candidate_id": "rolling-seven-bars", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD",
             "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
         }
         planner_class.return_value.run.return_value = {"plans": [{
@@ -1927,7 +1927,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
     def test_latest_btc_smc_permission_is_preserved_and_live_btc_fatigue_is_checked(self, planner_class, confirmed, send):
-        candidate = {"candidate_id": "candidate-btc-mismatch", "symbol": "PF_TESTUSD", "direction": "bullish"}
+        candidate = {"candidate_id": "candidate-btc-mismatch", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
             "symbol": "PF_TESTUSD", "direction": "bullish", "status": "setup_ready",
@@ -2108,7 +2108,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         candidate = {
-            "candidate_id": "target-not-yet-valid",
+            "candidate_id": "target-not-yet-valid", "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
             "symbol": "PF_TESTUSD",
             "direction": "bearish",
             "expires_at": now.timestamp() + 4 * 60 * 60,
