@@ -2054,7 +2054,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "deadline_seconds_from_15m_pass": 5400,
         }
         plan["entry_setup_confirmed"] = stage == "complete"
-        if stage == "waiting_15m":
+        if plan.get("asset_1h_trend_aligned") is False:
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
+                         "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ تا تأیید هم‌جهتی، صدور سیگنال متوقف است."})
+        elif plan.get("asset_4h_trend_aligned") is False:
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
+                         "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ تأیید ورود متوقف است."})
+        elif stage == "waiting_15m":
             plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
                          "reason": "در انتظار تغییر رنگ میله‌های MACD در ۱۵ دقیقه با شرط خط صفر و ترتیب رنگ مخصوص جهت سیگنال."})
         elif stage == "waiting_5m":
@@ -2163,6 +2169,20 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "reason": "level_departure_invalid", "resolved_at": utc_now().isoformat(),
                 "live_price": live_price, "swing_setup": dict(candidate.get("swing_setup") or {}),
             }
+            continue
+        if plan.get("asset_1h_trend_aligned") is False:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
+                "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
+            })
+            continue
+        if plan.get("asset_4h_trend_aligned") is False:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
+                "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
+            })
             continue
         # The ordered MACD sequence is already latched above; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto it.
