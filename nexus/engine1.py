@@ -754,6 +754,8 @@ class MarketIntelligenceEngine:
         for sym, asset in assets.items():
             if sym in fail15:
                 asset["smc_15m_breakout"] = {"status": "fetch_error", "event": None}
+                asset["smc_15m_box_touch_events_status"] = "fetch_error"
+                asset["smc_15m_box_touch_events"] = []
                 continue
             c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
             smc_candles = candles_from_rows(c15, 15 * 60, now_ms)
@@ -765,6 +767,7 @@ class MarketIntelligenceEngine:
                 "event": event,
             }
             asset["smc_15m_box_touch_events"] = box_touches
+            asset["smc_15m_box_touch_events_status"] = "ok" if len(smc_candles) >= 202 else "insufficient_history"
             asset["timeframes"]["15m"] = {
                 "status": "ok" if c15 else "insufficient_history",
                 "direction": event.get("direction") if event else "unknown",
