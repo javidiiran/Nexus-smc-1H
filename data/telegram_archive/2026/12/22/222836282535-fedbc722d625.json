@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "222836282535-fedbc722d625",
+  "sent_at": "2026-12-22T22:28:36.282518+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_ENAUSD | PF_XAUTUSD",
+  "telegram_message_id": 563,
+  "telegram_date": 1797978516,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/222836282535-fedbc722d625.image.PF_XAUTUSD.png"
+}
