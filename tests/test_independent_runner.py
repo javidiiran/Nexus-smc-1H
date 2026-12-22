@@ -2423,11 +2423,13 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         }
         with patch.object(runner, "load_json", side_effect=[(context, None), ({}, None)]), \
              patch.object(runner, "engine1_snapshot_is_fresh", return_value=True), \
-             patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result), \
+             patch.object(runner.TrendIntelligenceEngine, "_btc_gate", return_value=raw_result["btc_gate"]), \
+             patch.object(runner.TrendIntelligenceEngine, "run") as scan, \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_merge_smc_candidate_retention") as retain, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh:
             run_engine2_cycle("token", "owner/repo")
+        scan.assert_not_called()
         retain.assert_not_called()
         self.assertEqual(save.call_count, 2)
         published = save.call_args.args[1]
@@ -2463,3 +2465,52 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         self.assertEqual(published["btc_gate"]["rejection_reasons"], ["engine1_snapshot_missing"])
         self.assertEqual(published["selected_top_20"], [])
         refresh.assert_called_once_with(published, "token", "owner/repo")
+
+
+class Engine2StrictGateTests(unittest.TestCase):
+    def test_retained_asset_is_removed_when_its_15m_smc_breakout_no_longer_passes(self):
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        candle_open = now_ms - 30 * 60 * 1000
+        candidate = {
+            "candidate_id": "retained-asset", "symbol": "PF_TESTUSD",
+            "direction": "bullish",
+            "smc_15m_breakout": {
+                "event_id": "event-1", "candle_time": candle_open,
+                "direction": "bullish", "color": "green",
+            },
+        }
+        context = {
+            "assets": {
+                "PF_TESTUSD": {
+                    "symbol": "PF_TESTUSD",
+                    # Missing current 15m SMC confirmation must fail closed.
+                    "discovery_1h_candles": [],
+                },
+            },
+        }
+        self.assertEqual(
+            _merge_smc_candidate_retention(
+                [], [candidate], context, "bullish", now_ms
+            ),
+            [],
+        )
+
+    def test_engine3_does_not_start_market_or_entry_scan_when_engine2_list_is_empty(self):
+        document = {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+            "btc_gate": {"active": False, "direction": None},
+            "selected_top_20": [],
+        }
+        state = {"resolved_candidates": {}, "candidate_windows": {"old": {"symbol": "PF_OLDUSD"}}}
+        with patch.object(runner, "load_json", side_effect=[(document, None), (state, None)]), \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_save_engine3_status_if_due") as status, \
+             patch.object(runner, "KrakenPublicClient") as market, \
+             patch.object(runner, "EntryTradePlanner") as planner:
+            runner.run_engine3_cycle("token", "owner/repo")
+        market.assert_not_called()
+        planner.assert_not_called()
+        status.assert_called_once()
+        persisted_state = save.call_args.args[1]
+        self.assertEqual(persisted_state["candidate_windows"], {})
