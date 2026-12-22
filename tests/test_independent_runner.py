@@ -1093,16 +1093,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("محرک ورود:", message)
 
     def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=1,
-                            fatigue_result=None, smc_direction=None, smc_event=True):
+                            fatigue_result=None, smc_direction=None, smc_event=True,
+                            rsi_aligned=True):
         from unittest.mock import Mock
         client = Mock()
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-        closed_1h = [
-            {"time": now_ms - int(stale_hours * 3600 * 1000) - (89-i) * 3600 * 1000,
-             "open": 100.0, "close": 100.0, "high": 101.0, "low": 99.0,
-             "volume": 1000.0}
-            for i in range(90)
-        ]
+        aligned_direction = direction if rsi_aligned else ("bearish" if direction == "bullish" else "bullish")
+        closed_1h = []
+        previous_close = 100.0
+        for i in range(90):
+            close = 100.0 if i <= 70 else 100.0 + (i - 70) * (0.1 if aligned_direction == "bullish" else -0.1)
+            closed_1h.append({
+                "time": now_ms - int(stale_hours * 3600 * 1000) - (89-i) * 3600 * 1000,
+                "open": previous_close, "close": close,
+                "high": max(previous_close, close) + 0.1,
+                "low": min(previous_close, close) - 0.1,
+                "volume": 1000.0,
+            })
+            previous_close = close
         closed_30m = [
             {"time": now_ms - 30 * 60 * 1000 - (89-i) * 30 * 60 * 1000,
              "open": 100.0, "close": 100.0, "high": 101.0, "low": 99.0,
@@ -1147,6 +1155,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
         )
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
+
+    def test_btc_final_gate_requires_directional_1h_rsi_signal_alignment(self):
+        for direction in ("bullish", "bearish"):
+            allowed = self._run_btc_final_gate(direction=direction, rsi_aligned=True)
+            blocked = self._run_btc_final_gate(direction=direction, rsi_aligned=False)
+            self.assertTrue(allowed["allowed"], allowed)
+            self.assertFalse(blocked["allowed"], blocked)
+            self.assertEqual(blocked["reason"], "btc_hourly_rsi_signal_misaligned")
 
     def test_btc_final_gate_rejects_blocked_unknown_and_stale_1h_fatigue(self):
         blocked = self._run_btc_final_gate(fatigue_result={
