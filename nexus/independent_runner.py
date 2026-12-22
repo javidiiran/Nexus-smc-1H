@@ -2067,11 +2067,21 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         btc_check = _btc_final_signal_gate(planner.client, direction)
         plan["btc_final_check"] = btc_check
         if not btc_check.get("allowed"):
+            gate_reason = str(btc_check.get("reason") or "btc_final_gate_unavailable")
+            fatigue_failure = "fatigue" in gate_reason
+            if gate_reason == "btc_30m_smc_direction_mismatch":
+                reason_fa = "آخرین شکست معتبر SMC نیم‌ساعته بیت‌کوین تغییر جهت داده و با جهت این نامزد هم‌خوان نیست؛ سیگنال صادر نشد."
+            elif gate_reason in ("btc_30m_smc_breakout_unavailable", "btc_30m_smc_data_unavailable"):
+                reason_fa = "شکست معتبر یا داده کافی SMC نیم‌ساعته بیت‌کوین برای تأیید نهایی در دسترس نیست؛ سیگنال صادر نشد."
+            elif gate_reason == "btc_30m_smc_data_stale":
+                reason_fa = "داده SMC نیم‌ساعته بیت‌کوین قدیمی است؛ تا دریافت داده تازه سیگنال صادر نمی‌شود."
+            else:
+                reason_fa = "محافظ خستگی یک‌ساعته BTC یا کنترل نهایی بازار عبور را تأیید نکرد؛ سیگنال صادر نشد."
             plan.update({
-                "status": "blocked_fatigue" if "fatigue" in str(btc_check.get("reason")) else "waiting_confirmation",
-                "signal_gate_status": "btc_hourly_fatigue_guard_blocked",
-                "plan_status": "btc_hourly_fatigue_guard_blocked",
-                "reason": "محافظ خستگی یک‌ساعته BTC در جهت سیگنال عبور را تأیید نکرد؛ سیگنال صادر نشد.",
+                "status": "blocked_fatigue" if fatigue_failure else "waiting_confirmation",
+                "signal_gate_status": gate_reason,
+                "plan_status": gate_reason,
+                "reason": reason_fa,
             })
             continue
         # Entry geometry is diagnostic only: a formed setup with all technical
