@@ -1775,6 +1775,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "symbol": "PF_TESTUSD",
             "direction": "bullish",
             "status": "setup_ready",
+            "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
             "entry_status": "entry_zone_reached_waiting_live_confirmation",
             "side": "long",
             "entry": 100.0,
@@ -2112,6 +2113,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         planner_class.return_value.run.return_value = {"plans": [{
             "symbol": "PF_TESTUSD", "direction": "bearish", "side": "short",
             "status": "waiting_confirmation",
+            "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
             "signal_gate_status": "waiting_for_final_btc_gate",
             "entry_setup_confirmed": True,
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
