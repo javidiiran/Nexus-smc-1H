@@ -340,7 +340,22 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
 
 
 def _telegram_inline_keyboard() -> dict[str, Any]:
-    """Keep the scanner controls attached to automatic alerts and final signals."""
+    """Keep controls and the latest fail-closed BTC window status on automatic alerts."""
+    icon, label = "⚪", "پنجره بسته | وضعیت نامشخص"
+    try:
+        token = os.environ.get("GITHUB_TOKEN", "")
+        repository = os.environ.get("GITHUB_REPOSITORY", "")
+        status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
+        age = _timestamp_age_seconds(status.get("checked_at")) if isinstance(status, dict) else None
+        gate = (status or {}).get("btc_gate") or {}
+        direction = str(gate.get("direction") or "").lower()
+        if age is not None and -5 * 60 <= age <= 5 * 60 and gate.get("active") is True:
+            if direction == "bullish":
+                icon, label = "🟢", "پنجره باز | BUY مجاز"
+            elif direction == "bearish":
+                icon, label = "🔴", "پنجره باز | SELL مجاز"
+    except Exception:
+        pass
     return {"inline_keyboard": [
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
@@ -349,6 +364,7 @@ def _telegram_inline_keyboard() -> dict[str, Any]:
         [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
         [{"text": "🗑 پاک کردن سیگنال‌های نهایی", "callback_data": "clear_signal_archive"}],
+        [{"text": f"{icon} {label}", "callback_data": "market_window_status"}],
     ]}
 
 
