@@ -33,6 +33,8 @@ def find_15m_order_blocks(
     """
     if not isinstance(candles, list) or len(candles) < 16:
         return []
+    if limit is not None and int(limit) <= 0:
+        return []
 
     window = max(12, int(lookback_bars))
     start = max(10, len(candles) - window)
