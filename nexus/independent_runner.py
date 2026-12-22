@@ -949,6 +949,8 @@ def _merge_smc_candidate_retention(
         # fatigue gates. Re-evaluate both from the newest Engine 1 closed candles
         # for fresh and retained candidates alike; missing data fails closed.
         current_1h = _hourly_candles(asset)
+        if not engine2._hourly_candles_fresh(current_1h, now_ms):
+            return None
         current_fatigue = evaluate_hourly_fatigue(current_1h, direction)
         if current_fatigue.get("status") == "unknown" or current_fatigue.get("blocked") is True:
             return None
