@@ -4,7 +4,10 @@ from PIL import Image
 from io import BytesIO
 from unittest.mock import patch
 
-from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _macd_histogram
+from nexus.telegram_charts import (
+    render_asset_chart, _impulse_pair, _rsi_pair, _macd_histogram,
+    _macd_histogram_color, GREEN, RED, LIGHT_GREEN, LIGHT_RED,
+)
 from nexus.smc_breakout import OrderBlock
 
 
@@ -63,6 +66,12 @@ class TelegramChartTests(unittest.TestCase):
     def test_macd_histogram_uses_closed_candles_and_returns_expected_length(self):
         values = _macd_histogram(candles(80))
         self.assertEqual(len(values), 80)
+
+    def test_macd_histogram_uses_engine3_four_color_semantics(self):
+        self.assertEqual(_macd_histogram_color(2.0, 1.0), GREEN)
+        self.assertEqual(_macd_histogram_color(1.0, 2.0), LIGHT_GREEN)
+        self.assertEqual(_macd_histogram_color(-2.0, -1.0), RED)
+        self.assertEqual(_macd_histogram_color(-1.0, -2.0), LIGHT_RED)
 
     def test_rejects_insufficient_candle_history_instead_of_fabricating_chart(self):
         with self.assertRaises(ValueError):
