@@ -157,6 +157,22 @@ def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
     return value * 1000 if value < 10_000_000_000 else value
 
 
+def _candidate_smc_deadline_ms(candidate: dict[str, Any]) -> int | None:
+    """Return the hard one-hour deadline measured from the 15M SMC breakout close."""
+    deadline = _number(candidate.get("retention_expires_at_ms"))
+    if deadline is not None and deadline > 0:
+        return int(deadline)
+    event = candidate.get("smc_15m_breakout") or {}
+    candle_time = _number(event.get("candle_time"))
+    if candle_time is None or candle_time <= 0:
+        return None
+    if candle_time < 10_000_000_000:
+        candle_time *= 1000
+    # candle_time is the 15M candle open: add 15M to confirm the close,
+    # then allow exactly one hour for the complete entry sequence.
+    return int(candle_time + 75 * 60 * 1000)
+
+
 def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
     """Identify missing Engine 1 market fields that can be recovered from Kraken Futures."""
     if not isinstance(asset, dict) or asset.get("data_status") != "ok":
@@ -437,7 +453,7 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     btc = context.get("btc") or {}
     daily = btc.get("daily_trend") or {}
     regime_1h = ((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
-    smc = btc.get("smc_15m_latest_box") or {}
+    smc = btc.get("smc_15m_latest_breakout") or btc.get("smc_15m_latest_box") or {}
     gate = TrendIntelligenceEngine._btc_gate(context)
     btc_h1 = (btc.get("timeframes") or {}).get("1h") or {}
     effective_direction = gate.get("direction") or regime_1h.get("direction") or btc_h1.get("direction")
@@ -1843,7 +1859,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
     # Ordered MACD filter chain: 15M -> 5M -> 1M. Each pass is latched.
-    # The 90-minute deadline begins when the 15M filter first passes.
+    # The hard deadline is one hour after the 15M SMC breakout candle closes.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
         if not cid:
@@ -1858,38 +1874,58 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         sequence = dict(window.get("macd_sequence") or {})
         stage = str(sequence.get("stage") or "waiting_15m")
         now = utc_now()
-        started_at = parse_time(sequence.get("started_at"))
-        if stage in ("waiting_5m", "waiting_1m") and started_at is not None:
-            elapsed = (now - started_at).total_seconds()
-            if elapsed >= 5400:
-                sequence.update({"stage": "expired", "expired_at": now.isoformat(),
-                                 "elapsed_seconds": int(elapsed),
-                                 "reason": "90_minute_sequence_deadline_exceeded"})
-                window["macd_sequence"] = sequence
-                plan["macd_sequence"] = sequence
-                plan.update({"status": "invalidated", "signal_gate_status": "macd_sequence_expired",
-                             "plan_status": "macd_sequence_expired", "entry_setup_confirmed": False,
-                             "reason": "مهلت ۹۰ دقیقه‌ای از عبور فیلتر ۱۵ دقیقه گذشت و زنجیره MACD تا فیلتر یک‌دقیقه کامل نشد؛ نامزد و سیگنال باطل شد."})
-                candidate_windows.pop(cid, None)
-                resolved[cid] = {
-                    "symbol": str(candidate.get("symbol") or ""),
-                    "direction": str(candidate.get("direction") or ""),
-                    "reason": "macd_sequence_expired",
-                    "resolved_at": now.isoformat(),
-                    "macd_sequence": dict(sequence),
-                }
-                continue
+        now_ms = int(now.timestamp() * 1000)
+        deadline_ms = _candidate_smc_deadline_ms(candidate)
+        if deadline_ms is None:
+            deadline_ms = _number(sequence.get("deadline_at_ms"))
+        if deadline_ms is None and stage in ("waiting_5m", "waiting_1m"):
+            started_at = parse_time(sequence.get("started_at"))
+            if started_at is not None:
+                deadline_ms = int((started_at.timestamp() + 3600) * 1000)
+        if deadline_ms is not None and now_ms >= int(deadline_ms):
+            sequence.update({
+                "stage": "expired", "expired_at": now.isoformat(),
+                "deadline_at_ms": int(deadline_ms),
+                "deadline_at": datetime.fromtimestamp(
+                    int(deadline_ms) / 1000, tz=timezone.utc
+                ).isoformat(),
+                "reason": "one_hour_from_15m_smc_breakout_close_exceeded",
+            })
+            window["macd_sequence"] = sequence
+            plan["macd_sequence"] = sequence
+            plan.update({
+                "status": "invalidated",
+                "signal_gate_status": "smc_breakout_one_hour_window_expired",
+                "plan_status": "smc_breakout_one_hour_window_expired",
+                "entry_setup_confirmed": False,
+                "reason": "مهلت یک‌ساعته از بسته‌شدن کندل شکست SMC پانزده‌دقیقه‌ای تمام شده است؛ صدور سیگنال برای این نامزد ممنوع شد.",
+            })
+            candidate_windows.pop(cid, None)
+            resolved[cid] = {
+                "symbol": str(candidate.get("symbol") or ""),
+                "direction": str(candidate.get("direction") or ""),
+                "reason": "smc_breakout_one_hour_window_expired",
+                "resolved_at": now.isoformat(),
+                "macd_sequence": dict(sequence),
+            }
+            continue
 
         event15_ms = _trigger_event_time_ms(trigger15)
         event5_ms = _trigger_event_time_ms(trigger5)
         event1_ms = _trigger_event_time_ms(trigger1)
         if stage == "waiting_15m" and trigger15.get("confirmed") and event15_ms is not None:
+            if deadline_ms is None:
+                deadline_ms = now_ms + 60 * 60 * 1000
             sequence = {
                 "stage": "waiting_5m", "started_at": now.isoformat(),
-                "started_at_ms": int(now.timestamp() * 1000),
+                "started_at_ms": now_ms,
                 "15m_passed_at": now.isoformat(), "15m_event_candle_time_ms": event15_ms,
-                "deadline_at": (now + __import__("datetime").timedelta(minutes=90)).isoformat(),
-                "deadline_seconds": 5400, "policy": "latched_15m_then_5m_then_1m_no_backtracking",
+                "deadline_at_ms": int(deadline_ms),
+                "deadline_at": datetime.fromtimestamp(
+                    int(deadline_ms) / 1000, tz=timezone.utc
+                ).isoformat(),
+                "deadline_seconds": max(0, int((int(deadline_ms) - now_ms) / 1000)),
+                "policy": "latched_15m_then_5m_then_1m_no_backtracking_with_60m_from_smc_breakout_close",
             }
             stage = "waiting_5m"
         if stage == "waiting_5m" and trigger5.get("confirmed") and event5_ms is not None:
@@ -1914,10 +1950,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["macd_sequence"] = sequence
         plan["macd_sequence_stage"] = stage
         plan["macd_sequence_deadline_at"] = sequence.get("deadline_at")
-        sequence_started = parse_time(sequence.get("started_at"))
+        sequence_deadline_ms = _number(sequence.get("deadline_at_ms"))
+        if sequence_deadline_ms is None:
+            sequence_deadline_ms = deadline_ms
         plan["macd_sequence_remaining_seconds"] = (
-            max(0, int(5400 - (now - sequence_started).total_seconds()))
-            if sequence_started is not None and stage != "complete"
+            max(0, int((int(sequence_deadline_ms) - now_ms) / 1000))
+            if sequence_deadline_ms is not None and stage != "complete"
             else 0 if stage == "complete" else None
         )
         plan["trigger_window_policy"] = {
@@ -1925,7 +1963,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "5m_filter": "same direction-specific transition in last five closed candles, only after 15m pass",
             "1m_filter": "same direction-specific transition in last five closed candles, only after 5m pass",
             "sequence": ["15m", "5m", "1m"], "no_backtracking": True,
-            "deadline_seconds_from_15m_pass": 5400,
+            "deadline_seconds_from_15m_smc_breakout_close": 3600,
         }
         plan["entry_setup_confirmed"] = stage == "complete"
         if stage == "waiting_15m":            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
