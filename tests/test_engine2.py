@@ -44,6 +44,7 @@ def asset(symbol, daily, six_hour, direction="bullish", event_time=1):
     }
 
 def context(direction="bullish", assets=None):
+    btc_start_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - 89 * 3600000
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "btc": {
@@ -54,7 +55,7 @@ def context(direction="bullish", assets=None):
                           "event_id": "btc-latest", "candle_time": 1000},
             },
             "discovery_1h_candles": [
-                {"time": int(datetime.now(timezone.utc).timestamp() * 1000) - 89 * 3600000 + i * 3600000,
+                {"time": btc_start_ms + i * 3600000,
                  "open": 100.0 if i <= 84 else 100.0 + (i - 85) * (0.1 if direction == "bullish" else -0.1),
                  "close": 100.0 if i <= 84 else 100.0 + (i - 84) * (0.1 if direction == "bullish" else -0.1),
                  "high": max(100.0 if i <= 84 else 100.0 + (i - 84) * (0.1 if direction == "bullish" else -0.1),
