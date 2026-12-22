@@ -225,14 +225,38 @@ class TelegramReportTests(unittest.TestCase):
                  "1m_macd_alignment": {"confirmed": False}},
             ],
         }, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
-        self.assertIn("PF_FIRSTUSD: عبور 2/3 | ۱۵M ✓ | ۵M ✗ | ۱M ✓", report)
-        self.assertIn("PF_SECONDUSD: عبور 0/3 | ۱۵M ✗ | ۵M ✗ | ۱M ✗", report)
+        self.assertIn("PF_FIRSTUSD", report)
+        self.assertIn("فیلترها: ۱۵M ✓ | ۵M ✗ | ۱M ✓ | عبور 2/3", report)
+        self.assertIn("PF_SECONDUSD", report)
+        self.assertIn("فیلترها: ۱۵M ✗ | ۵M ✗ | ۱M ✗ | عبور 0/3", report)
+        self.assertLess(report.index("PF_FIRSTUSD"), report.index("فیلترها: ۱۵M ✓"))
+        self.assertLess(report.index("فیلترها: ۱۵M ✓"), report.index("PF_SECONDUSD"))
         self.assertLess(report.index("🎯 NEXUS FUTURES | موتور سوم"),
                         report.index("خلاصه عبور فیلترهای ورود هر ارز"))
         self.assertLess(report.index("خلاصه عبور فیلترهای ورود هر ارز"),
                         report.index("نامزدهای بررسی‌شده"))
         self.assertLess(report.index("خلاصه عبور فیلترهای ورود هر ارز"),
                         report.index("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز"))
+
+    def test_compact_entry_report_has_asset_row_and_only_filter_states_per_asset(self):
+        plan = {
+            "symbol": "PF_COMPACTUSD", "direction": "bullish", "score": 4.5,
+            "hourly_fatigue_guard": {"score": 25, "status": "healthy"},
+            "daily_return_24h_pct": 2.4,
+            "hourly": {"return_1h_pct": 0.8},
+            "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                                 "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH"},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": False},
+            "1m_macd_alignment": {"confirmed": True},
+            "entry": 10.0, "stop_loss": 9.0, "targets": {"tp1": 12.0},
+        }
+        report = build_entry_report({"plans": [plan]}, compact=True)
+        self.assertIn("PF_COMPACTUSD", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]", report)
+        self.assertIn("فیلترها: ۱۵M ✓ | ۵M ✗ | ۱M ✓ | عبور 2/3", report)
+        self.assertNotIn("نقطه ورود بهینه", report)
+        self.assertNotIn("حد ضرر:", report)
 
     def test_entry_report_shows_one_hour_triggered_confirmation_basket(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
