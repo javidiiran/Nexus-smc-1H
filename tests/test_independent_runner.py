@@ -73,6 +73,25 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
         self.assertEqual(selected[0]["retention_expires_at_ms"],
                          self.event_time + 15 * 60 * 1000 + 60 * 60 * 1000)
 
+    def test_retained_candidate_refreshes_technical_rating_from_latest_engine1_snapshot(self):
+        current_rating = {
+            "status": "ok", "source": "TradingView Recommend.All",
+            "ratings": {
+                "5m": "BEARISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                "1h": "BEARISH", "4h": "BULLISH", "1d": "BEARISH",
+            },
+        }
+        self.context["assets"]["PF_KEEPUSD"]["technical_rating"] = current_rating
+        stale = copy.deepcopy(self.candidate)
+        stale["technical_rating"] = {}
+        with patch.object(runner, "utc_now", return_value=self.now):
+            selected = _merge_smc_candidate_retention(
+                [], [stale], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(len(selected), 1)
+        self.assertTrue(selected[0]["retained"])
+        self.assertEqual(selected[0]["technical_rating"], current_rating)
+
     def test_candidate_expires_one_hour_after_breakout_close(self):
         expired = copy.deepcopy(self.candidate)
         expired["smc_15m_breakout"]["candle_time"] = self.now_ms - 80 * 60 * 1000
