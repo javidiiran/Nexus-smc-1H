@@ -612,8 +612,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         self.assertTrue(engine2_handoff_is_fresh(fresh, now))
         self.assertFalse(engine2_handoff_is_fresh({**fresh, "source_engine1_fresh": False}, now))
-        self.assertTrue(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=29)).isoformat()}, now))
-        self.assertFalse(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=31)).isoformat()}, now))
+        self.assertTrue(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=14)).isoformat()}, now))
+        self.assertFalse(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=16)).isoformat()}, now))
         self.assertTrue(engine2_handoff_is_fresh({
             **fresh,
             "generated_at": (now + timedelta(minutes=1)).isoformat(),
@@ -2442,6 +2442,62 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Engine2LiveWindowGuardTests(unittest.TestCase):
+    def test_live_btc_gate_closure_clears_list_and_refreshes_gray_button(self):
+        now = datetime.now(timezone.utc).isoformat()
+        document = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "generated_at": now,
+            "source_engine1_generated_at": now,
+            "source_engine1_fresh": True,
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "selected_top_20": [{"symbol": "PF_OLDUSD"}],
+            "active_candidates": [{"symbol": "PF_OLDUSD"}],
+        }
+        live = {
+            "allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
+            "btc_direction": "bullish",
+        }
+        with patch.object(runner, "load_json", return_value=(document, None)), \
+             patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
+             patch.object(runner, "KrakenPublicClient"), \
+             patch.object(runner, "_btc_final_signal_gate", return_value=live), \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
+             patch.object(runner, "_set_engine2_workflow_output") as output:
+            runner.run_engine2_live_gate_cycle("token", "owner/repo")
+        closed = save.call_args.args[1]
+        self.assertFalse(closed["btc_gate"]["active"])
+        self.assertFalse(closed["source_engine1_fresh"])
+        self.assertEqual(closed["selected_top_20"], [])
+        self.assertEqual(closed["active_candidates"], [])
+        self.assertEqual(closed["btc_gate"]["rejection_reasons"], [live["reason"]])
+        refresh.assert_called_once_with(closed, "token", "owner/repo")
+        output.assert_called_once_with(False)
+
+    def test_stale_live_handoff_fails_closed_without_market_scan(self):
+        now = datetime.now(timezone.utc).isoformat()
+        document = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "generated_at": now, "source_engine1_fresh": True,
+            "btc_gate": {"active": True, "direction": "bearish"},
+            "selected_top_20": [{"symbol": "PF_OLDUSD"}],
+        }
+        with patch.object(runner, "load_json", return_value=(document, None)), \
+             patch.object(runner, "engine2_handoff_is_fresh", return_value=False), \
+             patch.object(runner, "KrakenPublicClient") as market, \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
+             patch.object(runner, "_set_engine2_workflow_output") as output:
+            runner.run_engine2_live_gate_cycle("token", "owner/repo")
+        market.assert_not_called()
+        closed = save.call_args.args[1]
+        self.assertEqual(closed["btc_gate"]["rejection_reasons"], ["engine2_handoff_stale"])
+        self.assertEqual(closed["selected_top_20"], [])
+        refresh.assert_called_once()
+        output.assert_called_once_with(False)
 
 
 class Engine2MarketWindowPublicationTests(unittest.TestCase):
