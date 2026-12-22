@@ -2011,8 +2011,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         sequence = dict(window.get("macd_sequence") or {})
         # Drop persisted latches created by the obsolete histogram-color rule.
         # A sequence is reusable only when it was created by this exact policy.
-        if sequence.get("policy_version") != "macd_two_tip_slope_v1":
-            sequence = {"stage": "waiting_15m", "policy_version": "macd_two_tip_slope_v1"}
+        if sequence.get("policy_version") != "macd_two_tip_slope_zero_side_v2":
+            sequence = {"stage": "waiting_15m", "policy_version": "macd_two_tip_slope_zero_side_v2"}
         stage = str(sequence.get("stage") or "waiting_15m")
         now = utc_now()
         now_ms = int(now.timestamp() * 1000)
@@ -2058,7 +2058,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             if deadline_ms is None:
                 deadline_ms = now_ms + 60 * 60 * 1000
             sequence = {
-                "stage": "waiting_5m", "policy_version": "macd_two_tip_slope_v1", "started_at": now.isoformat(),
+                "stage": "waiting_5m", "policy_version": "macd_two_tip_slope_zero_side_v2", "started_at": now.isoformat(),
                 "started_at_ms": now_ms,
                 "15m_passed_at": now.isoformat(), "15m_event_candle_time_ms": event15_ms,
                 "deadline_at_ms": int(deadline_ms),
@@ -2066,7 +2066,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                     int(deadline_ms) / 1000, tz=timezone.utc
                 ).isoformat(),
                 "deadline_seconds": max(0, int((int(deadline_ms) - now_ms) / 1000)),
-                "policy": "macd_two_tip_slope_v1: BUY_two_latest_tips_below_zero_rising; SELL_two_latest_tips_above_zero_falling; colors_ignored; 15m_then_5m_then_1m",
+                "policy": "macd_two_tip_slope_zero_side_v2: BUY_two_latest_tips_below_zero_rising; SELL_two_latest_tips_above_zero_falling; colors_ignored; 15m_then_5m_then_1m",
             }
             stage = "waiting_5m"
         if stage == "waiting_5m" and trigger5.get("confirmed") and event5_ms is not None:
@@ -2108,7 +2108,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "15m_filter": "BUY: both latest closed histogram tips below zero and rising; SELL: both above zero and falling; histogram colors ignored",
             "5m_filter": "same two-tip zero-side and slope rule, evaluated on latest two closed candles only after 15m pass",
             "1m_filter": "same two-tip zero-side and slope rule, evaluated on latest two closed candles only after 5m pass",
-            "sequence": ["15m", "5m", "1m"], "no_backtracking": True, "policy_version": "macd_two_tip_slope_v1",
+            "sequence": ["15m", "5m", "1m"], "no_backtracking": True, "policy_version": "macd_two_tip_slope_zero_side_v2",
             "deadline_seconds_from_15m_smc_breakout_close": 3600,
         }
         plan["entry_setup_confirmed"] = stage == "complete"
