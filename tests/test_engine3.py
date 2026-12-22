@@ -47,6 +47,34 @@ class EngineThreeTests(unittest.TestCase):
                         result = _macd_two_tip_slope_filter(bars, direction, timeframe)
                     self.assertEqual(result["confirmed"], expected, result)
 
+    def test_15m_and_5m_macd_trigger_must_be_inside_last_seven_closed_candles(self):
+        for timeframe, step in (("15m", 900000), ("5m", 300000)):
+            bars = [candle(i * step, 100.0) for i in range(60)]
+            # A valid BUY pair ending seven candles ago is still eligible.
+            hist = [2.0] * 60
+            hist[-8], hist[-7] = -4.0, -3.0
+            with self.subTest(timeframe=timeframe, age=7):
+                with patch("nexus.engine3._macd_histogram_series", return_value=hist):
+                    result = _macd_two_tip_slope_filter(bars, "bullish", timeframe)
+                self.assertTrue(result["confirmed"], result)
+                self.assertEqual(result["trigger_age_closed_candles"], 7)
+            # The same valid slope just outside the seven-candle window is rejected.
+            hist = [2.0] * 60
+            hist[-9], hist[-8] = -4.0, -3.0
+            with self.subTest(timeframe=timeframe, age=8):
+                with patch("nexus.engine3._macd_histogram_series", return_value=hist):
+                    result = _macd_two_tip_slope_filter(bars, "bullish", timeframe)
+                self.assertFalse(result["confirmed"], result)
+
+    def test_1m_macd_is_current_directional_alignment_only(self):
+        bars = [candle(i * 60000, 100.0) for i in range(60)]
+        hist = [2.0] * 60
+        hist[-2], hist[-1] = -4.0, -3.0
+        with patch("nexus.engine3._macd_histogram_series", return_value=hist):
+            result = _macd_two_tip_slope_filter(bars, "bullish", "1m")
+        self.assertTrue(result["confirmed"], result)
+        self.assertEqual(result["trigger_age_closed_candles"], 0)
+
     def test_three_timeframe_macd_rejects_flat_wrong_slope_and_wrong_zero_side(self):
         bars = [candle(i * 60000, 100.0) for i in range(60)]
         cases = (("bullish", [1.0, 0.0]), ("bullish", [2.0, 2.0]),
