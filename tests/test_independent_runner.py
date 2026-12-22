@@ -1086,8 +1086,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "five_minute_trend_confirmed": True, "five_minute_volume_confirmed": True,
             "entry_confluence_checks": {"macd": True, "sqzmom": True},
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
-            "btc_final_check": {"allowed": True, "reason": "btc_1h_direction_confirmed",
-                                "btc_1h_direction": "bullish", "btc_1h_stage": "middle"},
+            "btc_final_check": {"allowed": True, "reason": "btc_hourly_fatigue_clear",
+                                "btc_direction": "bullish", "direction_source": "latest_BTC_30m_SMC_breakout",
+                                "hourly_fatigue_guard": {"blocked": False}},
             "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
             "btc_market": snapshot,
@@ -1102,7 +1103,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
-        self.assertIn("مجوز نهایی BTC بر اساس جهت یک‌ساعته: تأیید شد", message)
+        self.assertIn("مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: تأیید شد", message)
         self.assertIn("تغییر رنگ MACD 15M: light_red_to_dark_red", message)
         self.assertIn("تغییر رنگ MACD 5M: light_red_to_dark_red", message)
         self.assertIn("تغییر رنگ MACD 1M: light_red_to_dark_red", message)
@@ -1110,7 +1111,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
         self.assertIn("محدوده مرجع اولیه: 98.8 تا 99.2", message)
         self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", message)
-        self.assertIn("مرحله: middle", message)
         self.assertNotIn("SQZMOM", message)
         self.assertIn("MACD", message)
         self.assertNotIn("RSI", message)
