@@ -819,7 +819,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
     # Fresh Engine 3 entry chain: strict MACD two-tip slope on
-    # closed candles only. Sequence latching and the 90-minute deadline are
+    # closed candles only. Sequence latching and the one-hour deadline are
     # enforced by the runner; these functions only detect each timeframe event.
     trigger15 = _macd_two_tip_slope_filter(
         m15, direction, "15m", 
