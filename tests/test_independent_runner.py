@@ -40,7 +40,7 @@ from nexus.independent_runner import (
 
 
 
-class SMCOneHourCandidateRetentionTests(unittest.TestCase):
+class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
     def setUp(self):
         fatigue_patcher = patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False})
         fatigue_patcher.start()
@@ -71,7 +71,7 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
             "smc_15m_box_touch_events": [],
         }}}
 
-    def test_candidate_remains_for_one_hour_after_breakout_close(self):
+    def test_candidate_remains_for_two_hours_after_breakout_close(self):
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_smc_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
@@ -80,7 +80,7 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
         self.assertEqual(selected[0]["symbol"], "PF_KEEPUSD")
         self.assertTrue(selected[0]["retained"])
         self.assertEqual(selected[0]["retention_expires_at_ms"],
-                         self.event_time + 15 * 60 * 1000 + 60 * 60 * 1000)
+                         self.event_time + 15 * 60 * 1000 + 2 * 60 * 60 * 1000)
 
     def test_retained_candidate_refreshes_technical_rating_from_latest_engine1_snapshot(self):
         current_rating = {
@@ -101,24 +101,24 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
         self.assertTrue(selected[0]["retained"])
         self.assertEqual(selected[0]["technical_rating"], current_rating)
 
-    def test_retained_candidate_is_removed_when_current_hourly_fatigue_blocks(self):
+    def test_retained_candidate_stays_until_expiry_even_if_current_fatigue_changes(self):
         with patch.object(runner, "utc_now", return_value=self.now), \
              patch("nexus.independent_runner.evaluate_hourly_fatigue",
                    return_value={"status": "blocked", "blocked": True, "score": 90}):
             selected = _merge_smc_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
-        self.assertEqual(selected, [])
+        self.assertEqual(len(selected), 1)
 
-    def test_retained_candidate_is_removed_when_current_hourly_rsi_is_misaligned(self):
+    def test_retained_candidate_stays_until_expiry_even_if_current_rsi_misaligns(self):
         with patch.object(runner, "utc_now", return_value=self.now), \
              patch("nexus.independent_runner._rsi_signal_pair", return_value=(45.0, 55.0)):
             selected = _merge_smc_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
-        self.assertEqual(selected, [])
+        self.assertEqual(len(selected), 1)
 
-    def test_retained_candidate_is_removed_when_hourly_candles_are_stale(self):
+    def test_retained_candidate_does_not_depend_on_repeated_hourly_candle_freshness(self):
         stale = [
             {**row, "time": self.now_ms - 8 * 3600000 - (89-i) * 3600000}
             for i, row in enumerate(self.context["assets"]["PF_KEEPUSD"]["discovery_1h_candles"])
@@ -128,19 +128,19 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
             selected = _merge_smc_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
-        self.assertEqual(selected, [])
+        self.assertEqual(len(selected), 1)
 
-    def test_retained_candidate_is_removed_when_current_hourly_rsi_is_unavailable(self):
+    def test_retained_candidate_does_not_depend_on_repeated_hourly_rsi_availability(self):
         with patch.object(runner, "utc_now", return_value=self.now), \
              patch("nexus.independent_runner._rsi_signal_pair", return_value=(None, None)):
             selected = _merge_smc_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
-        self.assertEqual(selected, [])
+        self.assertEqual(len(selected), 1)
 
-    def test_candidate_expires_one_hour_after_breakout_close(self):
+    def test_candidate_expires_two_hours_after_breakout_close(self):
         expired = copy.deepcopy(self.candidate)
-        expired["smc_15m_breakout"]["candle_time"] = self.now_ms - 80 * 60 * 1000
+        expired["smc_15m_breakout"]["candle_time"] = self.now_ms - 140 * 60 * 1000
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_smc_candidate_retention(
                 [], [expired], self.context, "bullish", self.now_ms
@@ -305,13 +305,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
             deadline,
         )
 
-    def test_candidate_smc_deadline_is_one_hour_after_15m_breakout_close(self):
+    def test_candidate_smc_deadline_is_two_hours_after_15m_breakout_close(self):
         candle_open_ms = 1_797_900_000_000
         self.assertEqual(
             _candidate_smc_deadline_ms({
                 "smc_15m_breakout": {"candle_time": candle_open_ms},
             }),
-            candle_open_ms + 75 * 60 * 1000,
+            candle_open_ms + 135 * 60 * 1000,
         )
 
     def test_candidate_smc_deadline_accepts_second_based_event_timestamps(self):
@@ -320,7 +320,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             _candidate_smc_deadline_ms({
                 "smc_15m_breakout": {"candle_time": candle_open_seconds},
             }),
-            candle_open_seconds * 1000 + 75 * 60 * 1000,
+            candle_open_seconds * 1000 + 135 * 60 * 1000,
         )
 
     def test_neutral_to_bullish_middle_reports_current_stage_not_start_stage(self):
