@@ -1332,7 +1332,7 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "No legacy market or asset trend-definition filters in Engine 3; only the BTC 30m SMC breakout permission is retained.",
-                "reversal_confirmation": "strict_ordered_MACD_two_tip_slope_only: BUY_latest_two_closed_histogram_tips_rising_and_both_below_zero; SELL_latest_two_closed_histogram_tips_falling_and_both_above_zero; zero_line_side_required_histogram_colors_ignored; applied_independently_on_15M_then_5M_then_1M; 60_minute_deadline_from_15M_SMC_breakout_close",
+                "reversal_confirmation": "strict_ordered_MACD_two_tip_slope_and_zero_side: BUY_latest_two_closed_histogram_tips_rising_and_both_below_zero; SELL_latest_two_closed_histogram_tips_falling_and_both_above_zero; zero_line_side_required_histogram_colors_ignored; applied_independently_on_15M_then_5M_then_1M; 60_minute_deadline_from_15M_SMC_breakout_close",
                 "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
                 "entry_setups": ["15m_MACD_two_tip_slope", "5m_MACD_two_tip_slope", "1m_MACD_two_tip_slope"],
                 "entry_confluence_minimum": "Only ordered 15M then 5M then 1M MACD two-tip slopes, followed by the asset 1H fatigue guard; BTC 30m SMC breakout is the sole market-direction permission.",
