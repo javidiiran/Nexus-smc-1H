@@ -935,20 +935,11 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         result["reason"] = "Closed 1H/5M history is insufficient for a reliable entry plan."
         return result
 
-    h1_close = [x["close"] for x in h1]
-    h1_e20, h1_e50 = _ema(h1_close, 20), _ema(h1_close, 50)
-    h1_momentum = (h1_close[-1] / h1_close[-7] - 1.0) if h1_close[-7] else 0.0
-    hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
-        h1_e20 < h1_e50 and h1_momentum < 0)
+    # Legacy 1H/4H trend-direction definitions are not admission or entry
+    # filters in Engine 3, including the compatibility planning path.
     engine2_h4 = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
-    h4_ok = engine2_h4 == direction
-    # Keep 4H as diagnostic context; 1H is the operative trend timeframe.
-    result["four_hour_context_direction"] = engine2_h4
-    result["four_hour_context_supports_direction"] = h4_ok
-    if not hourly_ok:
-        result["status"] = "invalidated"
-        result["reason"] = "1H trend or inherited 4H context no longer supports the Engine 2 direction."
-        return result
+    result["four_hour_context_direction"] = "not_used"
+    result["four_hour_context_supports_direction"] = None
 
     closes = [x["close"] for x in m5]
     opens = [x["open"] for x in m5]
