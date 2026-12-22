@@ -368,6 +368,9 @@ class TelegramControllerTests(unittest.TestCase):
             "expires_at": (datetime.now(timezone.utc) + timedelta(hours=2, minutes=50)).isoformat(),
         }
         engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند",
+                                "fatigue_allowed": True,
+                                "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
+                                "rsi_1h": {"status": "ok", "value": 62.0, "signal": 55.0, "allowed": True},
                                 "direction_window": active_window},
                    "generated_at": stamp, "source_engine1_generated_at": stamp,
                    "source_engine1_fresh": True, "selected_count": 20,
