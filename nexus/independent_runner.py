@@ -1160,7 +1160,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     gate = dict(raw_result.get("btc_gate") or {})
     previous_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     previous_candidates = (
-        previous_document.get("selected_top_20") or []
+        (previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
         if isinstance(previous_document, dict) else []
     )
     selected = _merge_smc_candidate_retention(
