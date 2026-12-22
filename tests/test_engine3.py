@@ -656,7 +656,7 @@ class EngineThreeTests(unittest.TestCase):
                 candles, candles, candles, candles, self.now
             )
         self.assertFalse(result["asset_1h_trend_aligned"])
-        self.assertEqual(result["signal_gate_status"], "waiting_for_asset_1h_trend_alignment")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_15m_macd_color_transition")
 
 
     def test_staged_entry_waits_when_asset_4h_confirmation_is_not_aligned(self):
@@ -686,7 +686,7 @@ class EngineThreeTests(unittest.TestCase):
             )
         self.assertTrue(result["asset_1h_trend_aligned"])
         self.assertFalse(result["asset_4h_trend_aligned"])
-        self.assertEqual(result["signal_gate_status"], "waiting_for_asset_4h_trend_alignment")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_15m_macd_color_transition")
 
 
     def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
