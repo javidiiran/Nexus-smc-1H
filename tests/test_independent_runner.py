@@ -2445,6 +2445,43 @@ if __name__ == "__main__":
 
 
 class Engine2LiveWindowGuardTests(unittest.TestCase):
+    def test_two_hour_expiry_prunes_candidate_between_engine1_scans(self):
+        now = datetime.now(timezone.utc)
+        now_ms = int(now.timestamp() * 1000)
+        candidate = {
+            "candidate_id": "expired-box",
+            "symbol": "PF_EXPIREDUSD",
+            "direction": "bullish",
+            "list_entered_at_ms": now_ms - 2 * 60 * 60 * 1000 - 1000,
+            "retention_expires_at_ms": now_ms - 1000,
+        }
+        document = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "generated_at": now.isoformat(),
+            "source_engine1_generated_at": now.isoformat(),
+            "source_engine1_fresh": True,
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "selected_top_20": [candidate],
+            "active_candidates": [candidate],
+        }
+        live = {"allowed": True, "btc_direction": "bullish"}
+        with patch.object(runner, "load_json", return_value=(document, None)), \\
+             patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \\
+             patch.object(runner, "KrakenPublicClient"), \\
+             patch.object(runner, "_btc_final_signal_gate", return_value=live), \\
+             patch.object(runner, "save_json") as save, \\
+             patch.object(runner, "_set_engine2_workflow_output") as output, \\
+             patch.object(runner, "_ensure_engine3_monitor") as ensure:
+            runner.run_engine2_live_gate_cycle("token", "owner/repo")
+        updated = save.call_args.args[1]
+        self.assertEqual(updated["selected_top_20"], [])
+        self.assertEqual(updated["active_candidates"], [])
+        self.assertEqual(updated["selected_count"], 0)
+        self.assertEqual(updated["expired_by_two_hour_deadline_count"], 1)
+        output.assert_called_once_with(False)
+        ensure.assert_not_called()
+
+    def test_live_btc_gate_closure_clears_list_and_refreshes_gray_button(self):
     def test_live_btc_gate_closure_clears_list_and_refreshes_gray_button(self):
         now = datetime.now(timezone.utc).isoformat()
         document = {
