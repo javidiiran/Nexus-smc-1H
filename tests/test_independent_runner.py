@@ -2558,6 +2558,49 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         refresh.assert_called_once_with(published, "token", "owner/repo")
 
 
+    def test_engine3_live_btc_gate_closure_clears_handoff_and_stops_before_planning(self):
+        now = datetime.now(timezone.utc).isoformat()
+        document = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "generated_at": now,
+            "source_engine1_generated_at": now,
+            "source_engine1_fresh": True,
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "selected_top_20": [{
+                "symbol": "PF_TESTUSD", "direction": "bullish",
+                "candidate_id": "test-candidate",
+            }],
+            "market_context": {},
+        }
+        live = {
+            "allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
+            "btc_direction": "bullish",
+        }
+        state = {"resolved_candidates": {}, "candidate_windows": {"old": {}}}
+        with patch.object(runner, "load_json", side_effect=[
+                (document, None), ({"events": []}, None),
+                ({"events": []}, None), (state, None)]), \
+             patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
+             patch.object(runner, "KrakenPublicClient"), \
+             patch.object(runner, "_engine3_live_market_window", return_value=live), \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
+             patch.object(runner, "_save_engine3_state_if_changed") as save_state, \
+             patch.object(runner, "_save_engine3_status_if_due") as status, \
+             patch.object(runner, "EntryTradePlanner") as planner:
+            runner.run_engine3_cycle("token", "owner/repo")
+        closed = save.call_args.args[1]
+        self.assertFalse(closed["btc_gate"]["active"])
+        self.assertEqual(closed["selected_top_20"], [])
+        self.assertFalse(closed["source_engine1_fresh"])
+        refresh.assert_called_once_with(closed, "token", "owner/repo")
+        save_state.assert_called_once()
+        self.assertEqual(save_state.call_args.args[0]["candidate_windows"], {})
+        status.assert_called_once()
+        self.assertEqual(status.call_args.args[0]["reason"], live["reason"])
+        planner.assert_not_called()
+
+
     def test_engine3_does_not_start_market_or_entry_scan_when_engine2_list_is_empty(self):
         document = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
