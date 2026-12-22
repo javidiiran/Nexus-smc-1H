@@ -132,6 +132,8 @@ def build_order_blocks(
     candles: list[Candle],
     length: int = SMC_INTERNAL_LENGTH,
     kind: str = "internal",
+    touch_events: list[dict] | None = None,
+    touch_from_index: int = 0,
 ) -> list[tuple[str, OrderBlock]]:
     """
     Port Scanner 10.3 LuxAlgo structure gating, OB extraction, storage,
@@ -259,6 +261,25 @@ def build_order_blocks(
                 if len(active) > SMC_MAX_ACTIVE_OBS:
                     active.pop()
 
+        # Record first-class box contacts before HIGHLOW mitigation removes
+        # an opposite-direction box from the active collection.
+        if touch_events is not None and index >= touch_from_index:
+            candle = candles[index]
+            for block in active:
+                if index <= block.created_index:
+                    continue
+                low_bound, high_bound = ob_price_bounds(block)
+                if candle.high >= low_bound and candle.low <= high_bound:
+                    touch_events.append({
+                        "box_direction": "bullish" if block.bias == 1 else "bearish",
+                        "kind": kind, "bias": block.bias,
+                        "low": low_bound, "high": high_bound,
+                        "candle_time": candle.time,
+                        "creation_time": candles[block.created_index].time,
+                        "source_time": candles[block.source_index].time,
+                        "event_id": f"{kind}:{block.bias}:{candles[block.source_index].time}:{candles[block.created_index].time}:touch:{candle.time}",
+                    })
+
         # Scanner 10.3 HIGHLOW mitigation is strict and preserves raw fields.
         survivors = []
         for block in active:
@@ -281,6 +302,8 @@ def build_order_blocks(
 
 def build_all_smc_boxes(
     candles: list[Candle],
+    touch_events: list[dict] | None = None,
+    touch_from_index: int = 0,
 ) -> list[tuple[str, OrderBlock]]:
     """Build only the valid Internal and Swing OB boxes; FVG is disabled."""
     boxes: list[tuple[str, OrderBlock]] = []
@@ -289,14 +312,14 @@ def build_all_smc_boxes(
         boxes.extend(build_order_blocks(
             candles,
             SMC_INTERNAL_LENGTH,
-            "internal",
+            "internal", touch_events, touch_from_index,
         ))
 
     if SMC_SWING_ENABLED:
         boxes.extend(build_order_blocks(
             candles,
             SMC_SWING_LENGTH,
-            "swing",
+            "swing", touch_events, touch_from_index,
         ))
 
     return boxes
@@ -435,3 +458,16 @@ def scan_smc_symbol(
         return None
     candidates.sort(key=lambda item: (item["distance"], -item["creation_time"]))
     return candidates[0]
+
+def recent_smc_box_touch_events(
+    candles: list[Candle],
+    lookback_bars: int = 4,
+) -> list[dict]:
+    """Return closed-candle contacts with active SMC boxes in the latest N bars."""
+    if len(candles) < SMC_OB_ATR_LENGTH + 2:
+        return []
+    events: list[dict] = []
+    first_index = max(0, len(candles) - max(1, int(lookback_bars)))
+    build_all_smc_boxes(candles, touch_events=events, touch_from_index=first_index)
+    return sorted(events, key=lambda item: (item["candle_time"], item["creation_time"]))
+
