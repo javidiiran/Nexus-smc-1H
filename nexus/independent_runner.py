@@ -1228,6 +1228,14 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     gate = document.get("btc_gate") or {}
     direction = str(gate.get("direction") or "").lower()
     if gate.get("active") is not True or direction not in ("bullish", "bearish"):
+        # Never leave a stale list or green/red keyboard behind a closed window.
+        if (document.get("selected_top_20") or document.get("active_candidates")
+                or gate.get("active") is True):
+            reason = str((gate.get("rejection_reasons") or ["btc_market_window_closed"])[0])
+            _close_engine2_handoff(document, token, repository, reason)
+        else:
+            _refresh_telegram_market_window_button(document, token, repository)
+        _set_engine2_workflow_output(False)
         return
     if not engine2_handoff_is_fresh(document):
         _close_engine2_handoff(
