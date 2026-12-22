@@ -1080,7 +1080,9 @@ def _merge_smc_candidate_retention(
         candidate["breakout_confirmed_at_ms"] = confirmed_at_ms
         candidate["list_entered_at_ms"] = entered_at_ms
         candidate["retention_expires_at_ms"] = expires_at_ms
-        candidate["retained"] = retained
+        # A same-ID breakout refreshed by the current Engine 2 scan is still
+        # the already-admitted candidate, not a newly selected signal window.
+        candidate["retained"] = bool(retained or prior_same_id)
         candidate["last_selected_at"] = utc_now().isoformat()
         candidate["btc_direction"] = direction
         return candidate
