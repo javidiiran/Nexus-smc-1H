@@ -1593,10 +1593,42 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Recheck only BTC directional hourly fatigue; BTC direction is the 30m SMC handoff."""
+    """Revalidate the live BTC 30m SMC permission and the independent 1H fatigue guard."""
     checked_at = utc_now().isoformat()
+    direction = str(direction or "").strip().lower()
+    if direction not in ("bullish", "bearish"):
+        return {"allowed": False, "reason": "btc_30m_smc_direction_unavailable", "checked_at": checked_at}
     try:
         now_ms = int(utc_now().timestamp() * 1000)
+
+        # Re-read the BTC 30m structure immediately before signal issuance.
+        # The Engine 2 handoff can be up to 30 minutes old; its direction alone
+        # must not authorize a signal after a newer opposite SMC breakout.
+        from .smc_breakout import candles_from_rows, latest_smc_breakout
+        raw_30m = client.get_candles(BTC_SYMBOL, "30m", lookback_hours=240)
+        closed_30m = _closed_candles(raw_30m, 30 * 60, now_ms)
+        if len(closed_30m) < 80:
+            return {"allowed": False, "reason": "btc_30m_smc_data_unavailable", "checked_at": checked_at}
+        latest_30m_time = int(closed_30m[-1].get("time") or 0)
+        if now_ms - latest_30m_time > 90 * 60 * 1000:
+            return {"allowed": False, "reason": "btc_30m_smc_data_stale", "checked_at": checked_at}
+        smc_candles = candles_from_rows(closed_30m, 30 * 60, now_ms)
+        latest_breakout = latest_smc_breakout(smc_candles)
+        live_direction = str((latest_breakout or {}).get("direction") or "").strip().lower()
+        if live_direction not in ("bullish", "bearish"):
+            return {
+                "allowed": False, "reason": "btc_30m_smc_breakout_unavailable",
+                "btc_direction": live_direction or "unknown",
+                "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
+            }
+        if live_direction != direction:
+            return {
+                "allowed": False, "reason": "btc_30m_smc_direction_mismatch",
+                "btc_direction": live_direction, "handoff_direction": direction,
+                "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
+            }
+
+        # BTC fatigue remains a separate 1H directional-exhaustion check.
         raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
         closed_1h = _closed_candles(raw_1h, 3600, now_ms)
         if len(closed_1h) < 80:
@@ -1613,10 +1645,11 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         return {
             "allowed": allowed, "reason": reason, "btc_direction": direction,
             "direction_source": "latest_BTC_30m_SMC_breakout",
+            "latest_smc_breakout": latest_breakout,
             "hourly_fatigue_guard": fatigue, "checked_at": checked_at,
         }
     except Exception as exc:
-        return {"allowed": False, "reason": f"btc_fatigue_check_failed:{type(exc).__name__}", "checked_at": checked_at}
+        return {"allowed": False, "reason": f"btc_final_gate_failed:{type(exc).__name__}", "checked_at": checked_at}
 
 
 def run_engine3_cycle(token: str, repository: str) -> None:
