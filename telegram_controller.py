@@ -302,7 +302,7 @@ def send_current_assets_report() -> None:
             "₿ NEXUS SMC | گزارش وضعیت فعلی بیت‌کوین",
             f"زمان ثبت آخرین چرخه: {tehran_timestamp(generated_at)} (تهران)",
             f"سن snapshot: {age_text}",
-            "منبع: آخرین خروجی ذخیره‌شده موتور اول؛ بدون اجرای اسکن جدید.",
+            "منبع: آخرین خروجی ذخیره‌شده موتور اول؛ بدون اسکن جدید و بدون درخواست تازه از Kraken.",
         ]
         if age_seconds is None or age_seconds > 15 * 60 or age_seconds < -5 * 60:
             lines.append("⚠️ هشدار: snapshot قدیمی یا زمان آن نامعتبر است.")
