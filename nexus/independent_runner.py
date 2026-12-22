@@ -1229,7 +1229,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
 
 def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) -> bool:
-    """Confirm entry from the ordered three-timeframe sequence at the current live quote."""
+    """Confirm entry only when all three current MACD slope filters pass at the live quote."""
     if str(plan.get("status") or "").lower() in {
         "insufficient_data", "data_fetch_failed", "invalidated", "no_setup",
     }:
@@ -1238,8 +1238,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
     def passed(item: Any) -> bool:
         if not isinstance(item, dict):
             return False
-        # Once the runner attaches sequence_passed, only the latched ordered
-        # stage may authorize entry. Raw current MACD is report-only.
+        # sequence_passed reflects this cycle's raw result; no prior pass is latched.
         if "sequence_passed" in item:
             return item.get("sequence_passed") is True
         return item.get("confirmed") is True  # compatibility for direct callers/tests
