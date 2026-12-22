@@ -1,9 +1,7 @@
 name: One-time full Nexus-1H import
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/import-nexus-1h.yml"
+  schedule:
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -32,8 +30,6 @@ jobs:
           echo "Imported source commit: $SOURCE_COMMIT"
           echo "Imported tracked files: $(find . -type f ! -path './.git/*' | wc -l)"
       - name: Commit and push replacement
-        env:
-          SOURCE_COMMIT: ${{ env.SOURCE_COMMIT }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
