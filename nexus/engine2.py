@@ -758,11 +758,6 @@ class TrendIntelligenceEngine:
         evaluations = []
         eligible = []
 
-        def aligned(value: float | None) -> bool:
-            return value is not None and (
-                (direction == "bullish" and value > 0) or
-                (direction == "bearish" and value < 0)
-            )
 
         for key, raw_asset in assets.items():
             asset = raw_asset if isinstance(raw_asset, dict) else {}
@@ -774,7 +769,7 @@ class TrendIntelligenceEngine:
             six_hour = _number(momentum.get("6bar"))
             is_eligible = bool(
                 gate_active and smc.get("status") == "ok" and event
-                and event_direction == direction and aligned(daily) and aligned(six_hour)
+                and event_direction == direction
             )
             item = {
                 "symbol": str(asset.get("symbol") or key).upper(), "source_key": str(key),
@@ -782,9 +777,7 @@ class TrendIntelligenceEngine:
                 "eligible": is_eligible, "evaluation_status": "scored" if is_eligible else "rejected",
                 "rejection_reasons": [] if is_eligible else (
                     ["btc_30m_smc_gate_closed"] if not gate_active else
-                    ["asset_15m_smc_breakout_missing_or_wrong_direction"] if
-                    smc.get("status") != "ok" or not event or event_direction != direction else
-                    ["daily_or_6h_change_not_aligned_or_unavailable"]
+                    ["asset_15m_smc_breakout_missing_or_wrong_direction"]
                 ),
                 "smc_15m_breakout": event, "daily_return_24h_pct": daily,
                 "change_6h_pct": six_hour, "last_price": _number(asset.get("last_price")),
@@ -794,8 +787,15 @@ class TrendIntelligenceEngine:
             if is_eligible:
                 eligible.append(item)
 
-        daily_order = sorted(eligible, key=lambda x: abs(float(x.get("daily_return_24h_pct") or 0.0)), reverse=True)
-        six_hour_order = sorted(eligible, key=lambda x: abs(float(x.get("change_6h_pct") or 0.0)), reverse=True)
+        def directional_rank(item: dict[str, Any], field: str) -> tuple[bool, float]:
+            value = _number(item.get(field))
+            if value is None:
+                return (False, float("-inf"))
+            signed = value if direction == "bullish" else -value
+            return (signed > 0, signed)
+
+        daily_order = sorted(eligible, key=lambda x: directional_rank(x, "daily_return_24h_pct"), reverse=True)
+        six_hour_order = sorted(eligible, key=lambda x: directional_rank(x, "change_6h_pct"), reverse=True)
         daily_selected = daily_order[:10]
         daily_keys = {x["source_key"] for x in daily_selected}
         six_hour_selected = [x for x in six_hour_order if x["source_key"] not in daily_keys][:10]
