@@ -132,6 +132,7 @@ class TrendIntelligenceEngine:
                 "smc_15m_breakout": event, "daily_return_24h_pct": daily,
                 "change_6h_pct": six_hour, "last_price": _number(asset.get("last_price")),
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
+                "technical_rating": asset.get("technical_rating") or {},
             }
             evaluations.append(item)
             if is_eligible:
