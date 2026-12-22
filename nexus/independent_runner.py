@@ -336,10 +336,11 @@ def _telegram_inline_keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
-        [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top20"}],
-        [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
-        [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
+        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
+        [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
+        [{"text": "🗑 پاک کردن سیگنال‌های نهایی", "callback_data": "clear_signal_archive"}],
     ]}
 
 
@@ -581,7 +582,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
             previous_stage = str(previous_stage_key).split(":", 1)[-1]
             lines.append(f"تغییر مرحله روند {direction_map[direction]}: {stage_map.get(previous_stage, 'نامشخص')} ← {stage_fa}")
         try:
-            if not send_telegram("\n".join(lines), include_menu=False):
+            if not send_telegram("\n".join(lines), include_menu=True):
                 return False
         except Exception as exc:
             print(f"BTC lifecycle notification failed: {type(exc).__name__}: {exc}", flush=True)
@@ -1570,7 +1571,7 @@ def _deliver_pending_signal_events(
         delivery_status = event.get("delivery_status")
         if delivery_status == "pending":
             try:
-                if not send_telegram(_signal_message(event), include_menu=False):
+                if not send_telegram(_signal_message(event), include_menu=True):
                     continue
                 event["delivery_status"] = "charts_pending"
                 event["text_delivered_at"] = utc_now().isoformat()
