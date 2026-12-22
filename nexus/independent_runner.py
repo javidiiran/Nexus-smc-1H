@@ -579,10 +579,6 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
     return True
 
 
-def _snapshot_tf(snapshot: dict[str, Any], timeframe: str) -> dict[str, Any]:
-    return (snapshot.get("timeframes") or {}).get(timeframe) or {}
-
-
 def _market_snapshot(context: dict[str, Any], symbol: str, live_prices: dict[str, float]) -> dict[str, Any]:
     snapshot = dict(context.get("btc") or {}) if symbol == BTC_SYMBOL else dict((context.get("assets") or {}).get(symbol) or {})
     if not snapshot:
@@ -858,37 +854,6 @@ def _is_final_signal_resolution(item: dict[str, Any] | None) -> bool:
     )
 
 
-TECHNICAL_RATING_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
-
-
-def _format_technical_rating_all(value: dict[str, Any] | None, direction: str | None = None) -> str:
-    """Six dots encode raw Technical Rating ALL direction, not candidate alignment."""
-    ratings = value or {}
-    if isinstance(ratings.get("ratings"), dict):
-        ratings = ratings["ratings"]
-    # Raw Technical Rating ALL direction: BUY/BULLISH=green, SELL/BEARISH=red.
-    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-    return "".join(
-        labels.get(str(ratings.get(timeframe) or "").upper(), "⚪")
-        for timeframe in TECHNICAL_RATING_TIMEFRAMES
-    )
-
-
-def _engine2_candidate_rank_key(item: dict[str, Any]) -> tuple[float, float]:
-    """Rank eligible in-zone candidates by aligned daily return, then overall score."""
-    components = item.get("components") or {}
-    return (
-        float(components.get("aligned_24h_return_pct") or 0.0),
-        float(item.get("score") or 0.0),
-    )
-
-
-def _rank_active_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Re-rank retained and newly selected candidates with Engine 2's exact priority."""
-    ranked = sorted(items, key=_engine2_candidate_rank_key, reverse=True)
-    for index, item in enumerate(ranked, 1):
-        item["rank"] = index
-    return ranked
 
 
 def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -> str:
@@ -897,142 +862,6 @@ def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -
         "candidates": sorted((x.get("candidate_id"), x.get("symbol"), x.get("direction")) for x in items),
     }
     return hashlib.sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()
-
-
-def _build_engine2_filter_report(
-    raw_result: dict[str, Any], active: list[dict[str, Any]], generated_at: str
-) -> dict[str, Any]:
-    """Explain every Engine 2 admission/rejection without changing selection rules."""
-    evaluations = [item for item in (raw_result.get("all_asset_evaluations") or []) if isinstance(item, dict)]
-    reasons: dict[str, int] = {}
-    zone_rejections: dict[str, int] = {}
-    scored = 0
-    btc_gate_excluded = 0
-    zone_qualified = 0
-    per_asset = []
-    active_keys = {_candidate_key(item) for item in active}
-    for item in evaluations:
-        if item.get("evaluation_status") == "scored":
-            scored += 1
-        if item.get("phase") == "skipped_by_btc_regime_gate":
-            btc_gate_excluded += 1
-        rejection_reasons = list(dict.fromkeys(str(x) for x in (item.get("rejection_reasons") or [])))
-        for reason in rejection_reasons:
-            reasons[reason] = reasons.get(reason, 0) + 1
-        setup = item.get("discovery_setup") or {}
-        zone = setup.get("zone") or {}
-        if item.get("evaluation_status") == "scored":
-            if zone.get("qualified") is True:
-                zone_qualified += 1
-            else:
-                zone_reason = str(zone.get("reason") or "zone_not_qualified")
-                zone_rejections[zone_reason] = zone_rejections.get(zone_reason, 0) + 1
-        symbol = str(item.get("symbol") or item.get("source_key") or "UNKNOWN").upper()
-        per_asset.append({
-            "symbol": symbol, "direction": item.get("direction"),
-            "evaluation_status": item.get("evaluation_status"),
-            "eligible": bool(item.get("eligible")),
-            "selected_or_retained": _candidate_key(item) in active_keys,
-            "rejection_reasons": rejection_reasons,
-            "zone": {
-                "qualified": bool(zone.get("qualified")), "reason": zone.get("reason"),
-                "location": zone.get("location"), "distance_atr": zone.get("distance_atr"),
-                "zone_score": zone.get("zone_score"), "zone_low": zone.get("zone_low"),
-                "zone_high": zone.get("zone_high"),
-            },
-        })
-    diagnostics = raw_result.get("selection_diagnostics") or {}
-    return {
-        "generated_at": generated_at, "btc_gate": raw_result.get("btc_gate") or {},
-        "universe_count": raw_result.get("universe_count", len(evaluations)),
-        "scored_count": scored, "btc_gate_excluded_count": btc_gate_excluded,
-        "zone_qualified_count": zone_qualified,
-        "zone_rejected_count": max(0, scored - zone_qualified),
-        "eligible_count": raw_result.get("eligible_count", 0),
-        "newly_selected_count": sum(1 for item in active if not item.get("retained")),
-        "retained_count": sum(1 for item in active if item.get("retained")),
-        "selected_count": len(active),
-        "rejection_counts": dict(sorted(reasons.items(), key=lambda pair: (-pair[1], pair[0]))),
-        "zone_rejection_counts": dict(sorted(zone_rejections.items(), key=lambda pair: (-pair[1], pair[0]))),
-        "diagnostics": diagnostics,
-        "per_asset": sorted(per_asset, key=lambda row: (row["eligible"], row["symbol"])),
-    }
-
-
-def _engine2_filter_report_text(document: dict[str, Any]) -> str:
-    report = document.get("filter_report_summary") or {}
-    reasons = report.get("rejection_counts") or {}
-    zone_reasons = report.get("zone_rejection_counts") or {}
-    lines = [
-        "📋 گزارش فیلترهای کاشف ارز | موتور دوم",
-        f"کل بازار ورودی: {report.get('universe_count', 0)}",
-        f"بررسی‌شده: {report.get('scored_count', 0)} | ردشده به‌علت مجوز BTC: {report.get('btc_gate_excluded_count', 0)}",
-        f"محدوده حمایت/مقاومت تأییدشده: {report.get('zone_qualified_count', 0)} | ردشده در تشخیص محدوده: {report.get('zone_rejected_count', 0)}",
-        f"واجد شرایط نهایی: {report.get('eligible_count', 0)} | انتخاب جدید: {report.get('newly_selected_count', 0)} | حفظ‌شده: {report.get('retained_count', 0)}",
-        "بیشترین دلایل حذف:",
-    ]
-    top_reasons = list(reasons.items())[:8]
-    if top_reasons:
-        lines.extend(f"• {reason}: {count}" for reason, count in top_reasons)
-    else:
-        lines.append("• هنوز داده تشخیصی ثبت نشده است.")
-    if zone_reasons:
-        lines.append("دلایل رد محدوده ۱ساعته:")
-        lines.extend(f"• {reason}: {count}" for reason, count in list(zone_reasons.items())[:6])
-    lines.append("جزئیات تک‌تک ارزها در data/engine2_filter_report.json ذخیره شده است.")
-    return "\n".join(lines)
-
-
-def _engine2_watchlist_report(document: dict[str, Any]) -> str:
-    gate = document.get("btc_gate") or {}
-    permitted_direction = gate.get("direction")
-    candidates = [x for x in (document.get("active_candidates") or [])
-                  if permitted_direction in ("bullish", "bearish")
-                  and x.get("direction") == permitted_direction]
-    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
-    market_context = document.get("market_context") or {}
-    btc_context = market_context.get("btc") or {}
-    xaut_context = (market_context.get("assets") or {}).get("PF_XAUTUSD") or {}
-    from main import (
-        format_market_asset_summary, format_btc_regime_report_lines,
-        format_final_direction_permission_lines,
-    )
-    generated_at = parse_time(document.get("generated_at"))
-    generated_at_tehran = (
-        generated_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
-        if generated_at else "نامشخص"
-    )
-    lines = [
-        *format_final_direction_permission_lines(gate),
-        *format_btc_regime_report_lines(btc_context, include_smc=False),
-        "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
-        f"آخرین به‌روزرسانی فهرست همین چرخه (تهران): {generated_at_tehran}",
-        "وضعیت بیت‌کوین:",
-        format_market_asset_summary(BTC_SYMBOL, btc_context),
-        "روند طلا / XAUT:",
-        format_market_asset_summary("PF_XAUTUSD", xaut_context),
-        (
-            "⏱️ آلارم زمان‌بندی BTC در ۱ساعته: "
-            + ("سطح جهت‌دار در حال آزمون است" if (document.get("btc_timing_alarm") or {}).get("near_level") else "هنوز سطح فعال نزدیک قیمت تأیید نشده")
-            + (" | تریگر برگشت تأیید شده" if (document.get("btc_timing_alarm") or {}).get("trigger_confirmed") else " | تریگر برگشت BTC هنوز تأیید نشده")
-            + " — فقط عامل کمکی رتبه‌بندی است و اسکن ارزها را متوقف نمی‌کند."
-        ),
-        f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
-        "نامزد حفظ‌شده در هر چرخه دوباره از نظر هم‌جهتی روند ۱H و ۴H ارز، خستگی ۱H و ماندن قیمت در باکس ثابت بررسی می‌شود؛ مرحله BTC فقط نمایشی است. سیگنال فقط پس از زنجیره ترتیبی MACD در ۱۵M، سپس ۵M و سپس ۱M صادر می‌شود؛ هر مرحله پس از عبور قفل می‌شود و کل زنجیره از عبور ۱۵M حداکثر ۹۰ دقیقه فرصت دارد.",
-        "",
-        _engine2_filter_report_text(document),
-        "",
-    ]
-    if not gate.get("active"):
-        lines.append("پذیرش نامزد جدید متوقف است؛ جهت صعودی/نزولی یک‌ساعته BTC معتبر نیست یا داده آن قدیمی است. مرحله روند صرفاً اطلاعاتی است.")
-        lines.append("نامزدهای قبلی فقط تا وقتی جهت یک‌ساعته BTC ثابت است و قیمت داخل همان باکس اصلی حمایت/مقاومت یک‌ساعته باقی مانده حفظ می‌شوند؛ فیلترهای انتخاب مجدد روی آن‌ها اعمال نمی‌شود.")
-    if not candidates:
-        lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
-    from main import format_asset_summary
-    for item in candidates:
-        lines.append(format_asset_summary(item))
-    lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز یک‌ساعته BTC: {'فعال' if gate.get('active') else 'بسته'}"])
-    return "\n".join(lines)
 
 
 def _merge_smc_candidate_retention(
