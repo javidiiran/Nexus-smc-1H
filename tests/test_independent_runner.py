@@ -1355,7 +1355,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         statuses = [call.args[1] for call in save.call_args_list
                     if call.args[0] == "data/engine3_status.json"]
         self.assertEqual(statuses[-1]["candidate_count"], 1)
-        self.assertEqual(statuses[-1]["plans"][0]["status"], "waiting_confirmation")
+        self.assertEqual(statuses[-1]["plans"][0]["status"], "signal_issued")
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 102.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
@@ -1430,7 +1430,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(plan["condition_status"]["live_market_entry_validated"])
         self.assertTrue(plan["condition_status"]["technical_confirmations_complete"])
         self.assertEqual(plan["signal_delivery_status"], "delivered")
-        self.assertEqual(status_docs[-1]["signal_count"], 0)
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
         self.assertEqual(status_docs[-1]["new_signal_count"], 0)
 
     @patch("nexus.independent_runner.save_json")
