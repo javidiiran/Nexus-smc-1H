@@ -204,8 +204,8 @@ def send_report(text: str, include_menu: bool = True, reply_markup: dict[str, An
 def _market_window_button_state() -> tuple[str, str, str]:
     """Return a fail-closed color, label, and explanation from the latest Engine 3 gate."""
     try:
-        if not GITHUB_TOKEN:
-            return "⚪", "پنجره بسته | وضعیت نامشخص", "توکن خواندن snapshot موجود نیست؛ پنجره برای ایمنی بسته است."
+        if not GITHUB_TOKEN or not os.environ.get("GITHUB_REPOSITORY"):
+            return "⚪", "پنجره بسته | وضعیت نامشخص", "دسترسی خواندن snapshot موجود نیست؛ پنجره برای ایمنی بسته است."
         status = github_read_json("data/engine3_status.json")
         age = _timestamp_age_seconds(status.get("checked_at"))
         if age is None or age < -5 * 60 or age > 5 * 60:
