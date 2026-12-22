@@ -2216,7 +2216,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "signal_gate_status": "smc_breakout_two_hour_window_expired",
                 "plan_status": "smc_breakout_two_hour_window_expired",
                 "entry_setup_confirmed": False,
-                "reason": "مهلت دوساعته از بسته‌شدن کندل شکست SMC پانزده‌دقیقه‌ای تمام شده است؛ صدور سیگنال برای این نامزد ممنوع شد.",
+                "reason": "مهلت دوساعته از زمان ورود این شکست به فهرست موتور دوم تمام شده است؛ صدور سیگنال برای این نامزد ممنوع شد.",
             })
             candidate_windows.pop(cid, None)
             resolved[cid] = {
