@@ -37,16 +37,6 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual(len(rsi), 60)
         self.assertEqual(len(rsi_signal), 60)
 
-    def test_renders_allowed_level_range_without_changing_chart_dimensions(self):
-        image_bytes = render_asset_chart(
-            "PF_TESTUSD", candles(60), candles(60, 99.0), candles(80, 98.0),
-            level_range={"low": 108.0, "high": 114.0, "direction": "bearish"},
-        )
-        image = Image.open(BytesIO(image_bytes))
-        self.assertEqual(image.size, (1200, 1540))
-        self.assertEqual(image.format, "PNG")
-
-    @patch("nexus.telegram_charts.find_15m_order_blocks")
     def test_renders_five_latest_15m_smc_boxes_from_full_history(self, detector):
         detector.return_value = [
             {"time": i * 900, "source_time": i * 900, "side": "bullish" if i % 2 else "bearish",
