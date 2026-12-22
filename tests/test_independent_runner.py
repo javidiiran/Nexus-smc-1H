@@ -1674,7 +1674,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ({"generated_at": now.isoformat(),
                   "source_engine1_generated_at": now.isoformat(),
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
-                  "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
+                  "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
                 ({"events": [recent_event]}, "archive"),
                 ({"events": []}, "pending"),
                 ({"events": [recent_event]}, "archive-current"),
@@ -1905,7 +1905,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_candidate_waits_when_btc_hourly_direction_does_not_match_after_setup(self, planner_class, confirmed, send):
+    def test_latest_btc_smc_permission_replaces_live_hourly_btc_recheck(self, planner_class, confirmed, send):
         candidate = {"candidate_id": "candidate-btc-mismatch", "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
@@ -1922,27 +1922,26 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={
-            "allowed": False, "reason": "btc_1h_direction_changed_or_unconfirmed",
-        }):
+        with patch("nexus.independent_runner._btc_final_signal_gate") as btc_hourly_check:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
-                  "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2"),
+                  "btc_gate": {"active": True, "direction": "bullish", "stage": "smc_breakout"}}, "engine2"),
                 ({"events": []}, "archive"),
-            ({"events": []}, "pending"),
+                ({"events": []}, "pending"),
                 ({"resolved_candidates": {}}, "state"),
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
-        send.assert_not_called()
+        btc_hourly_check.assert_not_called()
+        send.assert_called_once()
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
-        self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
-        self.assertIn("candidate-btc-mismatch", final_states[-1]["candidate_windows"])
+        self.assertEqual(final_states[-1]["resolved_candidates"]["candidate-btc-mismatch"]["reason"],
+                         "signal_issued")
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_1h_direction")
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
 
     @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
