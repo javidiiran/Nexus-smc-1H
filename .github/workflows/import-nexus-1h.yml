@@ -1,5 +1,8 @@
 name: One-time full Nexus-1H import
 on:
+  push:
+    branches: [main]
+    paths: [".nexus-import-trigger"]
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
