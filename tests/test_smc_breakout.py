@@ -70,7 +70,8 @@ class ScannerOneSMCPortTests(unittest.TestCase):
     def test_recent_box_touch_events_are_collected_for_both_smc_box_families(self):
         candles = [candle(i, 100) for i in range(205)]
 
-        def fake_build(candles, length, kind, touch_events=None, touch_from_index=0):
+        def fake_build(candles, length, kind, touch_events=None, touch_from_index=0,
+                       history_blocks=None):
             if touch_events is not None:
                 touch_events.append({
                     "box_direction": "bearish", "kind": kind,
