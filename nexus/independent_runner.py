@@ -1629,7 +1629,7 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Revalidate only the live BTC 30m SMC direction permission."""
+    """Revalidate live BTC 30m SMC direction and directional 1H fatigue permission."""
     checked_at = utc_now().isoformat()
     direction = str(direction or "").strip().lower()
     if direction not in ("bullish", "bearish"):
@@ -1664,12 +1664,34 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
                 "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
             }
 
-        # BTC 30m SMC breakout is the only BTC permission check in Engine 3.
-        # BTC hourly fatigue and all legacy BTC trend definitions are excluded.
+        # Re-read closed BTC 1H candles and re-apply directional fatigue immediately
+        # before issuance; missing or stale data fails closed.
+        raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
+        closed_1h = _closed_candles(raw_1h, 60 * 60, now_ms)
+        if len(closed_1h) < 60:
+            return {"allowed": False, "reason": "btc_hourly_fatigue_data_unavailable",
+                    "btc_direction": direction, "latest_smc_breakout": latest_breakout,
+                    "checked_at": checked_at}
+        latest_1h_time = int(closed_1h[-1].get("time") or 0)
+        if now_ms - latest_1h_time > 3 * 60 * 60 * 1000:
+            return {"allowed": False, "reason": "btc_hourly_fatigue_data_stale",
+                    "btc_direction": direction, "latest_smc_breakout": latest_breakout,
+                    "checked_at": checked_at}
+        btc_fatigue = evaluate_hourly_fatigue(closed_1h, direction)
+        if btc_fatigue.get("status") == "unknown":
+            return {"allowed": False, "reason": "btc_hourly_fatigue_data_unavailable",
+                    "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
+                    "latest_smc_breakout": latest_breakout, "checked_at": checked_at}
+        if btc_fatigue.get("blocked") is True:
+            return {"allowed": False, "reason": "btc_hourly_fatigue_blocked",
+                    "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
+                    "latest_smc_breakout": latest_breakout, "checked_at": checked_at}
+
         return {
-            "allowed": True, "reason": "btc_30m_smc_permission_confirmed",
+            "allowed": True, "reason": "btc_30m_smc_and_1h_fatigue_confirmed",
             "btc_direction": direction,
             "direction_source": "latest_BTC_30m_SMC_breakout",
+            "hourly_fatigue_guard": btc_fatigue,
             "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
         }
     except Exception as exc:
