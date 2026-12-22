@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
-from telegram_controller import TelegramAPIError, clear_final_signal_archive, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, send_current_assets_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
+from telegram_controller import TelegramAPIError, clear_final_signal_archive, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, send_current_assets_report, send_asset_detail, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
 from main import build_engine1_report
 
 
@@ -56,6 +56,35 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("ENTRY REPORT", send.call_args.args[0])
         self.assertNotIn("پنجرهٔ سه‌ساعته", send.call_args.args[0])
 
+
+    @patch("telegram_controller.send_asset_detail")
+    @patch("telegram_controller.telegram")
+    def test_asset_detail_button_dispatches_to_detail_and_chart_handler(self, tg, detail):
+        update = {"callback_query": {"id": "q-detail", "data": "asset_detail|PF_TESTUSD",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        detail.assert_called_once_with("PF_TESTUSD")
+
+    @patch("telegram_controller.send_asset_chart_photos")
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.github_read_json")
+    def test_asset_detail_sends_full_plan_and_chart_after_click(self, read_json, send, charts):
+        status = {
+            "plans": [{"symbol": "PF_TESTUSD", "direction": "bullish",
+                       "status": "waiting_confirmation"}],
+            "market_context": {"btc": {"daily_trend": {"direction": "bullish"}}},
+            "btc_gate": {"active": True, "direction": "bullish"},
+        }
+        read_json.return_value = status
+        with patch("main.build_entry_report", return_value="FULL DETAIL"):
+            send_asset_detail("PF_TESTUSD")
+        self.assertIn("FULL DETAIL", send.call_args.args[0])
+        charts.assert_called_once_with(
+            ["PF_TESTUSD"],
+            "جزئیات PF_TESTUSD | پنج باکس آخر SMC پانزده‌دقیقه‌ای",
+            include_menu=True,
+        )
 
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         rows = keyboard()["inline_keyboard"]
