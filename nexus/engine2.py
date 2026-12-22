@@ -794,16 +794,44 @@ class TrendIntelligenceEngine:
             signed = value if direction == "bullish" else -value
             return (signed > 0, signed)
 
-        daily_order = sorted(eligible, key=lambda x: directional_rank(x, "daily_return_24h_pct"), reverse=True)
-        six_hour_order = sorted(eligible, key=lambda x: directional_rank(x, "change_6h_pct"), reverse=True)
+        daily_order = sorted(
+            [x for x in eligible if directional_rank(x, "daily_return_24h_pct")[0]],
+            key=lambda x: directional_rank(x, "daily_return_24h_pct"), reverse=True,
+        )
         daily_selected = daily_order[:10]
         daily_keys = {x["source_key"] for x in daily_selected}
-        six_hour_selected = [x for x in six_hour_order if x["source_key"] not in daily_keys][:10]
+        six_hour_order = sorted(
+            [x for x in eligible if x["source_key"] not in daily_keys
+             and directional_rank(x, "change_6h_pct")[0]],
+            key=lambda x: directional_rank(x, "change_6h_pct"), reverse=True,
+        )
+        six_hour_selected = six_hour_order[:10]
         selected = daily_selected + six_hour_selected
+        selected_keys = {x["source_key"] for x in selected}
+        # A same-direction SMC breakout is never rejected for weak/opposite
+        # daily or 6h performance; if fewer than 20 ranked leaders exist,
+        # remaining valid SMC events fill the remaining slots.
+        fallback_order = sorted(
+            [x for x in eligible if x["source_key"] not in selected_keys],
+            key=lambda x: (
+                directional_rank(x, "daily_return_24h_pct")[1],
+                directional_rank(x, "change_6h_pct")[1],
+            ), reverse=True,
+        )
+        fallback_selected = fallback_order[:max(0, MAX_CANDIDATES - len(selected))]
+        selected.extend(fallback_selected)
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["selection_priority"] = "daily_top10" if rank <= len(daily_selected) else "six_hour_top10"
-            item["score"] = abs(float(item.get("daily_return_24h_pct") or 0.0)) if rank <= len(daily_selected) else abs(float(item.get("change_6h_pct") or 0.0))
+            item["selection_priority"] = (
+                "daily_top10" if rank <= len(daily_selected) else
+                "six_hour_top10" if rank <= len(daily_selected) + len(six_hour_selected) else
+                "remaining_smc_breakouts"
+            )
+            item["score"] = (
+                abs(float(item.get("daily_return_24h_pct") or 0.0)) if rank <= len(daily_selected) else
+                abs(float(item.get("change_6h_pct") or 0.0)) if rank <= len(daily_selected) + len(six_hour_selected) else
+                0.0
+            )
 
         return {
             "schema_version": SCHEMA_VERSION, "engine": "scanner1_smc_30m_permission_15m_breakout_selector",
@@ -824,7 +852,7 @@ class TrendIntelligenceEngine:
             "eligible_count": len(eligible), "selected_count": len(selected),
             "selection_diagnostics": {
                 "eligible_smc_breakouts": len(eligible), "daily_priority_count": len(daily_selected),
-                "six_hour_priority_count": len(six_hour_selected),
+                "six_hour_priority_count": len(six_hour_selected),\n                "remaining_smc_breakout_count": len(fallback_selected),
                 "rejection_counts": {reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
                                      for reason in sorted({r for x in evaluations for r in (x.get("rejection_reasons") or [])})},
                 "selection_cap": MAX_CANDIDATES,
