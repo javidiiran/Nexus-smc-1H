@@ -136,7 +136,15 @@ def _refresh_telegram_market_window_button(
             },
             timeout=30,
         )
-        response.raise_for_status()
+        # Telegram returns HTTP 400 when the requested keyboard is already
+        # identical; that is a successful no-op, not a failed refresh.
+        if response.status_code == 400 and "message is not modified" in str(response.text).lower():
+            return
+        if not response.ok:
+            raise RuntimeError(
+                f"Telegram rejected market-window keyboard edit: "
+                f"HTTP {response.status_code}: {str(response.text)[:500]}"
+            )
         result = response.json()
         if not result.get("ok"):
             raise RuntimeError(f"Telegram rejected live menu refresh: {result}")
