@@ -203,40 +203,42 @@ def _macd_color_transition_filter(
         }
 
     latest_previous, latest = float(histogram[-2]), float(histogram[-1])
-    latest_is_dark = (
-        latest < 0 and latest < latest_previous
-        if side == "long" else latest > 0 and latest > latest_previous
+    # The latest closed bar must be LIGHT in the signal direction:
+    # BUY: light red (below zero, rising); SELL: light green (above zero, falling).
+    latest_is_light = (
+        latest < 0 and latest > latest_previous
+        if side == "long" else latest > 0 and latest < latest_previous
     )
     latest_on_correct_side = latest < 0 if side == "long" else latest > 0
-    first_light_index = max(1, len(histogram) - count)
-    light_index = None
-    for index in range(len(histogram) - 1, first_light_index - 1, -1):
+    first_lookback_index = max(1, len(histogram) - count)
+    dark_index = None
+    for index in range(len(histogram) - 1, first_lookback_index - 1, -1):
         previous, current = float(histogram[index - 1]), float(histogram[index])
-        is_light = (
-            current < 0 and current > previous
-            if side == "long" else current > 0 and current < previous
+        is_dark = (
+            current < 0 and current < previous
+            if side == "long" else current > 0 and current > previous
         )
-        if is_light:
-            light_index = index
+        if is_dark:
+            dark_index = index
             break
 
     checks = {
-        "last_closed_bar_is_dark_in_signal_direction": bool(latest_is_dark),
+        "last_closed_bar_is_light_in_signal_direction": bool(latest_is_light),
         "last_closed_bar_on_correct_zero_line_side": bool(latest_on_correct_side),
-        "matching_light_bar_found_in_last_n_closed_candles": light_index is not None,
+        "matching_dark_bar_found_in_last_n_closed_candles": dark_index is not None,
         "lookback_closed_candles_checked": min(count, len(histogram) - 1),
     }
-    if not latest_is_dark:
+    if not latest_is_light:
         return {
             **empty, "histogram_previous": latest_previous, "histogram": latest,
             "checks": checks,
-            "reason": "latest_closed_bar_is_not_dark_in_signal_direction",
+            "reason": "latest_closed_bar_is_not_light_in_signal_direction",
         }
-    if light_index is None:
+    if dark_index is None:
         return {
             **empty, "histogram_previous": latest_previous, "histogram": latest,
             "checks": checks,
-            "reason": "no_matching_light_bar_in_last_n_closed_candles",
+            "reason": "no_matching_dark_bar_in_last_n_closed_candles",
         }
 
     def _timestamp_ms(candle_index: int) -> int | None:
@@ -248,25 +250,27 @@ def _macd_color_transition_filter(
             return None
 
     latest_candle_index = offset + len(histogram) - 1
-    light_candle_index = offset + light_index
+    dark_candle_index = offset + dark_index
     trigger_stamp = _timestamp_ms(latest_candle_index)
-    light_stamp = _timestamp_ms(light_candle_index)
+    dark_stamp = _timestamp_ms(dark_candle_index)
     return {
         "confirmed": True, "timeframe": timeframe, "direction": direction,
         "lookback_closed_candles": count,
-        "color_transition": "light_red_anywhere_plus_latest_dark_red" if side == "long"
-                            else "light_green_anywhere_plus_latest_dark_green",
+        "color_transition": "dark_red_in_lookback_plus_latest_light_red" if side == "long"
+                            else "dark_green_in_lookback_plus_latest_light_green",
         "zero_line_side": "below_zero" if side == "long" else "above_zero",
         "trigger_candle_time_ms": trigger_stamp,
         "trigger_candle_close_time_ms": (
             trigger_stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
             if trigger_stamp is not None else None
         ),
-        "light_bar_time_ms": light_stamp,
+        "light_bar_time_ms": trigger_stamp,
+        "dark_bar_time_ms": dark_stamp,
         "histogram_previous": latest_previous, "histogram": latest, "score": 1,
         "checks": checks,
-        "reason": "latest_dark_bar_and_matching_light_bar_in_lookback_confirmed",
+        "reason": "latest_light_bar_and_matching_dark_bar_in_lookback_confirmed",
     }
+
 def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
     """Detect counter-momentum followed by two closed bars turning toward the trade."""
     if len(values) < 5:
