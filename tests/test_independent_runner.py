@@ -1733,7 +1733,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_1h_direction": "bullish"}) as btc_gate:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bullish", "btc_1h_direction": "bullish"}) as btc_gate:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": now.isoformat(),
                   "source_engine1_generated_at": now.isoformat(),
@@ -1748,7 +1748,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         prices.assert_called_once()
-        btc_gate.assert_not_called()
+        btc_gate.assert_called_once()
         send.assert_not_called()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         self.assertEqual(status_docs[-1]["signal_count"], 0)
@@ -1787,7 +1787,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True}) as btc_gate:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bearish"}) as btc_gate:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": now.isoformat(),
                   "source_engine1_generated_at": now.isoformat(),
@@ -1850,7 +1850,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         planner.client.get_perpetual_tickers.return_value = [
             {"symbol": "PF_TESTUSD", "last": 100.0}
         ]
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True}):
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bullish"}):
             with patch(
                 "nexus.independent_runner.load_json",
                 side_effect=[
