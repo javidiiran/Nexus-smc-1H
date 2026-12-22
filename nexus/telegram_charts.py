@@ -10,7 +10,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from .market_data import KrakenPublicClient
-from .chart_reports import find_15m_order_blocks
+from .smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds
 
 WIDTH, HEIGHT = 1200, 1540
 BG = (13, 19, 30)
@@ -117,11 +117,26 @@ def render_asset_chart(
     m15 = m15_history[-50:]
     if len(h1) < 20 or len(m30) < 15 or len(m15) < 15:
         raise ValueError(f"کندل کافی برای نمودار {symbol} موجود نیست")
-    # Keep the five most recent confirmed 15m SMC boxes from the full fetched
-    # 72h history; indicator panels still use only the latest 50 candles.
-    blocks = find_15m_order_blocks(
-        m15_history, limit=5, lookback_bars=max(12, len(m15_history))
+    # Use the exact LuxAlgo SMC box builder used by Engine 1/2, not a
+    # separate chart-only approximation. Select the five newest active boxes
+    # across internal and swing structures from the full fetched 72h history.
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    smc_candles = candles_from_rows(m15_history, 15 * 60, now_ms)
+    blocks = []
+    for kind, block in build_all_smc_boxes(smc_candles):
+        low, high = ob_price_bounds(block)
+        source_time = smc_candles[block.source_index].time
+        creation_time = smc_candles[block.created_index].time
+        blocks.append({
+            "time": source_time, "source_time": source_time,
+            "creation_time": creation_time, "side": "bullish" if block.bias == 1 else "bearish",
+            "kind": kind, "low": low, "high": high,
+        })
+    blocks.sort(
+        key=lambda item: (item["creation_time"], item["source_time"]),
+        reverse=True,
     )
+    blocks = blocks[:5]
     image = Image.new("RGB", (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
