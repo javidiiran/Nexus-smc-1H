@@ -1343,7 +1343,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی یک‌ساعته: {'مسدود' if (event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('blocked') else 'بدون مانع'}",
+        f"مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
