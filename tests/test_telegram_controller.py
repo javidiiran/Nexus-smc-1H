@@ -597,13 +597,14 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller._market_window_button_state", return_value=("⚪", "پنجره بسته | وضعیت نامشخص", "")), \
              patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 351]):
             poller_main()
         self.assertEqual(tg.call_count, 5)
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
         self.assertEqual(tg.call_args_list[1].args[0], "sendMessage")
-        self.assertEqual(tg.call_args_list[1].args[1]["reply_markup"], keyboard())
+        self.assertEqual(tg.call_args_list[1].args[1]["reply_markup"]["inline_keyboard"][-1][0]["callback_data"], "market_window_status")
         self.assertEqual(tg.call_args_list[-1].args[1]["timeout"], 0)
         sleep.assert_called_once()
         dispatch.assert_called_once()
@@ -646,6 +647,7 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller._market_window_button_state", return_value=("⚪", "پنجره بسته | وضعیت نامشخص", "")), \
              patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 2, 351]):
             poller_main()
@@ -655,7 +657,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual([call.args[1]["timeout"] for call in update_calls], [15, 15, 15, 0])
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
         self.assertEqual(tg.call_args_list[1].args[0], "sendMessage")
-        self.assertEqual(tg.call_args_list[1].args[1]["reply_markup"], keyboard())
+        self.assertEqual(tg.call_args_list[1].args[1]["reply_markup"]["inline_keyboard"][-1][0]["callback_data"], "market_window_status")
         dispatch.assert_called_once()
 
 
@@ -672,6 +674,7 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller._market_window_button_state", return_value=("⚪", "پنجره بسته | وضعیت نامشخص", "")), \
              patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 0, 351]):
             poller_main()
