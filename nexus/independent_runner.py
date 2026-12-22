@@ -1026,11 +1026,15 @@ def _merge_smc_candidate_retention(
         current_event_id = str(
             current_event.get("event_id") or current_event.get("candle_time") or ""
         )
+        try:
+            current_smc_lookback = int(current_smc.get("lookback_closed_candles") or 0)
+        except (TypeError, ValueError, OverflowError):
+            return None
         if not (
             current_smc.get("status") == "ok"
             and str(current_event.get("direction") or "").lower() == direction
             and str(current_event.get("color") or "").lower() == expected_color
-            and int(current_smc.get("lookback_closed_candles") or 0) == 3
+            and current_smc_lookback == 3
             and current_event_id == event_id
         ):
             return None
