@@ -844,7 +844,7 @@ class TrendIntelligenceEngine:
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "permission_timeframe": "30m SMC",
-                "asset_breakout_timeframe": "15m SMC", "asset_breakout_window_closed_candles": 3,
+                "asset_breakout_timeframe": "15m SMC", "asset_breakout_window_closed_candles": 3,\n                "candidate_retention_minutes": 60, "retention_invalidation": "opposite_direction_15m_SMC_box_touch",
                 "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
                 "note": "A coin enters only after a confirmed Scanner-1 SMC 15m Order Block breakout in the BTC-permitted direction within the latest three closed 15m candles. Select up to ten aligned daily leaders first, then up to ten additional aligned six-hour leaders; if slots remain, fill them with other same-direction SMC breakouts.",
             },
@@ -860,7 +860,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 receives only the selected 15m SMC breakout candidates; its internal logic is unchanged.",
+                "instruction": "Engine 3 receives the latest 15m SMC list, including candidates retained up to one hour after breakout unless an opposite-direction 15m SMC box is touched.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
