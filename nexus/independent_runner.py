@@ -2175,7 +2175,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     }
     _save_engine3_state_if_changed(
         current_state_document, previous_state_document, token, repository,
-        "Persist ordered NEXUS Engine 3 MACD sequence state",
+        "Persist current NEXUS Engine 3 simultaneous MACD state",
     )
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
@@ -2235,8 +2235,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["live_price_in_level_entry_window"] = swing_box_status
         plan["swing_box_active"] = swing_box_status
         # 1H swing-box position is display-only; candidate invalidation is handled solely by an opposite 15m SMC box touch.
-        # The ordered MACD sequence is already latched above; no legacy
-        # rolling-window, follow-through, volume, SMC or EMA trigger may veto it.
+        # All three current MACD slope checks passed in this cycle; no legacy
+        # rolling-window, follow-through, volume, SMC or EMA trigger may veto them.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
         plan["live_entry_confirmed"] = entry_confirmed_live
         plan["live_price_inside_entry_zone"] = bool(
@@ -2246,19 +2246,20 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             (plan.get("entry_zone") or {})["low"] <= live_price <= (plan.get("entry_zone") or {})["high"]
         )
         if not entry_confirmed_live:
-            stage = str(plan.get("macd_sequence_stage") or "waiting_15m")
-            if stage == "waiting_15m":
-                plan["signal_gate_status"] = "waiting_for_15m_macd_two_tip_slope"
-                plan["reason"] = "در انتظار فیلتر اول MACD در ۱۵ دقیقه."
-            elif stage == "waiting_5m":
-                plan["signal_gate_status"] = "waiting_for_5m_macd_two_tip_slope"
-                plan["reason"] = "فیلتر اول پاس شده؛ در انتظار فیلتر دوم MACD در ۵ دقیقه."
-            elif stage == "waiting_1m":
-                plan["signal_gate_status"] = "waiting_for_1m_macd_two_tip_slope"
-                plan["reason"] = "فیلترهای اول و دوم پاس شده‌اند؛ در انتظار فیلتر سوم MACD در یک دقیقه."
+            if plan.get("macd_sequence_stage") == "waiting_simultaneous":
+                missing = [
+                    label for label, key in (
+                        ("۱۵ دقیقه", "15m_trigger"),
+                        ("۵ دقیقه", "5m_alignment"),
+                        ("۱ دقیقه", "1m_macd_alignment"),
+                    )
+                    if (plan.get(key) or {}).get("confirmed") is not True
+                ]
+                plan["signal_gate_status"] = "waiting_for_simultaneous_macd_slope"
+                plan["reason"] = "در انتظار تأیید هم‌زمان شیب دو نوک آخر هیستوگرام در: " + "، ".join(missing) + "."
             else:
                 plan["signal_gate_status"] = "waiting_for_live_price"
-                plan["reason"] = "سه فیلتر MACD کامل شده؛ قیمت زنده معتبر برای محاسبه ستاپ نهایی موجود نیست."
+                plan["reason"] = "هر سه فیلتر MACD هم‌زمان تأیید شده‌اند؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
             continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
         # the permanent archive, independent of candidate ID or source row.
@@ -2271,8 +2272,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "تا پایان مهلت یک‌ساعته از صدور تکراری جلوگیری شد."
             )
             continue
-        # The asset's own 1H fatigue guard is the final asset-level check,
-        # and runs only after the ordered 15M -> 5M -> 1M MACD chain passes.
+        # The asset's own 1H fatigue guard runs only after all three current
+        # 15M, 5M and 1M MACD slope checks pass simultaneously.
         fatigue_guard = plan.get("hourly_fatigue_guard") or {}
         fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
         if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
@@ -2332,8 +2333,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if not geometry.get("valid"):
             plan["entry_geometry_note"] = geometry.get("reason") or "سطوح ساختاری معتبر نسبت به قیمت لحظه صدور کامل نبودند."
         plan["status"] = "setup_ready"
-        plan["signal_gate_status"] = "three_ordered_macd_filters_asset_1h_fatigue_and_btc_30m_smc_permission"
-        plan["plan_status"] = "three_ordered_macd_filters_and_btc_30m_smc_permission_plus_fatigue_clear"
+        plan["signal_gate_status"] = "three_simultaneous_macd_slope_filters_asset_1h_fatigue_and_btc_30m_smc_permission"
+        plan["plan_status"] = "three_simultaneous_macd_slope_filters_and_btc_30m_smc_permission_plus_fatigue_clear"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         signal_issued_at = utc_now()
