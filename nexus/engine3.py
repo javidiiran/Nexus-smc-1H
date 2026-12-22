@@ -1396,6 +1396,7 @@ class EntryTradePlanner:
             if symbol in fail_1h or symbol in fail_15m:
                 plans.append({
                     "symbol": symbol, "direction": candidate.get("direction"),
+                    "technical_rating": candidate.get("technical_rating") or {},
                     "status": "data_fetch_failed",
                     "reason": "Kraken 1H/15M structural candle data could not be fetched; no provisional plan generated.",
                     "structural_data_fetch_failed": True,
@@ -1412,6 +1413,9 @@ class EntryTradePlanner:
                 raw_1m.get(symbol, []),
                 now_ms,
             )
+            # Preserve Engine 1 Technical Rating even when _plan_one_triggered
+            # exits early (insufficient candles, fatigue, or invalid structure).
+            plan["technical_rating"] = candidate.get("technical_rating") or {}
             plan["lower_timeframe_data_fetch_failed"] = {
                 "5m": symbol in fail_5m, "1m": symbol in fail_1m,
             }
