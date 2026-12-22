@@ -174,27 +174,6 @@ def _timestamp_age_seconds(value: str | None) -> float | None:
         return None
 
 
-def _tehran_signal_time_and_age(value: str | None) -> tuple[str, str]:
-    age = _timestamp_age_seconds(value)
-    if age is None:
-        return "نامشخص", "سن نامشخص"
-    stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=timezone.utc)
-    local = stamp.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
-    seconds = max(0, int(age))
-    hours, remainder = divmod(seconds, 3600)
-    minutes, seconds = divmod(remainder, 60)
-    age_text = (f"{hours} ساعت و {minutes} دقیقه و {seconds} ثانیه" if hours
-                else f"{minutes} دقیقه و {seconds} ثانیه" if minutes
-                else f"{seconds} ثانیه")
-    if age > 30 * 60:
-        age_text += " | ⚠️ قدیمی؛ بیش از ۳۰ دقیقه"
-    else:
-        age_text += " | تازه"
-    return local, age_text
-
-
 def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
     if document.get("source_engine1_fresh") is not True:
         return False
@@ -350,17 +329,8 @@ def send_current_assets_report() -> None:
             f"دریافت snapshot بیت‌کوین ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
 
-def _safe_float(value: Any) -> float | None:
-    try:
-        number = float(value)
-        return number if number == number and abs(number) != float("inf") else None
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
 def send_top20_candidates() -> None:
     """Render the single twenty-candidate Engine 2 ranking."""
-    report_size = "۲۰"
     document = github_read_json("data/engine2_candidates.json")
     gate = document.get("btc_gate") or {}
     engine1_context = _load_matching_engine1_context(document)
