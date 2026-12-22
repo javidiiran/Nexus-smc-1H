@@ -2116,9 +2116,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             else 0 if stage == "complete" else None
         )
         plan["trigger_window_policy"] = {
-            "15m_filter": "BUY: both latest closed histogram tips below zero and rising; SELL: both above zero and falling; histogram colors ignored",
-            "5m_filter": "same two-tip zero-side and slope rule, evaluated on latest two closed candles only after 15m pass",
-            "1m_filter": "same two-tip zero-side and slope rule, evaluated on latest two closed candles only after 5m pass",
+            "15m_filter": "BUY: both tips below zero and rising; SELL: both above zero and falling; qualifying pair must end within the latest 7 closed 15m candles",
+            "5m_filter": "same zero-side and slope rule; qualifying pair must end within the latest 7 closed 5m candles, after 15m pass",
+            "1m_filter": "current two-tip zero-side and slope alignment only, after 5m pass",
             "sequence": ["15m", "5m", "1m"], "no_backtracking": True, "policy_version": "macd_two_tip_slope_zero_side_v2",
             "deadline_seconds_from_15m_smc_breakout_close": 3600,
         }
