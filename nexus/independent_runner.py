@@ -1184,8 +1184,44 @@ def _set_engine2_workflow_output(has_candidates: bool) -> None:
         print(f"Could not publish Engine 2 workflow output: {type(exc).__name__}: {exc}", flush=True)
 
 
+def _ensure_engine3_monitor(token: str, repository: str) -> bool:
+    """Start Engine 3 promptly when Engine 2 has a non-empty, permitted list."""
+    if not token or not repository:
+        return False
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    try:
+        response = requests.get(
+            f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine3.yml/runs",
+            headers=headers, params={"branch": "main", "per_page": 20}, timeout=30,
+        )
+        response.raise_for_status()
+        active = [
+            run for run in response.json().get("workflow_runs", [])
+            if run.get("head_branch") == "main"
+            and run.get("status") in ("queued", "pending", "in_progress")
+        ]
+        if active:
+            return True
+        dispatched = requests.post(
+            f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine3.yml/dispatches",
+            headers=headers, json={"ref": "main"}, timeout=30,
+        )
+        dispatched.raise_for_status()
+        if dispatched.status_code == 204:
+            print("engine2: dispatched Engine 3 for the newly available non-empty list.", flush=True)
+            return True
+        print(f"engine2: Engine 3 dispatch returned HTTP {dispatched.status_code}.", flush=True)
+    except requests.RequestException as exc:
+        print(f"engine2: could not ensure Engine 3 monitor: {type(exc).__name__}: {exc}", flush=True)
+    return False
+
+
 def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
-    """Recheck only BTC's three live permission gates between Engine 1 snapshots."""
+    """Recheck BTC permission and expire two-hour list entries between full scans."""
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     if not isinstance(document, dict):
         return
@@ -1199,6 +1235,41 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         )
         _set_engine2_workflow_output(False)
         return
+
+    # Expire each admitted breakout at its own immutable two-hour list-entry
+    # deadline, without waiting for the next ten-minute Engine 1 publication.
+    now_ms = int(utc_now().timestamp() * 1000)
+    current = list(document.get("selected_top_20") or [])
+    live_candidates = [
+        item for item in current
+        if (_candidate_smc_deadline_ms(item) is None
+            or now_ms < int(_candidate_smc_deadline_ms(item)))
+    ]
+    if len(live_candidates) != len(current):
+        updated = dict(document)
+        updated_at = utc_now().isoformat()
+        updated.update({
+            "generated_at": updated_at,
+            "selected_top_20": live_candidates,
+            "active_candidates": live_candidates,
+            "selected_count": len(live_candidates),
+            "candidate_count": len(live_candidates),
+            "expired_by_two_hour_deadline_count": len(current) - len(live_candidates),
+            "candidate_set_hash": _candidate_set_hash(live_candidates, gate),
+        })
+        save_json(
+            ENGINE2_PATH, updated, token, repository,
+            "Expire NEXUS Engine 2 candidates at their two-hour list-entry deadline",
+        )
+        document = updated
+        _set_engine2_workflow_output(bool(live_candidates))
+        print(json.dumps({
+            "engine": "engine2", "status": "candidate_window_expired",
+            "expired": len(current) - len(live_candidates),
+            "remaining": len(live_candidates),
+        }, ensure_ascii=False), flush=True)
+        if live_candidates:
+            _ensure_engine3_monitor(token, repository)
     live = _btc_final_signal_gate(KrakenPublicClient(), direction)
     live_direction = str(live.get("btc_direction") or "").lower()
     if live.get("allowed") is not True or live_direction != direction:
@@ -1372,7 +1443,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         ENGINE2_FILTER_REPORT_PATH, filter_report, token, repository,
         "Publish NEXUS SMC-only Engine 2 diagnostics",
     )
-    _set_engine2_workflow_output(bool(gate.get("active") is True and selected))
+    has_active_candidates = bool(gate.get("active") is True and selected)
+    _set_engine2_workflow_output(has_active_candidates)
+    if has_active_candidates:
+        _ensure_engine3_monitor(token, repository)
     print(json.dumps({
         "engine": "engine2",
         "status": "ok" if gate.get("active") is True else "market_window_closed",
