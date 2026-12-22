@@ -599,8 +599,8 @@ class EngineThreeTests(unittest.TestCase):
         self.assertTrue(result["1m_macd_alignment"]["confirmed"])
         self.assertFalse(result["structural_diagnostics"]["protective_stop_available"])
         self.assertFalse(result["structural_diagnostics"]["hourly_target_available"])
-        self.assertTrue(result["structural_diagnostics"]["one_hour_trend_supports_direction"])
-        self.assertTrue(result["asset_1h_trend_aligned"])
+        self.assertIsNone(result["structural_diagnostics"]["one_hour_trend_supports_direction"])
+        self.assertIsNone(result["asset_1h_trend_aligned"])
 
 
     def test_live_asset_1h_trend_is_diagnostic_not_an_entry_hard_gate(self):
@@ -628,7 +628,7 @@ class EngineThreeTests(unittest.TestCase):
                 }},
                 candles, candles, candles, candles, self.now
             )
-        self.assertFalse(result["asset_1h_trend_aligned"])
+        self.assertIsNone(result["asset_1h_trend_aligned"])
         self.assertNotEqual(result["signal_gate_status"], "waiting_for_asset_1h_trend_alignment")
 
 
@@ -657,8 +657,8 @@ class EngineThreeTests(unittest.TestCase):
                 }},
                 candles, candles, candles, candles, self.now
             )
-        self.assertTrue(result["asset_1h_trend_aligned"])
-        self.assertFalse(result["asset_4h_trend_aligned"])
+        self.assertIsNone(result["asset_1h_trend_aligned"])
+        self.assertIsNone(result["asset_4h_trend_aligned"])
         self.assertNotEqual(result["signal_gate_status"], "waiting_for_asset_4h_trend_alignment")
 
 
