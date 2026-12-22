@@ -1127,11 +1127,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
 
 def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) -> bool:
-    """Confirm entry from the three agreed timeframe triggers at the current live quote.
+    """Confirm entry from the ordered three-timeframe sequence at the current live quote."""
+    if str(plan.get("status") or "").lower() in {
+        "insufficient_data", "data_fetch_failed", "invalidated", "no_setup",
+    }:
+        return False
 
-    The calculated entry zone is a planning reference, not a limit-order touch gate;
-    legacy setup flags must not veto an otherwise complete 15M/5M/1M trigger chain.
-    """
     def passed(item: Any) -> bool:
         if not isinstance(item, dict):
             return False
@@ -2101,7 +2102,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         # The asset's own 1H fatigue guard is the final asset-level check,
         # and runs only after the ordered 15M -> 5M -> 1M MACD chain passes.
-        fatigue_guard = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {}
+        fatigue_guard = plan.get("hourly_fatigue_guard") or {}
         fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
         if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
             plan.update({
@@ -2180,7 +2181,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "technical_rating": candidate.get("technical_rating") or {},
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
-            "hourly_fatigue_guard": plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {},
+            "hourly_fatigue_guard": plan.get("hourly_fatigue_guard") or {},
             "signal_at": signal_issued_at.isoformat(),
             "signal_at_tehran": signal_issued_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
             "btc_direction_current": handoff_btc_direction,
