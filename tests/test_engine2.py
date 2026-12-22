@@ -117,6 +117,26 @@ class Engine2SMCSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in selected[10:]], [f"PF_A{i:02d}" for i in range(10)])
         self.assertEqual(result["selection_diagnostics"]["daily_priority_count"], 10)
         self.assertEqual(result["selection_diagnostics"]["six_hour_priority_count"], 10)
+        self.assertTrue(all(x["daily_mover_top10_aligned"] for x in selected[:10]))
+        self.assertTrue(all(not x["six_hour_mover_top10_aligned"] for x in selected[:10]))
+        self.assertTrue(all(x["six_hour_mover_top10_aligned"] for x in selected[10:]))
+        self.assertTrue(all(not x["daily_mover_top10_aligned"] for x in selected[10:]))
+        from main import format_asset_summary
+        self.assertIn("🟢🟡 PF_A24", format_asset_summary(selected[0]))
+        self.assertIn("🟢🟣 PF_A00", format_asset_summary(selected[10]))
+
+    def test_coin_can_show_both_daily_gold_and_six_hour_purple_markers(self):
+        assets = {}
+        for i in range(12):
+            symbol = f"PF_B{i:02d}"
+            assets[symbol] = asset(symbol, float(i + 1), float(i + 1), "bullish", event_time=i + 100)
+        result = TrendIntelligenceEngine().run(context("bullish", assets))
+        selected = result["selected_top_20"]
+        marked = [x for x in selected if x["daily_mover_top10_aligned"] and x["six_hour_mover_top10_aligned"]]
+        self.assertEqual(len(marked), 10)
+        from main import format_asset_summary
+        line = format_asset_summary(marked[-1])
+        self.assertIn("🟢🟡🟣 ", line)
 
     def test_daily_and_six_hour_movement_are_ranking_only_not_admission_filters(self):
         result = TrendIntelligenceEngine().run(context("bullish", {
