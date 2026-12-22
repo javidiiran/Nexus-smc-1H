@@ -9,7 +9,7 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", event_id="evt-1"):
     return {
         "symbol": symbol, "direction": direction, "score": 5.0,
         "eligible": True, "smc_15m_breakout": {
-            "event_id": event_id, "candle_time": 123456,
+            "event_id": event_id, "candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 15 * 60 * 1000,
             "direction": direction, "color": "green" if direction == "bullish" else "red",
         },
     }
