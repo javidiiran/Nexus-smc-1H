@@ -22,7 +22,6 @@ GREEN = (42, 205, 132)
 RED = (239, 91, 103)
 BLUE = (83, 163, 245)
 YELLOW = (242, 190, 83)
-LEVEL_RANGE = (42, 205, 220)
 
 
 def _font(size: int):
@@ -110,7 +109,6 @@ def _valid(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def render_asset_chart(
     symbol: str, candles_1h: list[dict[str, Any]],
     candles_30m: list[dict[str, Any]], candles_15m: list[dict[str, Any]],
-    level_range: dict[str, Any] | None = None,
 ) -> bytes:
     """Render 50 hourly candles and 1h/30m/15m indicator panels into one PNG."""
     h1 = _valid(candles_1h)[-50:]
@@ -139,14 +137,6 @@ def render_asset_chart(
     box_highs = [float(block["high"]) for block in blocks]
     pmin = min(lows + box_lows) if box_lows else min(lows)
     pmax = max(highs + box_highs) if box_highs else max(highs)
-    range_low = _num(level_range or {}, "low")
-    range_high = _num(level_range or {}, "high")
-    has_level_range = (
-        range_low is not None and range_high is not None
-        and range_low > 0 and range_high > range_low
-    )
-    if has_level_range:
-        pmin, pmax = min(pmin, range_low), max(pmax, range_high)
     pad = max((pmax - pmin) * 0.08, abs(pmax) * 0.001)
     pmin, pmax = pmin - pad, pmax + pad
     def py(value: float) -> int:
@@ -154,14 +144,6 @@ def render_asset_chart(
     for k in range(5):
         y = y0 + k * (y1 - y0) // 4
         draw.line((x0, y, x1, y), fill=GRID, width=1)
-    if has_level_range:
-        range_top, range_bottom = py(range_high), py(range_low)
-        shade = Image.new("RGBA", image.size, (0, 0, 0, 0))
-        shade_draw = ImageDraw.Draw(shade)
-        shade_draw.rectangle((x0, range_top, x1, range_bottom),
-                             fill=(42, 205, 220, 28))
-        image = Image.alpha_composite(image.convert("RGBA"), shade).convert("RGB")
-        draw = ImageDraw.Draw(image)
 
     step = (x1 - x0) / len(h1)
     body_w = max(5, int(step * 0.58))
@@ -173,17 +155,6 @@ def render_asset_chart(
         draw.line((cx, py(hi), cx, py(lo)), fill=color, width=2)
         top, bottom = sorted((py(op), py(cl)))
         draw.rectangle((cx - body_w // 2, top, cx + body_w // 2, max(top + 2, bottom)), fill=color)
-
-    if has_level_range:
-        range_top, range_bottom = py(range_high), py(range_low)
-        draw.line((x0, range_top, x1, range_top), fill=LEVEL_RANGE, width=3)
-        draw.line((x0, range_bottom, x1, range_bottom), fill=LEVEL_RANGE, width=3)
-        side = str((level_range or {}).get("direction") or "").upper()
-        draw.text((x0 + 8, max(y0, range_top - 23)),
-                  f"ALLOWED {side} LEVEL RANGE | HIGH {range_high:.8g}",
-                  font=small_font, fill=LEVEL_RANGE)
-        draw.text((x0 + 8, min(y1 - 20, range_bottom + 4)),
-                  f"LOW {range_low:.8g}", font=small_font, fill=LEVEL_RANGE)
 
     # Overlay the five newest confirmed 15m SMC order blocks on the 1h price pane.
     first_time = _num(h1[0], "time")
@@ -199,7 +170,9 @@ def render_asset_chart(
         lo, hi = float(block["low"]), float(block["high"])
         if hi < pmin or lo > pmax:
             continue
-        source_time = _num(block.get("source_time") or block.get("time"))
+        source_time = _num(block, "source_time")
+        if source_time is None:
+            source_time = _num(block, "time")
         if source_time is not None and source_time > 100_000_000_000:
             source_time /= 1000.0
         if source_time is not None and first_time is not None and last_time is not None and last_time > first_time:
@@ -273,7 +246,6 @@ def render_asset_chart(
 
 def fetch_asset_chart(
     symbol: str, client: KrakenPublicClient | None = None,
-    level_range: dict[str, Any] | None = None,
 ) -> bytes:
     client = client or KrakenPublicClient(timeout=20, workers=3)
     from .engine1 import _closed_candles
@@ -281,19 +253,18 @@ def fetch_asset_chart(
     h1 = _closed_candles(client.get_candles(symbol, "1h", 72), 3600, now_ms)
     m30 = _closed_candles(client.get_candles(symbol, "30m", 36), 1800, now_ms)
     m15 = _closed_candles(client.get_candles(symbol, "15m", 72), 900, now_ms)
-    return render_asset_chart(symbol, h1, m30, m15, level_range=level_range)
+    return render_asset_chart(symbol, h1, m30, m15)
 
 
 def fetch_asset_charts(
-    symbols: list[str], level_ranges: dict[str, dict[str, Any]] | None = None,
+    symbols: list[str],
 ) -> tuple[dict[str, bytes], dict[str, str]]:
     """Fetch and render one chart per unique symbol with bounded parallelism."""
     unique = list(dict.fromkeys(str(s).upper() for s in symbols if s))
     images: dict[str, bytes] = {}
     failures: dict[str, str] = {}
-    level_ranges = level_ranges or {}
     def build(symbol: str):
-        return symbol, fetch_asset_chart(symbol, level_range=level_ranges.get(symbol))
+        return symbol, fetch_asset_chart(symbol)
     with ThreadPoolExecutor(max_workers=6) as pool:
         futures = {pool.submit(build, symbol): symbol for symbol in unique}
         for future in as_completed(futures):
