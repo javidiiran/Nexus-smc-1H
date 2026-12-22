@@ -1871,9 +1871,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if not cid or not symbol or direction not in ("bullish", "bearish"):
             continue
         candidate.pop("expires_at", None)
+        resolution = resolved.get(cid) or {}
+        if isinstance(resolution, dict) and resolution.get("reason") in (
+            "level_departure_invalid", "engine3_invalidated", "swing_box_exit"
+        ):
+            # Legacy 1H level invalidations are no longer authoritative; the
+            # candidate remains alive until one hour or an opposite 15m SMC box touch.
+            resolved.pop(cid, None)
         if cid in resolved:
-            # Resolved IDs remain visible in the report/archive, but their
-            # trigger baskets are no longer active and must not be recreated.
             merged_candidates.append(candidate)
             continue
         previous_window = previous_candidate_windows.get(cid) or {}
@@ -2127,29 +2132,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         )
         plan["live_price_in_level_entry_window"] = swing_box_status
         plan["swing_box_active"] = swing_box_status
-        if swing_box_status is False:
-            position_state = plan["level_position"].get("state")
-            reason = ("قیمت بیش از حد از سطح فاصله گرفته است؛ ورود دیرهنگام حذف شد."
-                      if position_state == "overextended" else
-                      "حرکت وارد اصلاح خلاف جهت شده یا خروج هم‌جهت معتبر نیست؛ نامزد حذف شد.")
-            plan.update({
-                "status": "invalidated", "signal_gate_status": "level_departure_invalid",
-                "plan_status": "level_departure_invalid",
-                "reason": reason,
-            })
-            window = candidate_windows.get(candidate_id) or {}
-            window.pop("pending_15m_trigger", None)
-            window.pop("15m_trigger_latched", None)
-            candidate_windows.pop(candidate_id, None)
-            resolved[candidate_id] = {
-                "symbol": symbol, "direction": direction,
-                "reason": "level_departure_invalid", "resolved_at": utc_now().isoformat(),
-                "live_price": live_price, "swing_setup": dict(candidate.get("swing_setup") or {}),
-            }
-            continue
+        # 1H swing-box position is display-only; candidate invalidation is handled solely by an opposite 15m SMC box touch.
         # The ordered MACD sequence is already latched above; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto it.
-        entry_confirmed_live = live_entry_confirmed(plan, live_price)
+        entry_confirmed_live = bool(
+            str(plan.get("macd_sequence_stage") or "") == "complete"
+            and isinstance(live_price, (int, float)) and not isinstance(live_price, bool)
+            and isfinite(float(live_price)) and float(live_price) > 0
+        )
         plan["live_entry_confirmed"] = entry_confirmed_live
         plan["live_price_inside_entry_zone"] = bool(
             live_price is not None and
@@ -2161,16 +2151,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             stage = str(plan.get("macd_sequence_stage") or "waiting_15m")
             if stage == "waiting_15m":
                 plan["signal_gate_status"] = "waiting_for_15m_macd_color_transition"
-                plan["reason"] = "در انتظار تغییر رنگ MACD در ۱۵ دقیقه طبق شرط خط صفر."
+                plan["reason"] = "در انتظار فیلتر اول MACD در ۱۵ دقیقه."
             elif stage == "waiting_5m":
                 plan["signal_gate_status"] = "waiting_for_5m_macd_color_transition"
-                plan["reason"] = "فیلتر ۱۵ دقیقه قفل شده؛ در انتظار تغییر رنگ MACD در پنج کندل بسته‌شده اخیر ۵ دقیقه."
+                plan["reason"] = "فیلتر اول پاس شده؛ در انتظار فیلتر دوم MACD در ۵ دقیقه."
             elif stage == "waiting_1m":
                 plan["signal_gate_status"] = "waiting_for_1m_macd_color_transition"
-                plan["reason"] = "فیلترهای ۱۵ و ۵ دقیقه قفل شده‌اند؛ در انتظار تغییر رنگ MACD در پنج کندل بسته‌شده اخیر یک‌دقیقه."
+                plan["reason"] = "فیلترهای اول و دوم پاس شده‌اند؛ در انتظار فیلتر سوم MACD در یک دقیقه."
             else:
                 plan["signal_gate_status"] = "waiting_for_live_price"
-                plan["reason"] = "زنجیره سه‌مرحله‌ای MACD کامل شده؛ در انتظار قیمت زنده معتبر."
+                plan["reason"] = "سه فیلتر MACD کامل شده؛ قیمت زنده معتبر برای محاسبه ستاپ نهایی موجود نیست."
             continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
         # the permanent archive, independent of candidate ID or source row.
