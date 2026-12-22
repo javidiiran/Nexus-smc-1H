@@ -42,8 +42,15 @@ jobs:
             --header "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/data/engine2_candidates.json?ref=main")"
           engine2_snapshot="$(echo "$engine2_file" | jq -r '.content' | base64 --decode)"
+          engine2_generated="$(echo "$engine2_snapshot" | jq -r '.generated_at // empty')"
+          engine1_generated="$(echo "$engine2_snapshot" | jq -r '.source_engine1_generated_at // empty')"
+          now_epoch="$(date -u +%s)"
+          engine2_epoch="$(date -u -d "$engine2_generated" +%s 2>/dev/null || echo 0)"
+          engine1_epoch="$(date -u -d "$engine1_generated" +%s 2>/dev/null || echo 0)"
+          engine2_age=$((now_epoch - engine2_epoch))
+          engine1_age=$((now_epoch - engine1_epoch))
           engine2_allowed="$(echo "$engine2_snapshot" | jq -r '(.btc_gate.active == true) and ((.selected_top_20 // []) | length > 0) and (.source_engine1_fresh == true)')"
-          if [ "$engine2_allowed" = "true" ]; then
+          if [ "$engine2_allowed" = "true" ] && [ "$engine2_age" -ge -300 ] && [ "$engine2_age" -le 1800 ] && [ "$engine1_age" -ge -300 ] && [ "$engine1_age" -le 1800 ]; then
             engine3_runs="$(curl --fail --silent --show-error \
               --header "Authorization: Bearer ${GITHUB_TOKEN}" \
               --header "Accept: application/vnd.github+json" \
