@@ -118,6 +118,23 @@ def _macd_histogram(candles: list[dict[str, Any]]) -> list[float]:
     return [line[offset + i] - signal[i] for i in range(len(signal))]
 
 
+LIGHT_GREEN = (116, 224, 169)
+LIGHT_RED = (255, 145, 153)
+
+
+def _macd_histogram_color(value: float, previous: float) -> tuple[int, int, int]:
+    """Four-color MACD histogram palette identical to Engine 3 trigger semantics."""
+    if value > 0 and value > previous:
+        return GREEN
+    if value > 0 and value < previous:
+        return LIGHT_GREEN
+    if value < 0 and value < previous:
+        return RED
+    if value < 0 and value > previous:
+        return LIGHT_RED
+    return MUTED
+
+
 def render_asset_chart(
     symbol: str, candles_1h: list[dict[str, Any]],
     candles_15m: list[dict[str, Any]], candles_5m: list[dict[str, Any]],
@@ -272,16 +289,9 @@ def render_asset_chart(
         draw.line((px0, zero_y, px1, zero_y), fill=TEXT, width=1)
         step = (px1 - px0) / len(values)
         bar_w = max(3, int(step * 0.66))
-        light_green = (116, 224, 169)
-        light_red = (255, 145, 153)
         for i, value in enumerate(values):
             previous = values[i - 1] if i else value
-            if value > 0:
-                color = GREEN if value >= previous else light_green
-            elif value < 0:
-                color = RED if value <= previous else light_red
-            else:
-                color = MUTED
+            color = _macd_histogram_color(value, previous)
             height = int(abs(value) / max_abs * ((chart_bottom - chart_top) * 0.43))
             cx = int(px0 + (i + 0.5) * step)
             y = zero_y - height if value >= 0 else zero_y + height
