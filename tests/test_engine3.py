@@ -776,7 +776,7 @@ class EngineThreeTests(unittest.TestCase):
             ):
                 with self.subTest(timeframe=timeframe, direction=direction):
                     bars = [candle(i * step, 100.0) for i in range(60)]
-                    histogram = [0.0] * 55 + values
+                    histogram = [0.0] * 54 + ([-0.50] if direction == "bullish" else [0.50]) + values
                     with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
                         result = _macd_color_transition_filter(
                             bars, direction, timeframe, lookback_bars=5, require_latest_dark=True
