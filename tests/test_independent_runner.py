@@ -2004,7 +2004,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
-        btc_permission_check.assert_called_once()
+        btc_permission_check.assert_has_calls([
+            unittest.mock.call(unittest.mock.ANY, "bullish"),
+            unittest.mock.call(unittest.mock.ANY, "bullish"),
+        ])
+        self.assertEqual(btc_permission_check.call_count, 2)
         send.assert_called_once()
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertEqual(final_states[-1]["resolved_candidates"]["candidate-btc-mismatch"]["reason"], "signal_issued")
