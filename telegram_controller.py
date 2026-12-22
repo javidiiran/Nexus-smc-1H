@@ -356,6 +356,21 @@ def _btc_fatigue_status_line(gate: dict[str, Any]) -> str:
     return "⚠️ خستگی یک‌ساعته بیت‌کوین در وضعیت احتیاط است، اما به‌تنهایی مانع فهرست/سیگنال نیست." + score_text
 
 
+def _btc_rsi_status_line(gate: dict[str, Any]) -> str:
+    rsi = gate.get("rsi_1h") or {}
+    value, signal = rsi.get("value"), rsi.get("signal")
+    if rsi.get("status") != "ok" or value is None or signal is None:
+        return "⚠️ RSI یک‌ساعته بیت‌کوین یا خط سیگنال آن در دسترس نیست؛ پنجره بازار بسته است."
+    direction = str(gate.get("direction") or "").lower()
+    aligned = (
+        value > signal if direction == "bullish" else
+        value < signal if direction == "bearish" else False
+    )
+    relation = "RSI بالای خط سیگنال" if direction == "bullish" else "RSI پایین خط سیگنال" if direction == "bearish" else "جهت نامشخص"
+    state = "تأیید" if aligned and rsi.get("allowed") is True else "رد؛ پنجره بازار بسته است"
+    return f"{'✅' if state == 'تأیید' else '⛔'} RSI یک‌ساعته BTC: {value:.2f} | خط سیگنال SMA9: {signal:.2f} | {relation} | {state}"
+
+
 def send_top20_candidates() -> None:
     """Render the single twenty-candidate Engine 2 ranking."""
     document = github_read_json("data/engine2_candidates.json")
@@ -405,14 +420,18 @@ def send_top20_candidates() -> None:
     btc_smc = btc_snapshot.get("smc_30m_latest_breakout") or {}
     btc_smc_event = btc_smc.get("event") or {}
     btc_smc_direction = btc_smc.get("direction") or btc_smc_event.get("direction")
-    gate_open = bool(gate.get("active")) and btc_smc.get("status") == "ok"
+    gate_open = (
+        bool(gate.get("active")) and btc_smc.get("status") == "ok"
+        and gate.get("fatigue_allowed") is True
+        and (gate.get("rsi_1h") or {}).get("allowed") is True
+    )
     # The SMC 30m BTC breakout is the sole list permission source.
     if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_smc_direction != permitted_direction:
         send_report(
             "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
             + _btc_fatigue_status_line(gate) + "\n"
-            + "مجوز BTC بسته است: شکست معتبر SMC نیم‌ساعته یا شرط خستگی یک‌ساعته تأیید نشده است؛ "
-            "تا ثبت شکست معتبر سبز/قرمز، فهرست فعال نمایش داده نمی‌شود."
+            + _btc_rsi_status_line(gate) + "\n"
+            + "مجوز BTC بسته است: هر سه شرط شکست SMC نیم‌ساعته، نبود خستگی جهت‌دار در یک‌ساعته و موقعیت صحیح RSI نسبت به خط سیگنال باید هم‌زمان برقرار باشند."
         )
         return
     if (
@@ -440,6 +459,7 @@ def send_top20_candidates() -> None:
     xaut_context = (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}
     lines = [
         _btc_fatigue_status_line(gate),
+        _btc_rsi_status_line(gate),
         *format_final_direction_permission_lines(gate),
         *format_btc_regime_report_lines(btc_context),
         "📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
