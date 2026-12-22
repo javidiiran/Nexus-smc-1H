@@ -147,10 +147,14 @@ class TrendIntelligenceEngine:
             # (3) no directional 1H exhaustion for this asset.
             event_color = str(event.get("color") or "").lower()
             expected_color = "green" if direction == "bullish" else "red" if direction == "bearish" else ""
+            try:
+                smc_lookback = int(smc.get("lookback_closed_candles") or 0)
+            except (TypeError, ValueError, OverflowError):
+                smc_lookback = 0
             smc_asset_ok = bool(
                 smc.get("status") == "ok" and event
                 and event_direction == direction
-                and int(smc.get("lookback_closed_candles") or 0) == 3
+                and smc_lookback == 3
                 and event_color == expected_color
             )
             candles_1h = _hourly_candles(asset)
