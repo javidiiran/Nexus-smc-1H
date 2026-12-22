@@ -704,11 +704,6 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "reason": "Closed 1H/15M history is insufficient for a structural plan."})
         return result
 
-    # Hourly fatigue is measured for diagnostics here, but it is applied only
-    # after the ordered 15M -> 5M -> 1M MACD sequence completes in the runner.
-    fatigue = evaluate_hourly_fatigue(h1, direction)
-    result["hourly_fatigue_guard"] = fatigue
-
     # Legacy 1H/4H trend-direction definitions are intentionally not part
     # of Engine 3 admission or signal issuance.
     asset_1h_trend_aligned = None
@@ -806,6 +801,11 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     macd1 = _macd_two_tip_slope_filter(
         m1, direction, "1m", 
     )
+
+    # Evaluate this asset's 1H fatigue only after calculating all three MACD
+    # filters. The runner applies the guard only after the ordered sequence passes.
+    fatigue = evaluate_hourly_fatigue(h1, direction)
+    result["hourly_fatigue_guard"] = fatigue
     result.update({
         "entry": float(planned_entry), "planned_entry": float(planned_entry),
         "entry_zone": planned_zone, "planned_entry_zone": planned_zone,
