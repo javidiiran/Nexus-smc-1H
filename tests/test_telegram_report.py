@@ -208,6 +208,28 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
+    def test_entry_report_starts_with_per_coin_15m_5m_1m_filter_pass_counts(self):
+        report = build_entry_report({
+            "candidate_count": 2, "setup_ready_count": 0,
+            "waiting_confirmation_count": 2,
+            "plans": [
+                {"symbol": "PF_FIRSTUSD", "direction": "bullish",
+                 "status": "waiting_confirmation",
+                 "15m_trigger": {"confirmed": True},
+                 "5m_alignment": {"confirmed": False},
+                 "1m_macd_alignment": {"confirmed": True}},
+                {"symbol": "PF_SECONDUSD", "direction": "bearish",
+                 "status": "waiting_confirmation",
+                 "15m_trigger": {"confirmed": False},
+                 "5m_alignment": {"confirmed": False},
+                 "1m_macd_alignment": {"confirmed": False}},
+            ],
+        }, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
+        self.assertIn("PF_FIRSTUSD: عبور 2/3 | ۱۵M ✓ | ۵M ✗ | ۱M ✓", report)
+        self.assertIn("PF_SECONDUSD: عبور 0/3 | ۱۵M ✗ | ۵M ✗ | ۱M ✗", report)
+        self.assertLess(report.index("خلاصه عبور فیلترهای ورود هر ارز"),
+                        report.index("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز"))
+
     def test_entry_report_shows_one_hour_triggered_confirmation_basket(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
             "waiting_confirmation_count": 1, "plans": [{
