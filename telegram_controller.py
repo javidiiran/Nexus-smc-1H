@@ -178,6 +178,8 @@ def send_report(text: str, include_menu: bool = True, reply_markup: dict[str, An
 def _market_window_button_state() -> tuple[str, str, str]:
     """Return a fail-closed color, label, and explanation from the latest Engine 3 gate."""
     try:
+        if not GITHUB_TOKEN:
+            return "⚪", "پنجره بسته | وضعیت نامشخص", "توکن خواندن snapshot موجود نیست؛ پنجره برای ایمنی بسته است."
         status = github_read_json("data/engine3_status.json")
         age = _timestamp_age_seconds(status.get("checked_at"))
         if age is None or age < -5 * 60 or age > 5 * 60:
@@ -1043,7 +1045,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     # Report buttons only read the latest persisted engine snapshots. They never
     # start a scan or emit a misleading "processing" chat message.
-    report_actions = {"show_top20", "entry_points", "signal_archive", "market_report", "current_assets"}
+    report_actions = {"show_top20", "entry_points", "signal_archive", "market_report", "current_assets", "market_window_status"}
     is_asset_detail = isinstance(action, str) and action.startswith("asset_detail|")
     _answer_callback(
         callback,
