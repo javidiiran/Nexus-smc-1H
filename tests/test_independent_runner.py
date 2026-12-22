@@ -2482,7 +2482,6 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         ensure.assert_not_called()
 
     def test_live_btc_gate_closure_clears_list_and_refreshes_gray_button(self):
-    def test_live_btc_gate_closure_clears_list_and_refreshes_gray_button(self):
         now = datetime.now(timezone.utc).isoformat()
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
