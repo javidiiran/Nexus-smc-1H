@@ -31,14 +31,14 @@ class EngineThreeTests(unittest.TestCase):
         })
         self.assertEqual(result["plans"][0]["technical_rating"], ratings)
 
-    def test_three_timeframe_macd_requires_directional_slope_and_correct_zero_side(self):
+    def test_three_timeframe_macd_uses_only_latest_two_tips_and_ignores_zero_line(self):
         for timeframe, step in (("15m", 900000), ("5m", 300000), ("1m", 60000)):
             cases = (
-                ("bullish", [-4.0, -3.0], True), ("bullish", [4.0, 5.0], False),
-                ("bullish", [-1.0, 1.0], False), ("bullish", [3.0, 2.0], False),
-                ("bearish", [4.0, 3.0], True), ("bearish", [-4.0, -5.0], False),
-                ("bearish", [1.0, -1.0], False), ("bearish", [-3.0, -2.0], False),
-                ("bullish", [0.0, 1.0], False), ("bearish", [0.0, -1.0], False),
+                ("bullish", [-4.0, -3.0], True), ("bullish", [4.0, 5.0], True),
+                ("bullish", [-1.0, 1.0], True), ("bullish", [3.0, 2.0], False),
+                ("bearish", [4.0, 3.0], True), ("bearish", [-4.0, -5.0], True),
+                ("bearish", [1.0, -1.0], True), ("bearish", [-3.0, -2.0], False),
+                ("bullish", [0.0, 1.0], True), ("bearish", [0.0, -1.0], True),
             )
             for direction, tail, expected in cases:
                 with self.subTest(timeframe=timeframe, direction=direction, tail=tail):
@@ -46,36 +46,33 @@ class EngineThreeTests(unittest.TestCase):
                     with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 58 + tail):
                         result = _macd_two_tip_slope_filter(bars, direction, timeframe)
                     self.assertEqual(result["confirmed"], expected, result)
+                    self.assertFalse(result["checks"].get("zero_line_position_relevant", True))
+                    self.assertTrue(result["checks"].get("only_latest_two_closed_tips_checked"))
 
-    def test_15m_and_5m_macd_trigger_must_be_inside_last_seven_closed_candles(self):
+    def test_15m_and_5m_do_not_search_older_pairs(self):
         for timeframe, step in (("15m", 900000), ("5m", 300000)):
             bars = [candle(i * step, 100.0) for i in range(60)]
-            # A valid BUY pair ending six candles ago is still inside the last seven.
             hist = [2.0] * 60
             hist[-8], hist[-7] = -4.0, -3.0
-            with self.subTest(timeframe=timeframe, age=6):
-                with patch("nexus.engine3._macd_histogram_series", return_value=hist):
-                    result = _macd_two_tip_slope_filter(bars, "bullish", timeframe)
-                self.assertTrue(result["confirmed"], result)
-                self.assertEqual(result["trigger_age_closed_candles"], 6)
-            # The same valid slope ending seven candles ago is outside the window.
-            hist = [2.0] * 60
-            hist[-9], hist[-8] = -4.0, -3.0
-            with self.subTest(timeframe=timeframe, age=7):
+            with self.subTest(timeframe=timeframe):
                 with patch("nexus.engine3._macd_histogram_series", return_value=hist):
                     result = _macd_two_tip_slope_filter(bars, "bullish", timeframe)
                 self.assertFalse(result["confirmed"], result)
 
-    def test_1m_macd_is_current_directional_alignment_only(self):
-        bars = [candle(i * 60000, 100.0) for i in range(60)]
-        hist = [2.0] * 60
-        hist[-2], hist[-1] = -4.0, -3.0
-        with patch("nexus.engine3._macd_histogram_series", return_value=hist):
-            result = _macd_two_tip_slope_filter(bars, "bullish", "1m")
-        self.assertTrue(result["confirmed"], result)
-        self.assertEqual(result["trigger_age_closed_candles"], 0)
+    def test_all_three_timeframes_require_current_slope_on_same_cycle(self):
+        bars_by_tf = {
+            "15m": [candle(i * 900000, 100.0) for i in range(60)],
+            "5m": [candle(i * 300000, 100.0) for i in range(60)],
+            "1m": [candle(i * 60000, 100.0) for i in range(60)],
+        }
+        for timeframe, bars in bars_by_tf.items():
+            with self.subTest(timeframe=timeframe):
+                with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 58 + [4.0, 5.0]):
+                    result = _macd_two_tip_slope_filter(bars, "bullish", timeframe)
+                self.assertTrue(result["confirmed"], result)
+                self.assertEqual(result["trigger_age_closed_candles"], 0)
 
-    def test_three_timeframe_macd_rejects_flat_wrong_slope_and_wrong_zero_side(self):
+    def test_macd_filter_rejects_flat_or_wrong_slope_only(self):
         bars = [candle(i * 60000, 100.0) for i in range(60)]
         cases = (("bullish", [1.0, 0.0]), ("bullish", [2.0, 2.0]),
                  ("bearish", [-1.0, 0.0]), ("bearish", [2.0, 2.0]),
