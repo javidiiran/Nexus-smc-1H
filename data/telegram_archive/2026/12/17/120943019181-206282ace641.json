@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "120943019181-206282ace641",
+  "sent_at": "2026-12-17T12:09:43.019163+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها | PF_XBTUSD",
+  "telegram_message_id": 11985,
+  "telegram_date": 1797509382,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/17/120943019181-206282ace641.image.PF_XBTUSD.png"
+}

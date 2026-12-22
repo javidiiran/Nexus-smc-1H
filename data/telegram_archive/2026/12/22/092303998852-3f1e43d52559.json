@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "092303998852-3f1e43d52559",
+  "sent_at": "2026-12-22T09:23:03.998835+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "⏳ بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم سپرده شد.",
+  "caption": "",
+  "telegram_message_id": 23244,
+  "telegram_date": 1797931383,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

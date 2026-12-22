@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "094017810243-d1bba051a6b9",
+  "sent_at": "2026-12-18T09:40:17.810222+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "پاک‌سازی لغو شد؛ هیچ سیگنالی حذف نشد.",
+  "caption": "",
+  "telegram_message_id": 21659,
+  "telegram_date": 1797586817,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

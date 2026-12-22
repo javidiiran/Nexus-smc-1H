@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "125857569511-9b9dfc32b26a",
+  "sent_at": "2026-12-17T12:58:57.569495+00:00",
+  "source": "independent_runner",
+  "kind": "text",
+  "text": "₿ NEXUS FUTURES | گزارش تغییر جهت روند یک‌ساعته بیت‌کوین\nجهت قبلی BTC: نزولی ← جهت جدید: صعودی\nروند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند\nمجوز انتخاب ارز در موتور دوم: مجاز\nدلیل مجوز موتور دوم: جهت و مرحله روند معتبر است\nاین اعلان فقط اطلاع‌رسانی تغییر جهت یک‌ساعته BTC است و منطق فیلترها یا انتخاب ارزها را تغییر نمی‌دهد.",
+  "caption": "",
+  "telegram_message_id": 21524,
+  "telegram_date": 1797512337,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

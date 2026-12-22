@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "204456403075-9967957d5185",
+  "sent_at": "2026-12-21T20:44:56.403060+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها | PF_HBARUSD",
+  "telegram_message_id": 23231,
+  "telegram_date": 1797885896,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/21/204456403075-9967957d5185.image.PF_HBARUSD.png"
+}

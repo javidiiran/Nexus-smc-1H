@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "231109121744-e3f3b5dbb5d9",
+  "sent_at": "2026-12-18T23:11:09.121728+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_HYPEUSD | PF_HYPEUSD",
+  "telegram_message_id": 21963,
+  "telegram_date": 1797635469,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/18/231109121744-e3f3b5dbb5d9.image.PF_HYPEUSD.png"
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "164724999268-c63ff79f4af8",
+  "sent_at": "2026-12-21T16:47:24.999254+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_ASTERUSD | PF_ASTERUSD",
+  "telegram_message_id": 23172,
+  "telegram_date": 1797871644,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/21/164724999268-c63ff79f4af8.image.PF_ASTERUSD.png"
+}
