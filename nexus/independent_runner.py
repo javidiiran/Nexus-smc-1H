@@ -1018,9 +1018,25 @@ def _merge_smc_candidate_retention(
             return None
 
         asset = assets_by_symbol.get(symbol) or {}
-        # Retention must never bypass the asset's current 1H RSI and directional
-        # fatigue gates. Re-evaluate both from the newest Engine 1 closed candles
-        # for fresh and retained candidates alike; missing data fails closed.
+        # Every candidate, including a retained one, must still pass all three
+        # per-asset admission gates on the current Engine 1 snapshot.
+        current_smc = asset.get("smc_15m_breakout") or {}
+        current_event = current_smc.get("event") or {}
+        expected_color = "green" if direction == "bullish" else "red"
+        current_event_id = str(
+            current_event.get("event_id") or current_event.get("candle_time") or ""
+        )
+        if not (
+            current_smc.get("status") == "ok"
+            and str(current_event.get("direction") or "").lower() == direction
+            and str(current_event.get("color") or "").lower() == expected_color
+            and int(current_smc.get("lookback_closed_candles") or 0) == 3
+            and current_event_id == event_id
+        ):
+            return None
+
+        # The remaining two per-asset gates are re-evaluated from the newest
+        # closed 1H candles; missing/stale data fails closed.
         current_1h = _hourly_candles(asset)
         if not _hourly_candles_fresh(current_1h, now_ms):
             return None
@@ -1132,7 +1148,7 @@ def _set_engine2_workflow_output(has_candidates: bool) -> None:
         return
     try:
         with open(output_path, "a", encoding="utf-8") as handle:
-            handle.write(f"has_candidates={'true' if has_candidates else 'false'}\\n")
+            handle.write("has_candidates=" + ("true" if has_candidates else "false") + chr(10))
     except OSError as exc:
         print(f"Could not publish Engine 2 workflow output: {type(exc).__name__}: {exc}", flush=True)
 
