@@ -31,13 +31,14 @@ class EngineThreeTests(unittest.TestCase):
         })
         self.assertEqual(result["plans"][0]["technical_rating"], ratings)
 
-    def test_three_timeframe_macd_requires_zero_side_and_two_tip_slope(self):
+    def test_three_timeframe_macd_uses_slope_only_regardless_of_zero_line(self):
         for timeframe, step in (("15m", 900000), ("5m", 300000), ("1m", 60000)):
             cases = (
-                ("bullish", [-4.0, -3.0], True), ("bullish", [4.0, 3.0], False),
-                ("bullish", [-3.0, -4.0], False), ("bullish", [-1.0, 1.0], False),
-                ("bearish", [4.0, 3.0], True), ("bearish", [-4.0, -3.0], False),
-                ("bearish", [3.0, 4.0], False), ("bearish", [1.0, -1.0], False),
+                ("bullish", [-4.0, -3.0], True), ("bullish", [4.0, 5.0], True),
+                ("bullish", [-1.0, 1.0], True), ("bullish", [3.0, 2.0], False),
+                ("bearish", [4.0, 3.0], True), ("bearish", [-4.0, -5.0], True),
+                ("bearish", [1.0, -1.0], True), ("bearish", [-3.0, -2.0], False),
+                ("bullish", [0.0, 1.0], True), ("bearish", [0.0, -1.0], True),
             )
             for direction, tail, expected in cases:
                 with self.subTest(timeframe=timeframe, direction=direction, tail=tail):
@@ -46,11 +47,10 @@ class EngineThreeTests(unittest.TestCase):
                         result = _macd_two_tip_slope_filter(bars, direction, timeframe)
                     self.assertEqual(result["confirmed"], expected, result)
 
-    def test_three_timeframe_macd_rejects_zero_cross_and_flat_slope(self):
+    def test_three_timeframe_macd_rejects_only_flat_or_wrong_slope(self):
         bars = [candle(i * 60000, 100.0) for i in range(60)]
-        cases = (("bullish", [-1.0, 0.0]), ("bullish", [0.0, 1.0]),
-                 ("bullish", [-2.0, -2.0]), ("bearish", [1.0, 0.0]),
-                 ("bearish", [0.0, -1.0]), ("bearish", [2.0, 2.0]))
+        cases = (("bullish", [1.0, 0.0]), ("bullish", [2.0, 2.0]),
+                 ("bearish", [-1.0, 0.0]), ("bearish", [2.0, 2.0]))
         for direction, tail in cases:
             with self.subTest(direction=direction, tail=tail):
                 with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 58 + tail):
