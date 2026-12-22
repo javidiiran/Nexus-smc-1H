@@ -1930,7 +1930,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             if deadline_ms is None:
                 deadline_ms = now_ms + 60 * 60 * 1000
             sequence = {
-                "stage": "waiting_5m", "started_at": now.isoformat(),
+                "stage": "waiting_5m", "policy_version": "macd_two_tip_slope_v1", "started_at": now.isoformat(),
                 "started_at_ms": now_ms,
                 "15m_passed_at": now.isoformat(), "15m_event_candle_time_ms": event15_ms,
                 "deadline_at_ms": int(deadline_ms),
