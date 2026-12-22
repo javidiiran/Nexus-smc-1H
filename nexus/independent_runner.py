@@ -1251,8 +1251,26 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         gate = TrendIntelligenceEngine._btc_gate(context)
         raw_result = None
         if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
-            raw_result = TrendIntelligenceEngine().run(context)
-            gate = dict(raw_result.get("btc_gate") or gate)
+            # Confirm all three BTC permission gates against live Kraken candles
+            # BEFORE allowing Engine 2 to scan or form any asset list.
+            live_gate = _btc_final_signal_gate(
+                KrakenPublicClient(), str(gate.get("direction") or "")
+            )
+            if (live_gate.get("allowed") is not True
+                    or str(live_gate.get("btc_direction") or "").lower()
+                    != str(gate.get("direction") or "").lower()):
+                gate = dict(gate)
+                gate.update({
+                    "active": False,
+                    "rejection_reasons": [str(live_gate.get("reason") or "btc_live_gate_closed")],
+                    "live_final_check": live_gate,
+                })
+            else:
+                gate = dict(gate)
+                gate["live_final_check"] = live_gate
+                raw_result = TrendIntelligenceEngine().run(context)
+                gate = dict(raw_result.get("btc_gate") or gate)
+                gate["live_final_check"] = live_gate
 
     now = utc_now().isoformat()
     now_ms = int(utc_now().timestamp() * 1000)
