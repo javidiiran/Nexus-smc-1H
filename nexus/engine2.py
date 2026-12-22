@@ -12,7 +12,7 @@ from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v6"
+SCHEMA_VERSION = "nexus.engine2.smc-selection.v7"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 
@@ -119,20 +119,62 @@ class TrendIntelligenceEngine:
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
             six_hour = _number(momentum.get("6bar"))
-            is_eligible = bool(
-                gate_active and smc.get("status") == "ok"
-                and event and event_direction == direction
+            # Asset admission is a strict three-condition gate after BTC permission:
+            # (1) own 15m SMC breakout in the latest three closed candles,
+            # (2) own 1H RSI(14) on the correct side of its SMA9 signal,
+            # (3) no directional 1H exhaustion for this asset.
+            event_color = str(event.get("color") or "").lower()
+            expected_color = "green" if direction == "bullish" else "red" if direction == "bearish" else ""
+            smc_asset_ok = bool(
+                smc.get("status") == "ok" and event
+                and event_direction == direction
+                and int(smc.get("lookback_closed_candles") or 0) == 3
+                and event_color == expected_color
             )
+            candles_1h = _hourly_candles(asset)
+            asset_fatigue = evaluate_hourly_fatigue(candles_1h, direction)
+            asset_fatigue_ok = (
+                direction in ("bullish", "bearish")
+                and asset_fatigue.get("status") != "unknown"
+                and not asset_fatigue.get("blocked")
+            )
+            asset_rsi, asset_rsi_signal = _rsi_signal_pair(candles_1h)
+            asset_rsi_available = asset_rsi is not None and asset_rsi_signal is not None
+            asset_rsi_ok = bool(
+                asset_rsi_available and (
+                    asset_rsi > asset_rsi_signal if direction == "bullish" else
+                    asset_rsi < asset_rsi_signal if direction == "bearish" else False
+                )
+            )
+            is_eligible = bool(gate_active and smc_asset_ok and asset_rsi_ok and asset_fatigue_ok)
+            rejection_reasons = []
+            if not gate_active:
+                rejection_reasons.append("btc_30m_smc_gate_closed")
+            else:
+                if not smc_asset_ok:
+                    rejection_reasons.append("asset_15m_smc_breakout_missing_wrong_color_direction_or_outside_last_3")
+                if not asset_rsi_ok:
+                    rejection_reasons.append("asset_hourly_rsi_signal_misaligned_or_unknown")
+                if not asset_fatigue_ok:
+                    rejection_reasons.append("asset_hourly_fatigue_blocked_or_unknown")
             item = {
                 "symbol": str(asset.get("symbol") or key).upper(),
                 "source_key": str(key), "direction": direction or "unknown",
                 "btc_direction": direction, "eligible": is_eligible,
                 "evaluation_status": "scored" if is_eligible else "rejected",
-                "rejection_reasons": [] if is_eligible else (
-                    ["btc_30m_smc_gate_closed"] if not gate_active else
-                    ["asset_15m_smc_breakout_missing_or_wrong_direction"]
-                ),
-                "smc_15m_breakout": event, "daily_return_24h_pct": daily,
+                "rejection_reasons": rejection_reasons,
+                "smc_15m_breakout": event,
+                "asset_1h_rsi": {
+                    "status": "ok" if asset_rsi_available else "unknown",
+                    "value": round(asset_rsi, 4) if asset_rsi is not None else None,
+                    "signal": round(asset_rsi_signal, 4) if asset_rsi_signal is not None else None,
+                    "allowed": asset_rsi_ok, "timeframe": "1h",
+                },
+                "asset_1h_fatigue_guard": asset_fatigue,
+                "asset_1h_fatigue_allowed": asset_fatigue_ok,
+                "asset_gate": {"smc_15m": smc_asset_ok, "rsi_1h": asset_rsi_ok,
+                               "fatigue_1h": asset_fatigue_ok, "passed": is_eligible},
+                "daily_return_24h_pct": daily,
                 "change_6h_pct": six_hour, "last_price": _number(asset.get("last_price")),
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
                 "technical_rating": asset.get("technical_rating") or {},
@@ -213,10 +255,12 @@ class TrendIntelligenceEngine:
                 "max_selected": MAX_CANDIDATES, "permission_timeframe": "30m SMC",
                 "asset_breakout_timeframe": "15m SMC",
                 "asset_breakout_window_closed_candles": 3,
+                "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
+                "asset_hourly_fatigue_rule": "Reject when directional 1H fatigue is blocked or unknown",
                 "candidate_retention_minutes": 60,
                 "retention_invalidation": "opposite_direction_15m_SMC_box_touch",
                 "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
-                "note": "A coin enters only after a confirmed same-direction 15m SMC breakout within the latest three closed candles and all BTC market-window gates pass: latest 30m SMC direction, no directional 1H fatigue, and aligned 1H RSI(14)/SMA9 signal. Any failed or unavailable gate produces an empty list. Engine 3 rechecks all BTC gates immediately before signal issuance. Select the ten highest direction-aligned 24h changes first, then ten additional highest direction-aligned 6h changes; remaining same-direction SMC breakouts fill open slots.",
+                "note": "A coin enters only after its own confirmed same-direction, matching-color 15m SMC breakout within the latest three closed candles, its own 1H RSI(14)/SMA9 signal alignment, and absence of its own directional 1H fatigue; all three asset gates are mandatory. BTC market-window gates must also pass. Any failed or unavailable gate rejects that coin; any failed BTC gate produces an empty list. Engine 3 rechecks all BTC gates immediately before signal issuance. Select the ten highest direction-aligned 24h changes first, then ten additional highest direction-aligned 6h changes; remaining same-direction SMC breakouts fill open slots.",
             },
             "universe_count": len(assets), "scored_count": len(eligible),
             "eligible_count": len(eligible), "selected_count": len(selected),
