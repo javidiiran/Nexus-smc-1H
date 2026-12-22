@@ -847,6 +847,17 @@ class MarketIntelligenceEngine:
             try:
                 raw_15m, failed_15m = self.client.get_many_15m([BTC_SYMBOL], lookback_hours=72)
                 btc15 = _closed_candles(raw_15m.get(BTC_SYMBOL, []), 15 * 60, now_ms)
+                if BTC_SYMBOL in failed_15m:
+                    btc_state["smc_15m_latest_breakout"] = {
+                        "status": "fetch_error", "timeframe": "15m", "event": None,
+                    }
+                else:
+                    btc15_smc_candles = candles_from_rows(btc15, 15 * 60, now_ms)
+                    btc15_event = latest_smc_breakout(btc15_smc_candles)
+                    btc_state["smc_15m_latest_breakout"] = {
+                        "status": "ok" if btc15_event else "no_valid_breakout",
+                        "timeframe": "15m", "event": btc15_event,
+                    }
                 from .chart_reports import find_15m_order_blocks
                 boxes = find_15m_order_blocks(btc15)
                 if BTC_SYMBOL in failed_15m:
@@ -878,9 +889,12 @@ class MarketIntelligenceEngine:
         )
         regime = _classify_market_state(bull_pct, bear_pct, btc_1h, btc_4h)
         technical_ratings = fetch_technical_ratings(sorted(set(universe) | {BTC_SYMBOL}))
+        from .technical_ratings import fetch_technical_macd
+        btc_technical_macd = fetch_technical_macd(BTC_SYMBOL)
         for symbol, asset in assets.items():
             asset["technical_rating"] = technical_ratings.get(symbol, {})
         btc_state["technical_rating"] = technical_ratings.get(BTC_SYMBOL, {})
+        btc_state["technical_macd"] = btc_technical_macd
         market_phase = (
             "strong_bullish_trend" if regime == "strong_bullish" else
             "strong_bearish_trend" if regime == "strong_bearish" else
