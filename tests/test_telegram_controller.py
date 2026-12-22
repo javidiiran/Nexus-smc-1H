@@ -206,22 +206,36 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(tg.call_args.args[0], "sendMessage")
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
 
-    def test_market_window_button_color_uses_fresh_engine3_gate_and_fails_closed(self):
+    def test_market_window_button_color_uses_fresh_engine2_gate_and_fails_closed(self):
         import telegram_controller
-        fresh = {"checked_at": datetime.now(timezone.utc).isoformat(),
+        fresh = {"generated_at": datetime.now(timezone.utc).isoformat(),
+                 "source_engine1_fresh": True,
                  "btc_gate": {"active": True, "direction": "bullish"}}
         with patch("telegram_controller.GITHUB_TOKEN", "token"), \
              patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
-             patch("telegram_controller.github_read_json", return_value=fresh):
+             patch("telegram_controller.github_read_json", return_value=fresh) as read:
             self.assertEqual(telegram_controller._market_window_button_state()[:2],
                              ("🟢", "پنجره باز | BUY مجاز"))
+            read.assert_called_with("data/engine2_candidates.json")
         fresh["btc_gate"]["direction"] = "bearish"
         with patch("telegram_controller.GITHUB_TOKEN", "token"), \
              patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
              patch("telegram_controller.github_read_json", return_value=fresh):
             self.assertEqual(telegram_controller._market_window_button_state()[:2],
                              ("🔴", "پنجره باز | SELL مجاز"))
-        fresh["checked_at"] = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        fresh["btc_gate"]["active"] = False
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
+             patch("telegram_controller.github_read_json", return_value=fresh):
+            self.assertEqual(telegram_controller._market_window_button_state()[0], "⚪")
+        fresh["btc_gate"]["active"] = True
+        fresh["generated_at"] = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
+             patch("telegram_controller.github_read_json", return_value=fresh):
+            self.assertEqual(telegram_controller._market_window_button_state()[0], "⚪")
+        fresh["generated_at"] = datetime.now(timezone.utc).isoformat()
+        fresh["source_engine1_fresh"] = False
         with patch("telegram_controller.GITHUB_TOKEN", "token"), \
              patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
              patch("telegram_controller.github_read_json", return_value=fresh):
