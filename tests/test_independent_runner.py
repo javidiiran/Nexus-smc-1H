@@ -1963,7 +1963,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         )
         self.assertEqual(delivered, 1)
         self.assertEqual(events, [])
-        self.assertFalse(send.call_args.kwargs["include_menu"])
+        self.assertTrue(send.call_args.kwargs["include_menu"])
         save.assert_called_once()
         self.assertEqual(save.call_args.args[0], runner.ENGINE3_PENDING_DELIVERY_PATH)
         self.assertTrue(save.call_args.kwargs["compress"])
