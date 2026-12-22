@@ -64,9 +64,12 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "direction": plan.get("direction"),
             "status": plan.get("status"),
             "signal_gate_status": plan.get("signal_gate_status"),
-            "15m": bool((plan.get("15m_trigger") or {}).get("confirmed")),
-            "5m": bool((plan.get("5m_alignment") or {}).get("confirmed")),
-            "1m": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
+            "15m": bool((plan.get("15m_trigger") or {}).get("raw_confirmed", (plan.get("15m_trigger") or {}).get("confirmed"))),
+            "5m": bool((plan.get("5m_alignment") or {}).get("raw_confirmed", (plan.get("5m_alignment") or {}).get("confirmed"))),
+            "1m": bool((plan.get("1m_macd_alignment") or {}).get("raw_confirmed", (plan.get("1m_macd_alignment") or {}).get("confirmed"))),
+            "15m_sequence": bool((plan.get("15m_trigger") or {}).get("sequence_passed")),
+            "5m_sequence": bool((plan.get("5m_alignment") or {}).get("sequence_passed")),
+            "1m_sequence": bool((plan.get("1m_macd_alignment") or {}).get("sequence_passed")),
             "15m_smc_breakout": bool((plan.get("15m_smc_breakout") or {}).get("confirmed")),
             "15m_macd_cross": bool(plan.get("15m_macd_line_signal_cross")),
             "5m_macd_cross": bool(plan.get("5m_macd_line_signal_cross")),
@@ -1130,7 +1133,10 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
     legacy setup flags must not veto an otherwise complete 15M/5M/1M trigger chain.
     """
     technical = all(
-        isinstance(plan.get(key), dict) and plan[key].get("confirmed") is True
+        isinstance(plan.get(key), dict) and (
+            plan[key].get("sequence_passed") is True
+            or plan[key].get("confirmed") is True
+        )
         for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment")
     )
     valid_price = (
@@ -1616,7 +1622,7 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Revalidate the live BTC 30m SMC permission and the independent 1H fatigue guard."""
+    """Revalidate only the live BTC 30m SMC direction permission."""
     checked_at = utc_now().isoformat()
     direction = str(direction or "").strip().lower()
     if direction not in ("bullish", "bearish"):
@@ -2352,18 +2358,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "source_engine2_generated_at": document.get("generated_at"),
             "condition_status": {
                 "checked_at": utc_now().isoformat(),
-                "15m_trigger": bool((plan.get("15m_trigger") or {}).get("confirmed")),
-                "5m_alignment": bool((plan.get("5m_alignment") or {}).get("confirmed")),
-                "1m_macd_alignment": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
+                "15m_trigger": bool((plan.get("15m_trigger") or {}).get("raw_confirmed", (plan.get("15m_trigger") or {}).get("confirmed"))),
+                "5m_alignment": bool((plan.get("5m_alignment") or {}).get("raw_confirmed", (plan.get("5m_alignment") or {}).get("confirmed"))),
+                "1m_macd_alignment": bool((plan.get("1m_macd_alignment") or {}).get("raw_confirmed", (plan.get("1m_macd_alignment") or {}).get("confirmed"))),
+                "15m_sequence_passed": bool((plan.get("15m_trigger") or {}).get("sequence_passed")),
+                "5m_sequence_passed": bool((plan.get("5m_alignment") or {}).get("sequence_passed")),
+                "1m_sequence_passed": bool((plan.get("1m_macd_alignment") or {}).get("sequence_passed")),
                 "btc_30m_smc_gate_active": bool(btc_gate.get("active")),
                 "btc_30m_smc_gate_direction": btc_gate.get("direction"),
-                "btc_hourly_fatigue_status": ((btc_gate.get("hourly_fatigue_guard") or {}).get("status")),
-                "btc_hourly_fatigue_blocked": bool((btc_gate.get("hourly_fatigue_guard") or {}).get("blocked")),
                 "asset_hourly_fatigue_status": ((plan.get("hourly_fatigue_guard") or {}).get("status")),
                 "asset_hourly_fatigue_blocked": bool((plan.get("hourly_fatigue_guard") or {}).get("blocked")),
-                "asset_1h_trend_diagnostic_aligned": plan.get("asset_1h_trend_aligned"),
-                "asset_4h_trend_diagnostic_aligned": plan.get("asset_4h_trend_aligned"),
-                "asset_4h_context_supports_direction": plan.get("four_hour_context_supports_direction"),
                 "btc_direction_matches": bool(
                     (btc_gate.get("direction") == "bullish" and
                      str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bullish", "long", "buy"})
