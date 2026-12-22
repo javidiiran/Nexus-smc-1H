@@ -4,6 +4,7 @@ from unittest.mock import patch
 from nexus.smc_breakout import (
     Candle, OrderBlock, first_post_creation_breakout,
     ob_price_bounds, latest_smc_breakout, scan_smc_symbol, recent_smc_box_touch_events,
+    build_all_smc_boxes,
 )
 
 
@@ -81,6 +82,21 @@ class ScannerOneSMCPortTests(unittest.TestCase):
             events = recent_smc_box_touch_events(candles, lookback_bars=4)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["box_direction"], "bearish")
+
+    def test_build_all_smc_boxes_collects_created_history_even_when_not_active(self):
+        candles = [candle(i, 100) for i in range(205)]
+        history = []
+
+        def fake_build(rows, length, kind, touch_events=None, touch_from_index=0,
+                       history_blocks=None):
+            if history_blocks is not None:
+                history_blocks.append((kind, OrderBlock(101, 99, 1, 0, 10)))
+            return []
+
+        with patch("nexus.smc_breakout.build_order_blocks", side_effect=fake_build):
+            active = build_all_smc_boxes(candles, history_blocks=history)
+        self.assertEqual(active, [])
+        self.assertEqual([kind for kind, _ in history], ["internal", "swing"])
 
     def test_scanner1_coin_selector_rejects_breakout_older_than_three_closed_candles(self):
         candles = [candle(i, 95) for i in range(205)]
