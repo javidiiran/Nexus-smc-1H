@@ -82,7 +82,7 @@ class EngineThreeTests(unittest.TestCase):
                         bars, "bearish", timeframe, lookback_bars=5, require_latest_dark=True
                     )
                 self.assertFalse(result["confirmed"])
-                self.assertFalse(result["checks"]["ordered_light_to_dark_pair_found"])
+                self.assertFalse(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
 
     def setUp(self):
         self.now = 2_000_000_000_000
