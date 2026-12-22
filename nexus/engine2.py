@@ -13,7 +13,7 @@ from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v7"
+SCHEMA_VERSION = "nexus.engine2.smc-selection.v8"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 MAX_HOURLY_CANDLE_AGE_MS = 3 * ONE_HOUR_MS
