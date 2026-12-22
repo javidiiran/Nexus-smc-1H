@@ -814,6 +814,16 @@ class MarketIntelligenceEngine:
         btc_state["timeframes"]["1h"] = dict(regime_1h)
         btc_state["timeframes"]["4h"] = dict(regime_4h)
         btc_state["direction_source"] = "Model_B_only"
+        # Re-apply the Scanner-1 SMC permission after legacy regime fields are copied.
+        if btc_smc.get("direction") in ("bullish", "bearish"):
+            btc_scan_direction = btc_smc["direction"]
+            btc_state["direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
+            for frame in ("1h", "4h"):
+                btc_state["timeframes"][frame]["direction"] = btc_scan_direction
+                btc_state["timeframes"][frame]["direction_source"] = "SMC_30m_latest_breakout"
+            btc_state["regime_analysis"]["timeframes"]["1h"]["direction"] = btc_scan_direction
+            btc_state["regime_analysis"]["timeframes"]["1h"]["status"] = "ok"
+            btc_state["regime_analysis"]["timeframes"]["1h"]["direction_source"] = "SMC_30m_latest_breakout"
         btc_1h = btc_state["timeframes"]["1h"]
         btc_4h = btc_state["timeframes"]["4h"]
         btc_state["smc_15m_latest_box"] = {"status": "unavailable", "side": None, "color_fa": "نامشخص"}
