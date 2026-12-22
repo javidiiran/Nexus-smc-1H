@@ -397,7 +397,7 @@ class EngineThreeTests(unittest.TestCase):
             return {"confirmed": len(prefix) == 6, "score": 1, "checks": {}}
         result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
         self.assertTrue(result["confirmed"])
-        self.assertEqual(result["trigger_candle_index"])
+        self.assertEqual(result["trigger_candle_index"], 5)
         self.assertTrue(result["directional_followthrough"])
         self.assertEqual(result["trigger_lookback_bars"], 7)
 
