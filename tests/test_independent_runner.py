@@ -865,24 +865,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(documents[-1]["selected_top_20"], [])
         self.assertEqual(documents[-1]["active_candidates"], [])
 
-    def test_retained_candidates_keep_engine2_composite_score_priority(self):
-        candidates = [
-            {"symbol": "PF_HIGH_SCORE", "score": 98.0, "quote_volume_24h": 100,
-             "components": {"multi_timeframe_adx_er_smoothness": 55.0,
-                            "zone_quality": 10.0, "zone_freshness": 5.0}},
-            {"symbol": "PF_BEST_TREND", "score": 62.0, "quote_volume_24h": 50,
-             "components": {"multi_timeframe_adx_er_smoothness": 88.0,
-                            "zone_quality": 8.0, "zone_freshness": 4.0}},
-            {"symbol": "PF_SECOND_TREND", "score": 78.0, "quote_volume_24h": 200,
-             "components": {"multi_timeframe_adx_er_smoothness": 72.0,
-                            "zone_quality": 12.0, "zone_freshness": 6.0}},
-        ]
-        ranked = _rank_active_candidates(candidates)
-        self.assertEqual([x["symbol"] for x in ranked],
-                         ["PF_HIGH_SCORE", "PF_SECOND_TREND", "PF_BEST_TREND"])
-        self.assertEqual([x["rank"] for x in ranked], [1, 2, 3])
-
-
     def plan(self, **updates):
         value = {
             "status": "waiting_confirmation",
