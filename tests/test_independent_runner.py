@@ -1339,6 +1339,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }, "engine2-sha"),
             ({"events": []}, "archive-sha"),
             ({"events": []}, "pending-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
         ]):
             run_engine3_cycle("token", "owner/repo")
         planner_class.assert_not_called()
@@ -1346,7 +1347,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         statuses = [call.args[1] for call in save.call_args_list
                     if call.args[0] == "data/engine3_status.json"]
         self.assertEqual(statuses[-1]["reason"], "engine2_handoff_stale")
-        self.assertEqual(statuses[-1]["paused_candidate_count"], 1)
+        self.assertEqual(statuses[-1]["candidate_count"], 0)
+        self.assertEqual(statuses[-1]["paused_candidate_count"], 0)
         self.assertEqual(statuses[-1]["plans"], [])
 
     def test_candidate_swing_box_departure_uses_box_center_atr(self):
