@@ -1015,6 +1015,126 @@ def _swing_persistence_setup(
     })
     return stored
 
+
+def _merge_smc_candidate_retention(
+    fresh_candidates: list[dict[str, Any]],
+    previous_candidates: list[dict[str, Any]],
+    engine1_context: dict[str, Any],
+    btc_direction: str | None,
+    now_ms: int,
+) -> list[dict[str, Any]]:
+    """Keep each same-direction 15m SMC breakout candidate for one hour unless an opposite box is touched."""
+    direction = str(btc_direction or "").lower()
+    if direction not in ("bullish", "bearish"):
+        return []
+
+    assets = engine1_context.get("assets") or {}
+    assets_by_symbol = {
+        str((asset or {}).get("symbol") or key).upper(): asset
+        for key, asset in assets.items() if isinstance(asset, dict)
+    }
+    pool: dict[str, dict[str, Any]] = {}
+
+    def prepare(item: dict[str, Any], retained: bool) -> dict[str, Any] | None:
+        candidate = dict(item)
+        symbol = str(candidate.get("symbol") or "").upper()
+        candidate_direction = str(candidate.get("direction") or "").lower()
+        event = candidate.get("smc_15m_breakout") or {}
+        event_id = str(event.get("event_id") or event.get("candle_time") or "")
+        try:
+            event_time_ms = int(event.get("candle_time"))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not symbol or candidate_direction != direction or not event_id:
+            return None
+        # Scanner-1 timestamps are candle-open milliseconds; the breakout is
+        # confirmed when that 15m candle closes, then receives one full hour.
+        confirmed_at_ms = event_time_ms + 15 * 60 * 1000
+        expires_at_ms = confirmed_at_ms + 60 * 60 * 1000
+        if now_ms > expires_at_ms or now_ms < confirmed_at_ms:
+            return None
+
+        asset = assets_by_symbol.get(symbol) or {}
+        opposite_direction = "bearish" if direction == "bullish" else "bullish"
+        for touch in asset.get("smc_15m_box_touch_events") or []:
+            try:
+                touch_time = int(touch.get("candle_time"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if touch_time > event_time_ms and touch_time <= now_ms and str(
+                touch.get("box_direction") or ""
+            ).lower() == opposite_direction:
+                return None
+
+        daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
+        momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
+        six_hour = _number(momentum.get("6bar"))
+        if daily is not None:
+            candidate["daily_return_24h_pct"] = daily
+        if six_hour is not None:
+            candidate["change_6h_pct"] = six_hour
+        candidate["candidate_id"] = hashlib.sha256(
+            f"{symbol}|{direction}|{event_id}".encode("utf-8")
+        ).hexdigest()[:32]
+        candidate["breakout_confirmed_at_ms"] = confirmed_at_ms
+        candidate["retention_expires_at_ms"] = expires_at_ms
+        candidate["retained"] = retained
+        candidate["last_selected_at"] = utc_now().isoformat()
+        candidate["btc_direction"] = direction
+        return candidate
+
+    # A fresh breakout for a symbol replaces its earlier candidate and resets
+    # the one-hour retention clock. Otherwise a still-live prior event survives.
+    for item in previous_candidates:
+        prepared = prepare(item, True)
+        if prepared:
+            pool[prepared["symbol"]] = prepared
+    for item in fresh_candidates:
+        prepared = prepare(item, False)
+        if prepared:
+            pool[prepared["symbol"]] = prepared
+
+    candidates = list(pool.values())
+
+    def signed(item: dict[str, Any], field: str) -> float | None:
+        value = _number(item.get(field))
+        if value is None:
+            return None
+        return value if direction == "bullish" else -value
+
+    daily_order = sorted(
+        [x for x in candidates if signed(x, "daily_return_24h_pct") is not None
+         and signed(x, "daily_return_24h_pct") > 0],
+        key=lambda x: signed(x, "daily_return_24h_pct"), reverse=True,
+    )
+    daily_selected = daily_order[:10]
+    daily_symbols = {x["symbol"] for x in daily_selected}
+    six_hour_order = sorted(
+        [x for x in candidates if x["symbol"] not in daily_symbols
+         and signed(x, "change_6h_pct") is not None and signed(x, "change_6h_pct") > 0],
+        key=lambda x: signed(x, "change_6h_pct"), reverse=True,
+    )
+    six_hour_selected = six_hour_order[:10]
+    selected = daily_selected + six_hour_selected
+    selected_symbols = {x["symbol"] for x in selected}
+    fallback = sorted(
+        [x for x in candidates if x["symbol"] not in selected_symbols],
+        key=lambda x: (
+            signed(x, "daily_return_24h_pct") if signed(x, "daily_return_24h_pct") is not None else float("-inf"),
+            signed(x, "change_6h_pct") if signed(x, "change_6h_pct") is not None else float("-inf"),
+        ), reverse=True,
+    )
+    selected.extend(fallback[:max(0, MAX_ACTIVE_CANDIDATES - len(selected))])
+    for rank, item in enumerate(selected, 1):
+        item["rank"] = rank
+        item["selection_priority"] = (
+            "daily_top10" if rank <= len(daily_selected) else
+            "six_hour_top10" if rank <= len(daily_selected) + len(six_hour_selected) else
+            "remaining_smc_breakouts"
+        )
+    return selected[:MAX_ACTIVE_CANDIDATES]
+
+
 def run_engine2_cycle(token: str, repository: str) -> None:
     """Publish only fresh Scanner-1 SMC BTC permission and 15m SMC candidates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
@@ -1036,22 +1156,23 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
 
     now = utc_now().isoformat()
+    now_ms = int(utc_now().timestamp() * 1000)
     gate = dict(raw_result.get("btc_gate") or {})
-    selected = []
-    for item in list(raw_result.get("selected_top_20") or [])[:MAX_ACTIVE_CANDIDATES]:
-        candidate = dict(item)
-        symbol = str(candidate.get("symbol") or "").upper()
-        direction = str(candidate.get("direction") or "").lower()
-        event = candidate.get("smc_15m_breakout") or {}
-        event_id = str(event.get("event_id") or event.get("candle_time") or "")
-        stable_key = f"{symbol}|{direction}|{event_id}"
-        candidate["candidate_id"] = hashlib.sha256(stable_key.encode("utf-8")).hexdigest()[:32]
-        candidate["selected_at"] = now
-        candidate["last_selected_at"] = now
+    previous_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
+    previous_candidates = (
+        previous_document.get("selected_top_20") or []
+        if isinstance(previous_document, dict) else []
+    )
+    selected = _merge_smc_candidate_retention(
+        list(raw_result.get("selected_top_20") or []),
+        list(previous_candidates),
+        context,
+        gate.get("direction"),
+        now_ms,
+    )
+    for candidate in selected:
+        candidate["selected_at"] = candidate.get("selected_at") or now
         candidate["source_engine1_generated_at"] = context.get("generated_at")
-        candidate["btc_direction"] = gate.get("direction")
-        candidate["retained"] = False
-        selected.append(candidate)
 
     filter_report = {
         "generated_at": now, "engine": "engine2_smc_only",
@@ -1096,7 +1217,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selected_top_20": selected,
         "selected_count": len(selected),
         "candidate_count": len(selected),
-        "newly_selected_count": len(selected),
+        "newly_selected_count": sum(1 for item in selected if not item.get("retained")),\n        "retained_count": sum(1 for item in selected if item.get("retained")),
         "resolved_blocks": {},
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", len(selected)),
