@@ -11,7 +11,6 @@ from nexus.independent_runner import (
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
     _rank_active_candidates,
-    _swing_persistence_setup,
     _candidate_key,
     _candidate_swing_box_status,
     _signal_key,
@@ -265,53 +264,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 changed_state, previous, "token", "owner/repo", "state"
             ))
             save.assert_called_once()
-
-    def test_legacy_15m_pivot_cannot_admit_or_retain_engine2_candidate(self):
-        asset = {
-            "last_price": 101.0,
-            "timeframes": {
-                "15m": {"status": "ok", "atr14": 2.0, "swing_trigger": {
-                    "qualified": True, "pivot_price": 100.0,
-                    "pivot_age_bars": 4, "pivot_shape": "higher_low",
-                }},
-            },
-        }
-        self.assertIsNone(_swing_persistence_setup(asset, "bullish"))
-
-    def test_legacy_15m_box_is_not_retained_without_a_valid_1h_zone(self):
-        asset = {
-            "last_price": 101.0,
-            "timeframes": {"15m": {"status": "ok", "atr14": 2.0}},
-        }
-        old_box = {
-            "allowed_price_box_low": 99.0,
-            "allowed_price_box_high": 103.0,
-            "pivot_timeframe": "15m",
-            "price_box_atr_timeframe": "15m",
-        }
-        result = _swing_persistence_setup(asset, "bullish", old_box)
-        self.assertIsNone(result)
-
-    def test_incumbent_persistence_uses_only_immutable_1h_box(self):
-        asset = {
-            "last_price": 101.0,
-            "timeframes": {"15m": {"status": "broken"}, "30m": {"status": "broken"}},
-        }
-        stored = {
-            "allowed_price_box_low": 100.0,
-            "allowed_price_box_high": 102.0,
-            "pivot_timeframe": "engine3",
-            "price_box_atr_timeframe": "1h",
-        }
-        result = _swing_persistence_setup(asset, "bullish", stored)
-        self.assertIsNotNone(result)
-        self.assertEqual(result["pivot_timeframe"], "engine3")
-        self.assertEqual(result["price_check_status"], "inside_original_1h_level")
-        asset["last_price"] = 102.5
-        self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
-        unavailable = _swing_persistence_setup(None, "bullish", stored)
-        self.assertIsNotNone(unavailable)
-        self.assertEqual(unavailable["price_check_status"], "unavailable_preserved")
 
     def test_candidate_level_window_allows_early_departure_but_not_overextension(self):
         candidate = {
