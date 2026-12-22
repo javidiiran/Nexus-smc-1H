@@ -1107,7 +1107,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(payload["reply_markup"], _telegram_inline_keyboard())
         self.assertEqual(
             [row[0]["callback_data"] for row in payload["reply_markup"]["inline_keyboard"]],
-            ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive"],
+            ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"],
         )
         post.reset_mock()
         with patch.dict("os.environ", {
