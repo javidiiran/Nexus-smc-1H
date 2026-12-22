@@ -383,7 +383,7 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
     return True
 
 
-def _close_engine2_handoff_from_engine3(
+def _close_engine2_handoff(
     document: dict[str, Any], token: str, repository: str,
     reason: str, live_check: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -1184,6 +1184,33 @@ def _set_engine2_workflow_output(has_candidates: bool) -> None:
         print(f"Could not publish Engine 2 workflow output: {type(exc).__name__}: {exc}", flush=True)
 
 
+def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
+    """Recheck only BTC's three live permission gates between Engine 1 snapshots."""
+    document, _ = load_json(ENGINE2_PATH, token, repository, default={})
+    if not isinstance(document, dict):
+        return
+    gate = document.get("btc_gate") or {}
+    direction = str(gate.get("direction") or "").lower()
+    if gate.get("active") is not True or direction not in ("bullish", "bearish"):
+        return
+    if not engine2_handoff_is_fresh(document):
+        _close_engine2_handoff(
+            document, token, repository, "engine2_handoff_stale",
+        )
+        _set_engine2_workflow_output(False)
+        return
+    live = _btc_final_signal_gate(KrakenPublicClient(), direction)
+    live_direction = str(live.get("btc_direction") or "").lower()
+    if live.get("allowed") is not True or live_direction != direction:
+        reason = str(live.get("reason") or "btc_live_direction_changed")
+        _close_engine2_handoff(document, token, repository, reason, live)
+        _set_engine2_workflow_output(False)
+        print(json.dumps({
+            "engine": "engine2", "status": "market_window_closed",
+            "reason": reason, "market_scan_started": False,
+        }, ensure_ascii=False), flush=True)
+
+
 def run_engine2_cycle(token: str, repository: str) -> None:
     """Publish only fresh Scanner-1 SMC BTC permission and 15m SMC candidates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
@@ -1868,7 +1895,7 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         now_ms = int(utc_now().timestamp() * 1000)
 
         # Re-read the BTC 30m structure immediately before signal issuance.
-        # The Engine 2 handoff can be up to 30 minutes old; its direction alone
+        # The Engine 2 handoff is short-lived; its direction alone
         # must not authorize a signal after a newer opposite SMC breakout.
         from .smc_breakout import candles_from_rows, latest_smc_breakout
         raw_30m = client.get_candles(BTC_SYMBOL, "30m", lookback_hours=240)
@@ -2014,7 +2041,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     handoff_fresh = engine2_handoff_is_fresh(document)
     if not handoff_fresh and (document.get("source_engine1_fresh") is True
                               or btc_gate.get("active") is True):
-        document = _close_engine2_handoff_from_engine3(
+        document = _close_engine2_handoff(
             document, token, repository, "engine2_handoff_stale",
         )
         btc_gate = document.get("btc_gate") or {}
@@ -2986,8 +3013,10 @@ def main() -> int:
             # the BTC window and Telegram button fail closed as soon as stale.
             should_run = has_new_snapshot or snapshot_stale
             if not should_run:
-                print("engine2: latest Engine 1 snapshot is unchanged and fresh; skipping duplicate market scan.", flush=True)
+                print("engine2: latest Engine 1 snapshot is unchanged and fresh; checking only the live BTC permission gate.", flush=True)
         try:
+            if args.engine == "engine2" and not args.once and not should_run:
+                run_engine2_live_gate_cycle(token, repository)
             if should_run and args.engine == "engine3" and not args.once:
                 engine2_snapshot, _ = load_json(ENGINE2_PATH, token, repository, default={})
                 engine2_snapshot = engine2_snapshot if isinstance(engine2_snapshot, dict) else {}
