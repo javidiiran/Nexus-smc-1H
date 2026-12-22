@@ -795,6 +795,8 @@ class MarketIntelligenceEngine:
             btc_smc = {"status": "fetch_error", "direction": None, "color": None,
                        "event": None, "error": str(exc)}
         btc_state["smc_30m_latest_breakout"] = btc_smc
+        # Re-evaluate BTC fatigue in the SMC-permitted direction, not the legacy 1H classifier direction.
+        btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(btc1, btc_scan_direction)
         if btc_smc.get("direction") in ("bullish", "bearish"):
             btc_scan_direction = btc_smc["direction"]
             btc_state["direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
@@ -920,9 +922,9 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Use btc.regime_analysis.timeframes.1h as the sole BTC direction permission: bullish allows BUY only, bearish allows SELL only; lifecycle stage is report-only and never blocks discovery or final signals. Missing/stale BTC 1H data, neutral direction, BTC directional fatigue block, or unknown BTC fatigue data closes the gate. Each asset must independently have its own 1H and 4H trend aligned with the permitted BTC 1H direction, a live price inside its own 1H support/resistance box, and no directional 1H convergent fatigue block. BTC and asset fatigue are separate hard gates; closed 1H turn evidence (price action, RSI, MACD histogram and CMF) remains ranking evidence. Daily/1H ADX-ER, aligned 24h change, 1H turn and zone quality rank eligible assets. Engine 2 excludes 15M/30M from discovery; Engine 3 owns 15M trigger, 5M trigger and 1M directional alignment.",
+                    "instruction":"The latest valid BTC 30m SMC breakout is the sole market-direction permission. BTC directional hourly fatigue and each asset directional hourly fatigue are hard filters. An asset enters only after its own confirmed 15m SMC box breakout in the BTC direction within the latest three closed 15m candles. Rank qualifying assets by highest direction-aligned 24h change, then highest direction-aligned 6h change. No asset 1h/4h trend alignment or 1h zone-position gate applies. Engine 3 uses the latest retained list and its three ordered MACD filters: 15m, 5m, then 1m.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
-                "engine3":{"scope":"engine2_active_candidates","instruction":"For each active Engine 2 candidate, re-fetch fresh 1H/15M/5M/1M candles and live ticker data. Require the asset's 1H/4H direction to remain aligned with its candidate and recheck BTC 1H direction and directional fatigue before issuing a final signal; BTC 1H lifecycle stage is informational at both admission and final signal gates. Require the closed 15M trigger, then 5M alignment and 1M directional trend confirmation, plus valid live entry geometry."}
+                "engine3":{"scope":"engine2_active_candidates","instruction":"For each active retained Engine 2 candidate, apply the asset directional hourly fatigue guard and BTC directional hourly fatigue guard; BTC direction itself remains the latest 30m SMC breakout in the current handoff. Require the ordered 15m, 5m and 1m MACD filters. After all three pass, rebuild the complete entry/SL/TP setup from fresh candles anchored to the current live price."}
             },
             "data_quality":{
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
