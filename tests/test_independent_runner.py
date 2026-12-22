@@ -72,7 +72,7 @@ class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
             "smc_15m_box_touch_events": [],
         }}}
 
-    def test_candidate_remains_for_two_hours_after_breakout_close(self):
+    def test_candidate_remains_for_two_hours_after_first_list_admission(self):
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_smc_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
