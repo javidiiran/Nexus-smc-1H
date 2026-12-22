@@ -883,8 +883,8 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
                        "reason": "سه فیلتر MACD کامل شده‌اند؛ کنترل خستگی یک‌ساعته همین ارز و مجوز شکست SMC نیم‌ساعته BTC باقی است."})
 
-    # The ordered 15M -> 5M -> 1M MACD histogram two-tip-slope sequence is
-    # the sole technical entry confirmation. Do not run or require the legacy
+    # The simultaneous latest-two-closed-tip slope checks on 15M, 5M and 1M
+    # are the sole technical entry confirmation. Do not run or require the legacy
     # setup planner here: its separate volume and limit-touch gates duplicated
     # older entry rules and could veto a valid current trigger sequence.
     result["entry_setup_confirmed"] = bool(
@@ -1339,11 +1339,11 @@ class EntryTradePlanner:
             "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "No legacy market or asset trend-definition filters in Engine 3; only the BTC 30m SMC breakout permission is retained.",
-                "reversal_confirmation": "strict_ordered_MACD_two_tip_slope_and_zero_side: BUY_latest_valid_pair_below_zero_rising; SELL_latest_valid_pair_above_zero_falling; 15M_and_5M_trigger_must_end_within_last_7_closed_candles; 1M_is_current_alignment_only; histogram_colors_ignored; applied_15M_then_5M_then_1M; 60_minute_deadline_from_15M_SMC_breakout_close",
+                "entry_timeframe": "simultaneous_15m_5m_1m", "trend_validation_timeframe": "No legacy market or asset trend-definition filters in Engine 3; only the BTC 30m SMC breakout permission is retained.",
+                "reversal_confirmation": "simultaneous_latest_two_closed_histogram_tips_slope_only: BUY_upward; SELL_downward; zero_line_position_ignored; same_cycle_confirmation_required_in_15M_5M_1M; histogram_colors_ignored; 60_minute_deadline_from_15M_SMC_breakout_close",
                 "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
                 "entry_setups": ["15m_MACD_two_tip_slope", "5m_MACD_two_tip_slope", "1m_MACD_two_tip_slope"],
-                "entry_confluence_minimum": "Only ordered 15M then 5M then 1M MACD two-tip slopes, followed by the asset 1H fatigue guard; BTC 30m SMC breakout is the sole market-direction permission.",
+                "entry_confluence_minimum": "All three current 15M, 5M and 1M MACD two-tip slopes must pass simultaneously, followed by the asset 1H fatigue guard; BTC 30m SMC breakout is the sole market-direction permission.",
                 "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
                 "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
