@@ -1193,8 +1193,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "status": "healthy", "score": 0, "blocked": False,
             "evidence_group_count": 0,
         }
-        breakout = ({"direction": smc_direction or direction, "event_id": "btc-live-breakout"}
-                    if smc_event else None)
+        live_direction = smc_direction or direction
+        breakout = ({
+            "direction": live_direction,
+            "color": "green" if live_direction == "bullish" else "red",
+            "event_id": "btc-live-breakout",
+        } if smc_event else None)
         with patch("nexus.independent_runner._closed_candles", side_effect=lambda raw, interval, now: raw):
             with patch("nexus.smc_breakout.latest_smc_breakout", return_value=breakout):
                 with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
@@ -1211,6 +1215,30 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(result["allowed"])
         self.assertEqual(result["reason"], "btc_30m_smc_direction_mismatch")
         self.assertEqual(result["btc_direction"], "bearish")
+
+    def test_btc_final_gate_rejects_wrong_color_for_live_smc_direction(self):
+        from unittest.mock import Mock
+        client = Mock()
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        closed_1h = [
+            {"time": now_ms - (89-i) * 3600000, "open": 100.0, "close": 100.1,
+             "high": 100.2, "low": 99.9, "volume": 1000.0}
+            for i in range(90)
+        ]
+        closed_30m = [
+            {"time": now_ms - (89-i) * 1800000, "open": 100.0, "close": 100.1,
+             "high": 100.2, "low": 99.9, "volume": 1000.0}
+            for i in range(90)
+        ]
+        client.get_candles.side_effect = lambda symbol, timeframe, lookback_hours: (
+            closed_30m if timeframe == "30m" else closed_1h
+        )
+        breakout = {"direction": "bullish", "color": "red", "event_id": "wrong-color"}
+        with patch("nexus.independent_runner._closed_candles", side_effect=lambda raw, interval, now: raw):
+            with patch("nexus.smc_breakout.latest_smc_breakout", return_value=breakout):
+                result = _btc_final_signal_gate(client, "bullish")
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_30m_smc_color_mismatch")
 
     def test_btc_final_gate_fails_closed_without_a_live_30m_smc_breakout(self):
         result = self._run_btc_final_gate(direction="bullish", smc_event=False)
