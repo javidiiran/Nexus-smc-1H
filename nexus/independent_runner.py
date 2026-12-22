@@ -1658,7 +1658,7 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Revalidate live BTC 30m SMC direction and directional 1H fatigue permission."""
+    """Revalidate live BTC 30m SMC, directional 1H fatigue and 1H RSI signal alignment."""
     checked_at = utc_now().isoformat()
     direction = str(direction or "").strip().lower()
     if direction not in ("bullish", "bearish"):
@@ -1789,7 +1789,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # condition has closed or changed. Recheck live SMC, directional fatigue,
     # and RSI/signal alignment for each queued signal before Telegram delivery.
     allowed_pending_ids: set[str] = set()
-    if btc_gate.get("active") is True:
+    if btc_gate.get("active") is True and engine2_handoff_is_fresh(document):
         for pending_event in events:
             if pending_event.get("delivery_status") not in ("pending", "charts_pending"):
                 continue
