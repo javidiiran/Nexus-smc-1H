@@ -18,7 +18,7 @@ class EngineThreeTests(unittest.TestCase):
                 bars, "bullish", "15m", lookback_bars=5, require_latest_dark=True
             )
         self.assertTrue(result["confirmed"], result)
-        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
+        self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
 
     def test_15m_macd_rejects_if_latest_closed_bar_is_not_dark(self):
         bars = [candle(i * 900000, 100+i*0.1) for i in range(60)]
@@ -72,7 +72,7 @@ class EngineThreeTests(unittest.TestCase):
                         bars, "bullish", timeframe, lookback_bars=5, require_latest_dark=True
                     )
                 self.assertFalse(result["confirmed"])
-                self.assertFalse(result["checks"]["ordered_light_to_dark_pair_found"])
+                self.assertFalse(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
 
             with self.subTest(timeframe=timeframe, direction="bearish"):
                 bars = [candle(i * step, 100-i*0.1) for i in range(60)]
@@ -766,6 +766,55 @@ class EngineThreeTests(unittest.TestCase):
         reverse_color = [-3.0] * 37 + [-2.0, -1.5, -1.2]
         with patch("nexus.engine3._macd_histogram_series", return_value=reverse_color):
             self.assertFalse(_macd_color_transition_filter(candles, "bullish", "1m", 5)["confirmed"])
+
+
+    def test_staged_macd_rule_accepts_light_bar_anywhere_in_last_five_on_all_timeframes(self):
+        for timeframe, step in (("15m", 900000), ("5m", 300000), ("1m", 60000)):
+            for direction, values in (
+                ("bullish", [-0.40, -0.50, -0.60, -0.70, -0.80]),
+                ("bearish", [0.40, 0.50, 0.60, 0.70, 0.80]),
+            ):
+                with self.subTest(timeframe=timeframe, direction=direction):
+                    bars = [candle(i * step, 100.0) for i in range(60)]
+                    histogram = [0.0] * 55 + values
+                    with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+                        result = _macd_color_transition_filter(
+                            bars, direction, timeframe, lookback_bars=5, require_latest_dark=True
+                        )
+                    self.assertTrue(result["confirmed"], result)
+                    self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
+                    self.assertTrue(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
+                    self.assertEqual(result["light_bar_time_ms"], bars[55]["time"])
+                    self.assertEqual(result["trigger_candle_time_ms"], bars[-1]["time"])
+
+    def test_staged_macd_rule_rejects_when_no_light_bar_exists_in_last_five(self):
+        bars = [candle(i * 60000, 100.0) for i in range(60)]
+        for direction, tail in (
+            ("bullish", [-0.50, -0.60, -0.70, -0.80, -0.90]),
+            ("bearish", [0.50, 0.60, 0.70, 0.80, 0.90]),
+        ):
+            with self.subTest(direction=direction):
+                with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 55 + tail):
+                    result = _macd_color_transition_filter(
+                        bars, direction, "1m", lookback_bars=5, require_latest_dark=True
+                    )
+                self.assertFalse(result["confirmed"])
+                self.assertFalse(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
+
+    def test_staged_macd_rule_rejects_latest_bar_not_dark_even_if_light_bar_exists(self):
+        bars = [candle(i * 300000, 100.0) for i in range(60)]
+        cases = (
+            ("bullish", [-0.50, -0.60, -0.70, -0.80, -0.75]),
+            ("bearish", [0.50, 0.60, 0.70, 0.80, 0.75]),
+        )
+        for direction, tail in cases:
+            with self.subTest(direction=direction):
+                with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 55 + tail):
+                    result = _macd_color_transition_filter(
+                        bars, direction, "5m", lookback_bars=5, require_latest_dark=True
+                    )
+                self.assertFalse(result["confirmed"])
+                self.assertFalse(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
 
 if __name__ == "__main__":
     unittest.main()
