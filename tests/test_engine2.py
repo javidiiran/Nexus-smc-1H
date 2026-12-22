@@ -33,8 +33,14 @@ def context(direction="bullish", assets=None):
                           "event_id": "btc-latest", "candle_time": 1000},
             },
             "discovery_1h_candles": [
-                {"time": i * 3600000, "open": 100.0, "high": 101.0,
-                 "low": 99.0, "close": 100.0, "volume": 1000.0}
+                {"time": i * 3600000,
+                 "open": (100.0 if i <= 70 else 100.0 + (i - 71) * (0.1 if direction == "bullish" else -0.1)),
+                 "high": max(100.0 if i <= 70 else 100.0 + (i - 71) * (0.1 if direction == "bullish" else -0.1),
+                             100.0 if i == 0 else (100.0 if i - 1 <= 70 else 100.0 + (i - 72) * (0.1 if direction == "bullish" else -0.1))) + 0.1,
+                 "low": min(100.0 if i <= 70 else 100.0 + (i - 71) * (0.1 if direction == "bullish" else -0.1),
+                            100.0 if i == 0 else (100.0 if i - 1 <= 70 else 100.0 + (i - 72) * (0.1 if direction == "bullish" else -0.1))) - 0.1,
+                 "close": 100.0 if i <= 70 else 100.0 + (i - 70) * (0.1 if direction == "bullish" else -0.1),
+                 "volume": 1000.0}
                 for i in range(90)
             ],
         },
