@@ -318,6 +318,7 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
 def _telegram_inline_keyboard() -> dict[str, Any]:
     """Keep the scanner controls attached to automatic alerts and final signals."""
     return {"inline_keyboard": [
+        [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
