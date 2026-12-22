@@ -44,7 +44,7 @@ SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60, "engine3": 340 * 60
 INTERVALS = {"engine1": 10 * 60, "engine2": 10 * 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
-MAX_ACTIVE_CANDIDATES = 10
+MAX_ACTIVE_CANDIDATES = 20
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
@@ -1016,384 +1016,109 @@ def _swing_persistence_setup(
     return stored
 
 def run_engine2_cycle(token: str, repository: str) -> None:
+    """Publish only fresh Scanner-1 SMC BTC permission and 15m SMC candidates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
         print("engine2: waiting for the first Engine 1 snapshot.", flush=True)
         return
-    if not engine1_snapshot_is_fresh(context):
-        print("engine2: Engine 1 snapshot is stale; no new candidate selection is allowed.", flush=True)
-        fresh = False
-        raw_result = {
-            "btc_gate": {"active": False, "direction": None, "stage": "unknown",
-                         "stage_fa": "نامشخص", "confidence": None,
-                         "rejection_reasons": ["engine1_snapshot_stale"]},
-            "selected_top_20": [],
-        }
-    else:
-        fresh = True
-        # Apply BTC 1H direction/data validity before optional Futures fallback.
-        # The separate lifecycle window below is metadata for final signal gating only.
-        gate_precheck = TrendIntelligenceEngine._btc_gate(context)
-        if gate_precheck.get("active"):
-            fallback = supplement_missing_engine1_futures_data(context)
-        else:
-            fallback = {
-                "checked_at": utc_now().isoformat(),
-                "source": "Kraken Futures",
-                "attempted": 0, "updated": 0, "failed": 0,
-                "symbols": [], "failed_symbols": [],
-                "skipped_reason": "btc_1h_directional_gate_closed",
-            }
+    fresh = engine1_snapshot_is_fresh(context)
+    if fresh:
         raw_result = TrendIntelligenceEngine().run(context)
-        raw_result["futures_fallback"] = fallback
-
-    previous, _ = load_json(ENGINE2_PATH, token, repository, default={})
-    previous = previous if isinstance(previous, dict) else {}
-    engine3_state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
-    engine3_state = engine3_state if isinstance(engine3_state, dict) else {}
-    resolved = engine3_state.get("resolved_candidates") or {}
-    if isinstance(resolved, list):
-        resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
-    resolved_ids = set(resolved)
-    # Signal history is not a permanent candidate filter. The only duplicate
-    # protection is the one-hour same-symbol+direction cooldown at final issuance.
-    blocked = previous.get("resolved_blocks") or {}
-    if not isinstance(blocked, dict):
-        blocked = {}
-    blocked = {
-        key: value for key, value in blocked.items()
-        if not (isinstance(value, dict)
-                and value.get("reason") in ("signal_issued", "signal_already_archived"))
-    }
-    current_gate = raw_result.get("btc_gate") or {}
-    force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
-    source_snapshot_at = parse_time(context.get("generated_at"))
-    reconsiderable_reasons = {
-        "thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired",
-        "btc_direction_changed", "swing_box_exit", "engine3_invalidated", "btc_final_direction_mismatch",
-    }
-
-    def block_can_reconsider(
-        block: dict[str, Any], candidate: dict[str, Any] | None = None
-    ) -> bool:
-        if not isinstance(block, dict):
-            return False
-        resolved_block = resolved.get(str(block.get("candidate_id") or "")) or {}
-        reason = block.get("reason") or resolved_block.get("reason")
-        block_at = parse_time(
-            block.get("blocked_at") or block.get("expired_at") or resolved_block.get("resolved_at")
-        )
-        if reason == "swing_box_exit":
-            old_box = block.get("swing_setup") or {}
-            new_box = (candidate or {}).get("swing_setup") or {}
-            old_low = _number(old_box.get("supply_demand_zone_low"))
-            old_high = _number(old_box.get("supply_demand_zone_high"))
-            new_low = _number(new_box.get("supply_demand_zone_low"))
-            new_high = _number(new_box.get("supply_demand_zone_high"))
-            if None in (old_low, old_high, new_low, new_high):
-                old_low = _number(old_box.get("allowed_price_box_low"))
-                old_high = _number(old_box.get("allowed_price_box_high"))
-                new_low = _number(new_box.get("allowed_price_box_low"))
-                new_high = _number(new_box.get("allowed_price_box_high"))
-            tolerance = max(abs(old_low or 0.0), abs(old_high or 0.0), 1e-12) * 1e-8
-            new_zone = (
-                None not in (old_low, old_high, new_low, new_high)
-                and (abs(float(new_low) - float(old_low)) > tolerance
-                     or abs(float(new_high) - float(old_high)) > tolerance)
-            )
-            old_pivot = _number(old_box.get("pivot_price"))
-            new_pivot = _number(new_box.get("pivot_price"))
-            old_age = _number(old_box.get("pivot_age_bars"))
-            new_age = _number(new_box.get("pivot_age_bars"))
-            if not new_zone and old_pivot is not None and new_pivot is not None:
-                new_zone = abs(new_pivot - old_pivot) > tolerance
-            if not new_zone and old_age is not None and new_age is not None:
-                new_zone = new_age < old_age
-            return bool(
-                new_zone and source_snapshot_at is not None and block_at is not None
-                and source_snapshot_at > block_at
-            )
-        return bool(
-            reason in reconsiderable_reasons and source_snapshot_at is not None
-            and block_at is not None and source_snapshot_at > block_at
-        )
-
-    # Candidate lists have no duplicate-symbol filter and are not blocked by
-    # prior signal history. The one-hour guard runs only at final signal issuance.
-    # Engine 2 owns the score and ranking. Keep its full eligible pool only for
-    # persistence/refill; Engine 3 only confirms the ordered MACD histogram color transitions.
-    raw_selected = list(raw_result.get("selected_top_20") or [])
-    if fresh and current_gate.get("active"):
-        eligible_pool = raw_result.get("all_asset_evaluations")
-        if isinstance(eligible_pool, list):
-            raw_selected = [
-                item for item in eligible_pool
-                if item.get("eligible") and item.get("direction") == current_gate.get("direction")
-                and str(item.get("symbol") or "").strip()
-            ]
-            raw_selected.sort(key=_engine2_candidate_rank_key, reverse=True)
-        for index, item in enumerate(raw_selected, 1):
-            item["rank"] = index
-            item["btc_direction"] = current_gate.get("direction")
-    current_keys = {_candidate_key(x) for x in raw_selected}
-    if fresh and current_gate.get("active"):
-        blocked = {
-            k: v for k, v in blocked.items()
-            if k in current_keys or (
-                isinstance(v, dict) and v.get("reason") in ("btc_direction_changed", "swing_box_exit")
-            )
+    else:
+        raw_result = {
+            "btc_gate": {
+                "active": False, "direction": None, "timeframe": "30m",
+                "source": "Scanner-1 SMC", "rejection_reasons": ["engine1_snapshot_stale"],
+            },
+            "selected_top_20": [], "all_asset_evaluations": [],
+            "universe_count": len(context.get("assets") or {}),
+            "eligible_count": 0, "selection_diagnostics": {},
         }
 
-    gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
-    # A changed BTC 1H direction clears old candidates. A closed 1H admission
-    # BTC lifecycle stage is report-only; direction and freshness alone gate admission.
-    btc_regime = ((context.get("btc") or {}).get("regime_analysis") or {})
-    btc_1h_profile = (btc_regime.get("timeframes") or {}).get("1h") or {}
-    hourly_direction = str(
-        current_gate.get("direction") or btc_1h_profile.get("direction") or "unknown"
-    ).lower()
-    previous_btc_context = (previous.get("market_context") or {}).get("btc") or {}
-    previous_btc_1h = ((previous_btc_context.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
-    previous_hourly_direction = str(
-        previous.get("btc_hourly_direction")
-        or ((previous.get("btc_gate") or {}).get("direction")
-            if (previous.get("btc_gate") or {}).get("timeframe") == "1h" else None)
-        or previous_btc_1h.get("direction")
-        or "unknown"
-    ).lower()
-    gate_reasons = set(current_gate.get("rejection_reasons") or [])
-    hourly_direction_unchanged = (
-        hourly_direction in ("bullish", "bearish")
-        and hourly_direction == previous_hourly_direction
-        and "btc_1h_data_unavailable" not in gate_reasons
-        and "btc_1h_data_stale" not in gate_reasons
-        and "btc_1h_has_no_directional_trend" not in gate_reasons
-    )
-    # Incumbents persist on their original multi-day 1h swing box while BTC's
-    # 1H direction is unchanged. Lifecycle stage is informational only and
-    # never pauses new admissions or forces an incumbent out of its box.
-    # Iterate prior incumbents even when BTC direction changed so the
-    # change is recorded and the old direction is removed deterministically.
-    previous_active = (
-        list(previous.get("active_candidates") or [])
-        if fresh and not force_reselect else []
-    )
-    if force_reselect:
-        blocked = {}
-    active: list[dict[str, Any]] = []
-    active_keys: set[str] = set()
-    now = utc_now()
-    all_evaluations = raw_result.get("all_asset_evaluations")
-    evaluation_pool = all_evaluations if isinstance(all_evaluations, list) else raw_selected
-    raw_evaluations_by_key = {
-        _candidate_key(item): item for item in evaluation_pool
-        if isinstance(item, dict) and item.get("symbol")
-    }
-    context_assets = context.get("assets") or {}
-    candidate_windows = engine3_state.get("candidate_windows") or {}
-    for old in previous_active:
-        cid = str(old.get("candidate_id") or "")
-        key = _candidate_key(old)
-        if cid and cid in resolved_ids:
-            resolution = resolved.get(cid) or {}
-            if (
-                isinstance(resolution, dict)
-                and resolution.get("reason") == "swing_box_exit"
-                and key in current_keys
-            ):
-                blocked[key] = {
-                    "candidate_id": cid,
-                    "blocked_at": resolution.get("resolved_at") or now.isoformat(),
-                    "reason": "swing_box_exit",
-                    "swing_setup": dict(resolution.get("swing_setup") or old.get("swing_setup") or {}),
-                }
-            # A resolved candidate ID is never retained. If the same old zone
-            # is still being proposed in this cycle, block that stale zone;
-            # otherwise do not create a needless symbol-level blacklist.
-            continue
-        if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
-            continue
-        kept = dict(old)
-        current_gate = raw_result.get("btc_gate") or {}
-        source_rating = ((context.get("assets") or {}).get(str(old.get("symbol") or "")) or {}).get("technical_rating") or {}
-        source_ratings = source_rating.get("ratings") or {}
-        kept["technical_rating"] = {
-            timeframe: source_ratings.get(timeframe)
-            for timeframe in TECHNICAL_RATING_TIMEFRAMES
-        }
-        old_direction = str(old.get("direction") or "")
-        if hourly_direction in ("bullish", "bearish") and old_direction != hourly_direction:
-            blocked[key] = {
-                "candidate_id": cid, "blocked_at": now.isoformat(),
-                "reason": "btc_direction_changed",
-            }
-            continue
-        # Same-direction incumbents remain only while still inside the current
-        # daily top-ten shortlist; no historical candidate bypasses the new gate.
-        if key not in current_keys:
-            continue
-        if not hourly_direction_unchanged:
-            continue
-        if not fresh:
-            continue
-        asset = context_assets.get(str(old.get("symbol") or "").strip().upper())
-        if asset is None:
-            asset = next((value for source_key, value in context_assets.items()
-                          if str((value or {}).get("symbol") or source_key).strip().upper()
-                          == str(old.get("symbol") or "").strip().upper()), None)
-        # Check the immutable admission-time box before other data gates. Even
-        # when trend fields are incomplete, a known live price outside that box
-        # must block immediate readmission of the same symbol/direction/zone.
-        if not isinstance(asset, dict):
-            continue
-        current_price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
-        if current_price is None or current_price <= 0:
-            continue
-        live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
-        if live_swing is None:
-            # Block only when the current discovery pass still proposes the
-            # same symbol/direction (same old zone); otherwise just remove it.
-            if key in current_keys:
-                blocked[key] = {
-                    "candidate_id": cid, "blocked_at": now.isoformat(),
-                    "reason": "swing_box_exit",
-                    "swing_setup": dict(old.get("swing_setup") or {}),
-                }
-            else:
-                blocked.pop(key, None)
-            continue
-
-        # Retention never overrides the coin's own 1H/4H direction alignment
-        # or its directional fatigue guard; BTC lifecycle stage is report-only.
-        if asset.get("data_status") != "ok":
-            continue
-        asset_tfs = asset.get("timeframes") or {}
-        asset_1h = asset_tfs.get("1h") or {}
-        asset_4h = asset_tfs.get("4h") or {}
-        if (
-            asset_1h.get("status") != "ok"
-            or asset_4h.get("status") != "ok"
-            or str(asset_1h.get("direction") or "").lower() != old_direction
-            or str(asset_4h.get("direction") or "").lower() != old_direction
-        ):
-            continue
-        fresh_item = raw_evaluations_by_key.get(key)
-        fatigue = (
-            (fresh_item or {}).get("hourly_fatigue_guard")
-            or evaluate_hourly_fatigue(_hourly_candles(asset), old_direction)
-        )
-        if fatigue.get("blocked") is True:
-            continue
-        # Refresh ranking and fatigue metrics for an incumbent even when the
-        # newly rebuilt box differs. The immutable admission box is preserved,
-        # but live price, asset 1H/4H direction and fatigue are rechecked each cycle.
-        if fresh_item:
-            for field in (
-                "source_key", "score", "phase", "daily", "hourly", "entry_setup",
-                "evidence", "components", "technical_rating", "hourly_fatigue_guard",
-                "quote_volume_24h",
-                "daily_return_24h_pct", "daily_leader", "daily_mover_top10_aligned",
-                "daily_adx_er_top10", "priority_bonus", "score_before_priority_bonus", "wave2_review",
-            ):
-                if field in fresh_item:
-                    kept[field] = fresh_item[field]
-            kept["latest_evaluation_eligible"] = bool(fresh_item.get("eligible"))
-            kept["latest_rejection_reasons"] = list(fresh_item.get("rejection_reasons") or [])
-            kept["retention_override"] = not bool(fresh_item.get("eligible"))
-        kept["swing_setup"] = live_swing
-        kept["last_selected_at"] = now.isoformat()
-        kept.pop("expires_at", None)
-        kept["retained"] = True
-        kept["rank"] = len(active) + 1
-        active.append(kept)
-        active_keys.add(key)
-
-    # Expired trigger windows may be reconsidered after a newer Engine 1
-    # snapshot. A swing-box exit requires a genuinely new multi-day 1h zone before the
-    # same symbol/direction can re-enter; a signal-issued ID is never retained.
-    source_snapshot_at = parse_time(context.get("generated_at"))
-    for item in raw_selected:
-        key = _candidate_key(item)
-        if key in active_keys or len(active) >= MAX_ACTIVE_CANDIDATES:
-            continue
-        block = blocked.get(key)
-        if block:
-            if not block_can_reconsider(block, item):
-                continue
-            blocked.pop(key, None)
-        candidate = dict(item)
-        candidate["candidate_id"] = str(uuid.uuid4())
-        candidate["retained"] = False
-        candidate["selected_at"] = now.isoformat()
-        candidate["last_selected_at"] = now.isoformat()
-        candidate.pop("expires_at", None)
-        candidate["rank"] = len(active) + 1
-        candidate["source_engine1_generated_at"] = context.get("generated_at")
-        candidate["btc_direction"] = (raw_result.get("btc_gate") or {}).get("direction")
-        active.append(candidate)
-        active_keys.add(key)
-
-    active = _rank_active_candidates(active)[:MAX_ACTIVE_CANDIDATES]
-    active_candidate_ids = {str(item.get("candidate_id")) for item in active if item.get("candidate_id")}
-    candidate_windows = {
-        cid: window for cid, window in candidate_windows.items()
-        if cid in active_candidate_ids
-    }
-
+    now = utc_now().isoformat()
     gate = dict(raw_result.get("btc_gate") or {})
-    filter_report = _build_engine2_filter_report(raw_result, active, utc_now().isoformat())
+    selected = []
+    for item in list(raw_result.get("selected_top_20") or [])[:MAX_ACTIVE_CANDIDATES]:
+        candidate = dict(item)
+        symbol = str(candidate.get("symbol") or "").upper()
+        direction = str(candidate.get("direction") or "").lower()
+        event = candidate.get("smc_15m_breakout") or {}
+        event_id = str(event.get("event_id") or event.get("candle_time") or "")
+        stable_key = f"{symbol}|{direction}|{event_id}"
+        candidate["candidate_id"] = hashlib.sha256(stable_key.encode("utf-8")).hexdigest()[:32]
+        candidate["selected_at"] = now
+        candidate["last_selected_at"] = now
+        candidate["source_engine1_generated_at"] = context.get("generated_at")
+        candidate["btc_direction"] = gate.get("direction")
+        candidate["retained"] = False
+        selected.append(candidate)
+
+    filter_report = {
+        "generated_at": now, "engine": "engine2_smc_only",
+        "btc_gate": gate, "universe_count": raw_result.get("universe_count", 0),
+        "eligible_count": raw_result.get("eligible_count", len(selected)),
+        "selected_count": len(selected),
+        "selection_policy": raw_result.get("selection_policy") or {},
+        "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
+        "per_asset": [
+            {
+                "symbol": x.get("symbol"), "eligible": bool(x.get("eligible")),
+                "direction": x.get("direction"),
+                "smc_15m_breakout": x.get("smc_15m_breakout"),
+                "rejection_reasons": x.get("rejection_reasons") or [],
+                "daily_return_24h_pct": x.get("daily_return_24h_pct"),
+                "change_6h_pct": x.get("change_6h_pct"),
+            }
+            for x in raw_result.get("all_asset_evaluations") or []
+        ],
+    }
     save_json(
         ENGINE2_FILTER_REPORT_PATH, filter_report, token, repository,
-        "Publish NEXUS Engine 2 per-asset filter diagnostics",
+        "Publish NEXUS SMC-only Engine 2 diagnostics",
     )
+
     document = {
-        "schema_version": "nexus.engine2.candidates.v2",
-        "engine": "engine2_btc_gated_multi_day_1h_swing_zone_selector",
-        "generated_at": utc_now().isoformat(),
+        "schema_version": "nexus.engine2.candidates.v3",
+        "engine": "engine2_scanner1_smc_30m_permission_15m_breakout_selector",
+        "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
         "btc_gate": gate,
-        "btc_timing_alarm": raw_result.get("btc_timing_alarm") or {
-            "role": "soft_timing_and_ranking_only",
-            "blocks_coin_scanning": False,
-            "near_level": False,
-            "trigger_confirmed": False,
-            "reason": "btc_timing_unavailable",
-        },
-        "force_reselect": force_reselect,
-        "btc_hourly_direction": hourly_direction,
+        "btc_30m_smc_latest_breakout": ((context.get("btc") or {}).get("smc_30m_latest_breakout") or {}),
+        "btc_hourly_direction": gate.get("direction") or "unknown",
         "market_context": {
             "btc": context.get("btc") or {},
             "assets": {
                 "PF_XAUTUSD": (context.get("assets") or {}).get("PF_XAUTUSD") or {},
             },
         },
-        "active_candidates": active[:MAX_ACTIVE_CANDIDATES],
-        # The button and Engine 3 must consume the exact same final ten-asset handoff.
-        "selected_top_20": active[:MAX_ACTIVE_CANDIDATES],
-        "selected_count": len(active[:MAX_ACTIVE_CANDIDATES]),
-        "newly_selected_count": sum(1 for x in active if not x.get("retained")),
-        "resolved_blocks": blocked,
+        "active_candidates": selected,
+        "selected_top_20": selected,
+        "selected_count": len(selected),
+        "candidate_count": len(selected),
+        "newly_selected_count": len(selected),
+        "resolved_blocks": {},
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
-        "raw_eligible_count": raw_result.get("eligible_count", 0),
+        "raw_eligible_count": raw_result.get("eligible_count", len(selected)),
         "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
         "filter_report_summary": {
-            key: value for key, value in filter_report.items()
-            if key not in ("per_asset", "diagnostics")
+            "eligible_count": raw_result.get("eligible_count", len(selected)),
+            "selected_count": len(selected),
+            "daily_priority_count": (raw_result.get("selection_diagnostics") or {}).get("daily_priority_count", 0),
+            "six_hour_priority_count": (raw_result.get("selection_diagnostics") or {}).get("six_hour_priority_count", 0),
         },
-        "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
-        "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "New selection is owned by Engine 2: BTC 1H direction only (lifecycle stage is informational); asset 1H and 4H directions must both match BTC 1H, live price must be inside the asset's own 1H support/resistance box, and the directional 1H fatigue guard must not block. Closed 1H turn evidence is a ranking feature; daily/1H ADX-ER, aligned 24h change and zone quality rank eligible assets. Incumbents are revalidated on every fresh Engine 1 snapshot for current asset 1H/4H direction, fatigue and price inside the immutable admission-time 1H box. Engine 3 requires a sequential MACD histogram color transition: 15M, then 5M, then 1M; BUY stays below zero with light-red to dark-red, SELL stays above zero with light-green to dark-green. Each transition must occur within the last five closed candles, and the 90-minute deadline starts when 15M passes.",
+        "candidate_set_hash": _candidate_set_hash(selected, gate),
+        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers. No prior trend, fatigue, zone-position, 1h/4h alignment, score, or incumbent-retention filters are applied. Engine 3 logic is unchanged.",
+        "automatic_telegram_report": "disabled",
     }
-    # Engine 2 silently publishes the current list for Engine 3 and for
-    # on-demand Telegram button reads. Never push cycle/list reports to Telegram.
-    document["automatic_telegram_report"] = "disabled"
-    save_json(ENGINE2_PATH, document, token, repository,
-              "Publish silent NEXUS Engine 2 BTC-aligned candidate handoff")
+    save_json(
+        ENGINE2_PATH, document, token, repository,
+        "Publish NEXUS SMC-only Engine 2 candidate handoff",
+    )
     print(json.dumps({
         "engine": "engine2", "status": "ok", "btc_gate": gate,
-        "active_candidates": len(active), "new_candidates": document["newly_selected_count"],
-        "symbols": [x.get("symbol") for x in active[:MAX_ACTIVE_CANDIDATES]],
+        "active_candidates": len(selected),
+        "symbols": [x.get("symbol") for x in selected],
     }, ensure_ascii=False), flush=True)
 
 
