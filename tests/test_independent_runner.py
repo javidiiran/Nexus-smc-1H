@@ -2435,3 +2435,18 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         self.assertEqual(published["active_candidates"], [])
         self.assertFalse(published["btc_gate"]["active"])
         refresh.assert_called_once()
+
+    def test_telegram_menu_color_comes_from_fresh_engine2_snapshot_only(self):
+        fresh = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "source_engine1_fresh": True,
+            "btc_gate": {"active": True, "direction": "bearish"},
+        }
+        with patch.object(runner, "utc_now", return_value=datetime.now(timezone.utc)):
+            rows = _telegram_inline_keyboard(fresh)["inline_keyboard"]
+        self.assertIn("🔴 پنجره باز | SELL مجاز", rows[-1][0]["text"])
+        fresh["btc_gate"]["active"] = False
+        with patch.object(runner, "utc_now", return_value=datetime.now(timezone.utc)):
+            rows = _telegram_inline_keyboard(fresh)["inline_keyboard"]
+        self.assertIn("⚪ پنجره بسته", rows[-1][0]["text"])
