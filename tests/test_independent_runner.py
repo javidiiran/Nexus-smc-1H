@@ -92,6 +92,16 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
         self.assertTrue(selected[0]["retained"])
         self.assertEqual(selected[0]["technical_rating"], current_rating)
 
+    def test_candidate_is_not_removed_by_hourly_fatigue_before_engine3(self):
+        with patch.object(runner, "utc_now", return_value=self.now), \
+             patch("nexus.independent_runner.evaluate_hourly_fatigue",
+                   return_value={"status": "blocked", "blocked": True, "score": 90}) as fatigue:
+            selected = _merge_smc_candidate_retention(
+                [], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(len(selected), 1)
+        fatigue.assert_not_called()
+
     def test_candidate_expires_one_hour_after_breakout_close(self):
         expired = copy.deepcopy(self.candidate)
         expired["smc_15m_breakout"]["candle_time"] = self.now_ms - 80 * 60 * 1000
@@ -1940,7 +1950,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["signal_count"], 0)
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
 
     @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
