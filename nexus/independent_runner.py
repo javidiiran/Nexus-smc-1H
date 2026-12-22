@@ -1204,13 +1204,17 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "universe_count": 0, "eligible_count": 0, "selection_diagnostics": {},
         }
     gate = dict(raw_result.get("btc_gate") or gate)
-    previous_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
-    previous_candidates = (
-        (previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
-        if isinstance(previous_document, dict) else []
-    )
+    # Only read/retain prior candidates when the global BTC window is open.
+    # Closed-window cycles skip all candidate-selection work.
+    if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
+        previous_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
+        previous_candidates = (
+            (previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
+            if isinstance(previous_document, dict) else []
+        )
+    else:
+        previous_candidates = []
     # A closed or unknown BTC market window must invalidate the entire list.
-    # Do not let one-hour retention carry candidates through a failed BTC gate.
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
         selected = _merge_smc_candidate_retention(
             list(raw_result.get("selected_top_20") or []),
@@ -1244,11 +1248,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             for x in raw_result.get("all_asset_evaluations") or []
         ],
     }
-    save_json(
-        ENGINE2_FILTER_REPORT_PATH, filter_report, token, repository,
-        "Publish NEXUS SMC-only Engine 2 diagnostics",
-    )
-
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
         "engine": "engine2_scanner1_smc_30m_permission_15m_breakout_selector",
@@ -1291,7 +1290,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     )
     # The Telegram market-window control is refreshed on every Engine 2 cycle,
     # including closed/unknown states and zero-candidate results.
+    # Close/refresh the visible Telegram window before slower diagnostics writes.
     _refresh_telegram_market_window_button(document, token, repository)
+    save_json(
+        ENGINE2_FILTER_REPORT_PATH, filter_report, token, repository,
+        "Publish NEXUS SMC-only Engine 2 diagnostics",
+    )
     _set_engine2_workflow_output(bool(gate.get("active") is True and selected))
     print(json.dumps({
         "engine": "engine2",
