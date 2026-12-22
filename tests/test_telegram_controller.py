@@ -16,7 +16,11 @@ class TelegramControllerTests(unittest.TestCase):
             "started_at": (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(),
             "expires_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
         }
-        document = {"btc_gate": {"active": True, "direction": "bullish", "direction_window": expired},
+        document = {"btc_gate": {"active": True, "direction": "bullish",
+                                  "fatigue_allowed": True,
+                                  "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
+                                  "rsi_1h": {"status": "ok", "value": 62.0, "signal": 55.0, "allowed": True},
+                                  "direction_window": expired},
                     "generated_at": datetime.now(timezone.utc).isoformat(),
                     "selected_top_20": [{"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}],
                     "active_candidates": [{"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}],
