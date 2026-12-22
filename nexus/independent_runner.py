@@ -2082,6 +2082,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "سه فیلتر MACD کامل شده؛ قیمت زنده معتبر برای محاسبه ستاپ نهایی موجود نیست."
             continue
+        # Enforce the one-hour same-symbol + same-direction cooldown against
+        # the permanent archive, independent of candidate ID or source row.
+        if _signal_cooldown_active(archive_events, symbol, direction):
+            plan["status"] = "waiting_confirmation"
+            plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
+            plan["plan_status"] = "one_hour_duplicate_signal_cooldown"
+            plan["reason"] = (
+                "برای همین ارز و همین جهت در یک ساعت گذشته سیگنال نهایی ثبت شده؛ "
+                "تا پایان مهلت یک‌ساعته از صدور تکراری جلوگیری شد."
+            )
+            continue
         # The asset's own 1H fatigue guard is the final asset-level check,
         # and runs only after the ordered 15M -> 5M -> 1M MACD chain passes.
         fatigue_guard = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {}
@@ -2093,17 +2104,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "plan_status": "asset_1h_fatigue_guard_blocked_or_unknown",
                 "reason": "سه فیلتر MACD عبور کرده‌اند، اما خستگی یک‌ساعته همین ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد.",
             })
-            continue
-        # Enforce the one-hour same-symbol + same-direction cooldown against
-        # the permanent archive, independent of candidate ID or source row.
-        if _signal_cooldown_active(archive_events, symbol, direction):
-            plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
-            plan["plan_status"] = "one_hour_duplicate_signal_cooldown"
-            plan["reason"] = (
-                "برای همین ارز و همین جهت در یک ساعت گذشته سیگنال نهایی ثبت شده؛ "
-                "تا پایان مهلت یک‌ساعته از صدور تکراری جلوگیری شد."
-            )
             continue
         # The current Engine 2 handoff is authoritative: latest BTC 30m SMC
         # breakout sets direction. No BTC 1H fatigue or legacy trend gate applies.
