@@ -57,6 +57,7 @@ class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
                 "event_id": "bullish-box-break-1", "candle_time": self.event_time,
                 "direction": "bullish", "color": "green",
             },
+            "list_entered_at_ms": self.event_time + 15 * 60 * 1000,
             "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
         }
         self.context = {"assets": {"PF_KEEPUSD": {
@@ -141,6 +142,7 @@ class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
     def test_candidate_expires_two_hours_after_breakout_close(self):
         expired = copy.deepcopy(self.candidate)
         expired["smc_15m_breakout"]["candle_time"] = self.now_ms - 140 * 60 * 1000
+        expired["list_entered_at_ms"] = self.now_ms - 121 * 60 * 1000
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_smc_candidate_retention(
                 [], [expired], self.context, "bullish", self.now_ms
@@ -166,6 +168,7 @@ class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
             "candle_time": self.now_ms - 15 * 60 * 1000,
             "direction": "bullish", "color": "green",
         }
+        fresh.pop("list_entered_at_ms", None)
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_smc_candidate_retention(
                 [fresh], [self.candidate], self.context, "bullish", self.now_ms
@@ -173,6 +176,27 @@ class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertFalse(selected[0]["retained"])
         self.assertEqual(selected[0]["smc_15m_breakout"]["event_id"], "bullish-box-break-2")
+        self.assertEqual(selected[0]["list_entered_at_ms"], self.now_ms)
+        self.assertEqual(selected[0]["retention_expires_at_ms"], self.now_ms + 2 * 60 * 60 * 1000)
+
+    def test_repeated_same_breakout_does_not_restart_two_hour_list_clock(self):
+        repeated = copy.deepcopy(self.candidate)
+        repeated.pop("list_entered_at_ms", None)
+        later_now = self.now + timedelta(minutes=20)
+        later_ms = int(later_now.timestamp() * 1000)
+        with patch.object(runner, "utc_now", return_value=later_now):
+            selected = _merge_smc_candidate_retention(
+                [repeated], [self.candidate], self.context, "bullish", later_ms
+            )
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(
+            selected[0]["list_entered_at_ms"],
+            self.candidate["list_entered_at_ms"],
+        )
+        self.assertEqual(
+            selected[0]["retention_expires_at_ms"],
+            self.candidate["list_entered_at_ms"] + 2 * 60 * 60 * 1000,
+        )
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
