@@ -51,6 +51,28 @@ class Engine2SMCSelectionTests(unittest.TestCase):
             self.assertEqual(gate["timeframe"], "30m")
             self.assertEqual(gate["breakout_color"], color)
 
+    def test_btc_rsi_signal_line_is_a_directional_market_gate(self):
+        for direction, pair, expected in (
+            ("bullish", (60.0, 50.0), True),
+            ("bullish", (49.0, 50.0), False),
+            ("bearish", (40.0, 50.0), True),
+            ("bearish", (51.0, 50.0), False),
+        ):
+            data = context(direction)
+            with patch("nexus.engine2._rsi_signal_pair", return_value=pair):
+                gate = TrendIntelligenceEngine._btc_gate(data)
+            self.assertEqual(gate["active"], expected)
+            self.assertEqual(gate["rsi_1h"]["allowed"], expected)
+            if not expected:
+                self.assertIn("btc_hourly_rsi_signal_misaligned_or_unknown", gate["rejection_reasons"])
+
+    def test_missing_btc_rsi_signal_data_closes_market_window(self):
+        data = context()
+        with patch("nexus.engine2._rsi_signal_pair", return_value=(None, None)):
+            gate = TrendIntelligenceEngine._btc_gate(data)
+        self.assertFalse(gate["active"])
+        self.assertEqual(gate["rsi_1h"]["status"], "unknown")
+
     def test_missing_btc_smc_breakout_closes_permission(self):
         data = context()
         data["btc"]["smc_30m_latest_breakout"] = {"status": "no_valid_breakout"}
