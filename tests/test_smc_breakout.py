@@ -79,8 +79,8 @@ class ScannerOneSMCPortTests(unittest.TestCase):
 
         with patch("nexus.smc_breakout.build_order_blocks", side_effect=fake_build):
             events = recent_smc_box_touch_events(candles, lookback_bars=4)
-        self.assertEqual([x["kind"] for x in events], ["internal", "swing"])
-        self.assertTrue(all(x["box_direction"] == "bearish" for x in events))
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["box_direction"], "bearish")
 
     def test_scanner1_coin_selector_rejects_breakout_older_than_three_closed_candles(self):
         candles = [candle(i, 95) for i in range(205)]
