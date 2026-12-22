@@ -210,7 +210,7 @@ def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
 
 
 def _candidate_smc_deadline_ms(candidate: dict[str, Any]) -> int | None:
-    """Return the hard one-hour deadline measured from the 15M SMC breakout close."""
+    """Return the hard two-hour deadline measured from the 15M SMC breakout close."""
     deadline = _number(candidate.get("retention_expires_at_ms"))
     if deadline is not None and deadline > 0:
         return int(deadline)
@@ -221,8 +221,8 @@ def _candidate_smc_deadline_ms(candidate: dict[str, Any]) -> int | None:
     if candle_time < 10_000_000_000:
         candle_time *= 1000
     # candle_time is the 15M candle open: add 15M to confirm the close,
-    # then allow exactly one hour for the complete entry sequence.
-    return int(candle_time + 75 * 60 * 1000)
+    # then allow exactly two hours from confirmation for signal issuance.
+    return int(candle_time + 135 * 60 * 1000)
 
 
 def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
@@ -994,7 +994,7 @@ def _merge_smc_candidate_retention(
     btc_direction: str | None,
     now_ms: int,
 ) -> list[dict[str, Any]]:
-    """Keep each same-direction 15m SMC breakout candidate for one hour unless an opposite box is touched."""
+    """Keep each admitted 15m SMC breakout for two hours while BTC permission stays open."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
@@ -1018,32 +1018,19 @@ def _merge_smc_candidate_retention(
             return None
         if not symbol or candidate_direction != direction or not event_id:
             return None
-        # Scanner-1 timestamps are candle-open milliseconds; the breakout is
-        # confirmed when that 15m candle closes, then receives one full hour.
+        # Scanner-1 timestamps are candle-open milliseconds. Once the 15m
+        # breakout candle closes, this exact box receives a two-hour lifetime.
         confirmed_at_ms = event_time_ms + 15 * 60 * 1000
-        expires_at_ms = confirmed_at_ms + 60 * 60 * 1000
-        if now_ms > expires_at_ms or now_ms < confirmed_at_ms:
+        expires_at_ms = confirmed_at_ms + 2 * 60 * 60 * 1000
+        if now_ms >= expires_at_ms or now_ms < confirmed_at_ms:
             return None
 
         asset = assets_by_symbol.get(symbol) or {}
-        # Re-evaluate the current 1H RSI/signal and directional fatigue for
-        # every fresh or retained candidate. The original 15m SMC breakout
-        # remains valid for its one-hour window unless an opposite box is touched.
-        current_1h = _hourly_candles(asset)
-        if not _hourly_candles_fresh(current_1h, now_ms):
-            return None
-        current_fatigue = evaluate_hourly_fatigue(current_1h, direction)
-        if current_fatigue.get("status") == "unknown" or current_fatigue.get("blocked") is True:
-            return None
-        current_rsi, current_rsi_signal = _rsi_signal_pair(current_1h)
-        if current_rsi is None or current_rsi_signal is None:
-            return None
-        if not (current_rsi > current_rsi_signal if direction == "bullish"
-                else current_rsi < current_rsi_signal):
-            return None
-
-        # A retained candidate must refresh its six-timeframe Technical Rating
-        # from the newest Engine 1 snapshot instead of carrying an old empty field.
+        # The three asset-admission gates are checked when Engine 2 first
+        # selects this breakout. During its two-hour lifetime, membership is
+        # governed by the unchanged BTC window/direction, expiry, and opposite
+        # box invalidation; current RSI/fatigue drift does not reset admission.
+        # Engine 3 still applies its own live safety checks before a signal.
         current_rating = asset.get("technical_rating")
         current_values = (current_rating.get("ratings") or {}) if isinstance(current_rating, dict) else {}
         if isinstance(current_values, dict) and any(value is not None for value in current_values.values()):
@@ -1082,7 +1069,7 @@ def _merge_smc_candidate_retention(
         return candidate
 
     # A fresh breakout for a symbol replaces its earlier candidate and resets
-    # the one-hour retention clock. Otherwise a still-live prior event survives.
+    # the two-hour retention clock. Otherwise a still-live prior event survives.
     for item in previous_candidates:
         prepared = prepare(item, True)
         if prepared:
@@ -1273,7 +1260,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "remaining_smc_breakout_count": (raw_result.get("selection_diagnostics") or {}).get("remaining_smc_breakout_count", 0),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each breakout remains on the latest list until one hour after its 15m candle closes, unless price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
+        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each breakout remains on the latest list until two hours after its 15m candle closes, unless price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
         "automatic_telegram_report": "disabled",
     }
     save_json(
@@ -2092,7 +2079,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     now_ts = now.timestamp()
     # Engine 3 is strictly scoped to the current Engine 2 handoff.
     # Removed assets are pruned immediately; still-listed candidates retain
-    # only their one-hour 15M confirmation state.
+    # only their two-hour 15M breakout state.
     merged_candidates = []
     for incoming in candidates:
         candidate = dict(incoming)
@@ -2209,10 +2196,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if deadline_ms is not None and now_ms >= int(deadline_ms):
             plan.update({
                 "status": "invalidated",
-                "signal_gate_status": "smc_breakout_one_hour_window_expired",
+                "signal_gate_status": "smc_breakout_two_hour_window_expired",
                 "plan_status": "smc_breakout_one_hour_window_expired",
                 "entry_setup_confirmed": False,
-                "reason": "مهلت یک‌ساعته از بسته‌شدن کندل شکست SMC پانزده‌دقیقه‌ای تمام شده است؛ صدور سیگنال برای این نامزد ممنوع شد.",
+                "reason": "مهلت دوساعته از بسته‌شدن کندل شکست SMC پانزده‌دقیقه‌ای تمام شده است؛ صدور سیگنال برای این نامزد ممنوع شد.",
             })
             candidate_windows.pop(cid, None)
             resolved[cid] = {
