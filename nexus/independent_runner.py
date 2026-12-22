@@ -110,6 +110,36 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
     return json.dumps(signature, sort_keys=True, separators=(",", ":"), default=str)
 
 
+def _refresh_telegram_market_window_button(
+    document: dict[str, Any], token: str, repository: str
+) -> None:
+    """Edit the last report's inline keyboard in place with this Engine 3 cycle's gate."""
+    if not token or not repository:
+        return
+    try:
+        menu_state, _ = load_json(
+            "data/telegram_menu_state.json", token, repository, default={}
+        )
+        message_id = (menu_state or {}).get("message_id") if isinstance(menu_state, dict) else None
+        chat_id = (menu_state or {}).get("chat_id") if isinstance(menu_state, dict) else None
+        if not message_id or not chat_id:
+            return
+        response = requests.post(
+            f"{API}/bot{os.environ.get('TELEGRAM_BOT_TOKEN', '')}/editMessageReplyMarkup",
+            json={
+                "chat_id": chat_id, "message_id": message_id,
+                "reply_markup": _telegram_inline_keyboard(document),
+            },
+            timeout=30,
+        )
+        response.raise_for_status()
+        result = response.json()
+        if not result.get("ok"):
+            raise RuntimeError(f"Telegram rejected live menu refresh: {result}")
+    except Exception as exc:
+        print(f"Telegram market-window button refresh skipped: {type(exc).__name__}: {exc}", flush=True)
+
+
 def _save_engine3_status_if_due(
     document: dict[str, Any], token: str, repository: str, message: str
 ) -> bool:
@@ -120,10 +150,12 @@ def _save_engine3_status_if_due(
     changed = signature != _LAST_ENGINE3_STATUS_SIGNATURE
     due = now_ts - _LAST_ENGINE3_STATUS_PUBLISHED_AT >= ENGINE3_STATUS_PUBLISH_INTERVAL_SECONDS
     if not changed and not due:
+        _refresh_telegram_market_window_button(document, token, repository)
         return False
     save_json(ENGINE3_STATUS_PATH, document, token, repository, message)
     _LAST_ENGINE3_STATUS_SIGNATURE = signature
     _LAST_ENGINE3_STATUS_PUBLISHED_AT = now_ts
+    _refresh_telegram_market_window_button(document, token, repository)
     return True
 
 
@@ -339,13 +371,16 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
     return True
 
 
-def _telegram_inline_keyboard() -> dict[str, Any]:
+def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> dict[str, Any]:
     """Keep controls and the latest fail-closed BTC window status on automatic alerts."""
     icon, label = "⚪", "پنجره بسته | وضعیت نامشخص"
     try:
-        token = os.environ.get("GITHUB_TOKEN", "")
-        repository = os.environ.get("GITHUB_REPOSITORY", "")
-        status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
+        if isinstance(status_document, dict):
+            status = status_document
+        else:
+            token = os.environ.get("GITHUB_TOKEN", "")
+            repository = os.environ.get("GITHUB_REPOSITORY", "")
+            status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
         checked_at = parse_time(status.get("checked_at")) if isinstance(status, dict) else None
         age = (utc_now() - checked_at).total_seconds() if checked_at is not None else None
         gate = (status or {}).get("btc_gate") or {}
