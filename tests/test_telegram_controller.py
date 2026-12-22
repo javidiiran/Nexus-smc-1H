@@ -211,16 +211,19 @@ class TelegramControllerTests(unittest.TestCase):
         fresh = {"checked_at": datetime.now(timezone.utc).isoformat(),
                  "btc_gate": {"active": True, "direction": "bullish"}}
         with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
              patch("telegram_controller.github_read_json", return_value=fresh):
             self.assertEqual(telegram_controller._market_window_button_state()[:2],
                              ("🟢", "پنجره باز | BUY مجاز"))
         fresh["btc_gate"]["direction"] = "bearish"
         with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
              patch("telegram_controller.github_read_json", return_value=fresh):
             self.assertEqual(telegram_controller._market_window_button_state()[:2],
                              ("🔴", "پنجره باز | SELL مجاز"))
         fresh["checked_at"] = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
         with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
              patch("telegram_controller.github_read_json", return_value=fresh):
             self.assertEqual(telegram_controller._market_window_button_state()[0], "⚪")
 
