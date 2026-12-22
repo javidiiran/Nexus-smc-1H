@@ -846,7 +846,7 @@ class TrendIntelligenceEngine:
                 "max_selected": MAX_CANDIDATES, "permission_timeframe": "30m SMC",
                 "asset_breakout_timeframe": "15m SMC", "asset_breakout_window_closed_candles": 3,
                 "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
-                "note": "A coin enters only after a confirmed Scanner-1 SMC 15m Order Block breakout in the BTC-permitted direction within the latest three closed 15m candles. Select up to ten daily leaders first, then up to ten additional six-hour leaders.",
+                "note": "A coin enters only after a confirmed Scanner-1 SMC 15m Order Block breakout in the BTC-permitted direction within the latest three closed 15m candles. Select up to ten aligned daily leaders first, then up to ten additional aligned six-hour leaders; if slots remain, fill them with other same-direction SMC breakouts.",
             },
             "universe_count": len(assets), "scored_count": len(eligible),
             "eligible_count": len(eligible), "selected_count": len(selected),
