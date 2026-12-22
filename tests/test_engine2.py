@@ -100,6 +100,13 @@ class Engine2SMCSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_COUNTER"])
         self.assertTrue(result["selected_top_20"][0]["eligible"])
 
+    def test_counter_daily_but_aligned_six_hour_breakout_uses_second_priority(self):
+        assets = {"PF_6H": asset("PF_6H", 2.0, -6.0, "bearish")}
+        result = TrendIntelligenceEngine().run(context("bearish", assets))
+        selected = result["selected_top_20"][0]
+        self.assertEqual(selected["symbol"], "PF_6H")
+        self.assertEqual(selected["selection_priority"], "six_hour_top10")
+
     def test_asset_smc_breakout_outside_latest_three_candles_is_not_admitted(self):
         assets = {"PF_OLD": asset("PF_OLD", 9.0, 3.0, "bullish")}
         assets["PF_OLD"]["smc_15m_breakout"] = {
