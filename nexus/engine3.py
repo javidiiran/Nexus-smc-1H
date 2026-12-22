@@ -135,39 +135,66 @@ def _macd_histogram_series(candles: list[dict]) -> list[float]:
 def _macd_two_tip_slope_filter(
     candles: list[dict], direction: str, timeframe: str,
 ) -> dict[str, Any]:
-    """BUY: rising last-two-tip MACD histogram slope with both tips below zero.
-    SELL: falling last-two-tip MACD histogram slope with both tips above zero.
-    Histogram colors are ignored; all calculations use closed candles.
+    """Find a directional two-tip MACD trigger in the last 7 closed 15m/5m bars.
+    The 1m filter is current alignment only. BUY requires both tips below zero
+    and rising; SELL requires both above zero and falling. Histogram colors are ignored.
     """
+    window = 7 if timeframe in ("15m", "5m") else 1
     empty = {
         "confirmed": False, "timeframe": timeframe, "direction": direction,
-        "lookback_closed_candles": 2, "slope_pattern": None, "score": 0,
+        "lookback_closed_candles": window, "slope_pattern": None, "score": 0,
         "trigger_candle_time_ms": None, "light_bar_time_ms": None,
         "histogram": None, "histogram_previous": None, "checks": {},
         "slope": None, "slope_direction": "flat",
+        "trigger_age_closed_candles": None,
     }
     if direction not in ("bullish", "bearish") or len(candles) < 36:
         return {**empty, "reason": "insufficient_closed_candles_or_invalid_direction"}
     histogram = _macd_histogram_series(candles)
     if len(histogram) < 2:
         return {**empty, "reason": "macd_histogram_warmup_incomplete"}
-    previous, latest = float(histogram[-2]), float(histogram[-1])
-    slope = latest - previous
-    rising, falling = slope > 0, slope < 0
-    zero_side_ok = (
-        previous < 0 and latest < 0 if direction == "bullish"
-        else previous > 0 and latest > 0
-    )
-    slope_ok = rising if direction == "bullish" else falling
-    confirmed = slope_ok and zero_side_ok
-    raw_time = candles[-1].get("time")
+    last_end = min(len(histogram) - 1, len(candles) - 1)
+    first_end = max(1, last_end - window + 1)
+    match = None
+    for end_index in range(last_end, first_end - 1, -1):
+        previous = float(histogram[end_index - 1])
+        latest = float(histogram[end_index])
+        slope = latest - previous
+        rising, falling = slope > 0, slope < 0
+        zero_side_ok = (
+            previous < 0 and latest < 0 if direction == "bullish"
+            else previous > 0 and latest > 0
+        )
+        slope_ok = rising if direction == "bullish" else falling
+        if slope_ok and zero_side_ok:
+            match = (end_index, previous, latest, slope, rising, falling, zero_side_ok)
+            break
+    if match is None:
+        previous = float(histogram[-2])
+        latest = float(histogram[-1])
+        slope = latest - previous
+        rising, falling = slope > 0, slope < 0
+        zero_side_ok = (
+            previous < 0 and latest < 0 if direction == "bullish"
+            else previous > 0 and latest > 0
+        )
+        slope_ok = rising if direction == "bullish" else falling
+        end_index = last_end
+        confirmed = False
+    else:
+        end_index, previous, latest, slope, rising, falling, zero_side_ok = match
+        slope_ok = True
+        confirmed = True
+    raw_time = candles[end_index].get("time")
     try:
         stamp = int(float(raw_time))
         if stamp < 10_000_000_000:
             stamp *= 1000
     except (TypeError, ValueError, OverflowError):
         stamp = None
+        confirmed = False
     duration_seconds = {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0)
+    age = last_end - end_index
     return {
         **empty,
         "confirmed": bool(confirmed),
@@ -177,6 +204,7 @@ def _macd_two_tip_slope_filter(
         "histogram_previous": previous, "histogram": latest,
         "slope": slope, "slope_direction": "up" if rising else "down" if falling else "flat",
         "score": 1 if confirmed else 0,
+        "trigger_age_closed_candles": age if confirmed else None,
         "checks": {
             "last_two_closed_histogram_tips_available": True,
             "line_between_last_two_tips_rises": rising,
@@ -184,10 +212,11 @@ def _macd_two_tip_slope_filter(
             "correct_slope": slope_ok,
             "both_last_tips_on_correct_zero_line_side": zero_side_ok,
             "zero_line_side_required": True,
+            "within_recent_closed_candle_window": bool(confirmed),
             "histogram_color_ignored": True,
         },
         "reason": "last_two_histogram_tips_slope_confirmed" if confirmed
-                  else "last_two_histogram_tips_slope_not_confirmed",
+                  else "no_directional_two_tip_trigger_inside_recent_window",
     }
 
 def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
