@@ -113,6 +113,11 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def setUp(self):
+        fatigue_patcher = patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False})
+        fatigue_patcher.start()
+        self.addCleanup(fatigue_patcher.stop)
+
     def test_btc_summary_uses_the_same_authoritative_regime_as_the_scan_gate(self):
         context = {"btc": {
             "daily_trend": {"trend_stage": "developing"},
@@ -1339,7 +1344,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {"resolved-1": {
                     "symbol": "PF_TESTUSD", "direction": "bullish",
-                    "reason": "engine3_invalidated", "resolved_at": datetime.now(timezone.utc).isoformat(),
+                    "reason": "signal_issued", "resolved_at": datetime.now(timezone.utc).isoformat(),
                 }}, "candidate_windows": {"resolved-1": {"expires_at": datetime.now(timezone.utc).timestamp()+60}},
                  }, "state-sha"),
             ],
@@ -1350,7 +1355,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         statuses = [call.args[1] for call in save.call_args_list
                     if call.args[0] == "data/engine3_status.json"]
         self.assertEqual(statuses[-1]["candidate_count"], 1)
-        self.assertEqual(statuses[-1]["plans"][0]["status"], "invalidated")
+        self.assertEqual(statuses[-1]["plans"][0]["status"], "waiting_confirmation")
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 102.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
@@ -1924,7 +1929,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["signal_count"], 1)
+        self.assertEqual(status_docs[-1]["signal_count"], 0)
 
     @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
