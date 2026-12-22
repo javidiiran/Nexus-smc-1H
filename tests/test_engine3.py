@@ -757,7 +757,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["zero_line_side"], "below_zero")
         self.assertEqual(result["color_transition"], "light_red_to_dark_red")
 
-    def test_bearish_macd_transition_requires_above_zero_light_green_anywhere_plus_latest_dark_green(self):
+    def test_bearish_macd_transition_requires_above_zero_light_green_to_dark_green(self):
         candles = [candle(self.now - (40-i)*300000, 100.0) for i in range(40)]
         histogram = [3.0] * 35 + [3.0, 3.0, 2.0, 2.5, 2.7]
         with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
@@ -779,7 +779,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(bullish["color_transition"], "light_red_to_dark_red")
         self.assertTrue(bearish["confirmed"])
         self.assertEqual(bearish["zero_line_side"], "above_zero")
-        self.assertEqual(bearish["color_transition"], "light_green_anywhere_plus_latest_dark_green")
+        self.assertEqual(bearish["color_transition"], "light_green_to_dark_green")
 
     def test_macd_transition_rejects_wrong_zero_line_side_and_reverse_color(self):
         candles = [candle(self.now - (40-i)*60000, 100.0) for i in range(40)]
