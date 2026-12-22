@@ -307,7 +307,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 receives the latest 15m SMC list, including each admitted breakout for up to two hours after its candle closes unless the BTC window closes, direction changes, or an opposite-direction 15m SMC box is touched.",
+                "instruction": "Engine 3 receives the latest 15m SMC list, including each admitted breakout for up to two hours from its first list-entry time unless the BTC window closes, direction changes, or an opposite-direction 15m SMC box is touched.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
