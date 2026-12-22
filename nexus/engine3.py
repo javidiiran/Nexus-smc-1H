@@ -185,7 +185,13 @@ def _macd_two_tip_slope_filter(
         end_index, previous, latest, slope, rising, falling, zero_side_ok = match
         slope_ok = True
         confirmed = True
-    raw_time = candles[end_index].get("time")
+    # MACD histogram warm-up shortens its series relative to the candle list.
+    # Align the selected histogram point back to its exact closed candle.
+    candle_index = len(candles) - len(histogram) + end_index
+    if candle_index < 0 or candle_index >= len(candles):
+        confirmed = False
+        candle_index = len(candles) - 1
+    raw_time = candles[candle_index].get("time")
     try:
         stamp = int(float(raw_time))
         if stamp < 10_000_000_000:
