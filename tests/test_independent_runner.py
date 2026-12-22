@@ -1058,9 +1058,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "five_minute_trend_confirmed": True, "five_minute_volume_confirmed": True,
             "entry_confluence_checks": {"macd": True, "sqzmom": True},
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
-            "btc_final_check": {"allowed": True, "reason": "btc_hourly_fatigue_clear",
+            "btc_final_check": {"allowed": True, "reason": "btc_30m_smc_fatigue_and_rsi_confirmed",
                                 "btc_direction": "bullish", "direction_source": "latest_BTC_30m_SMC_breakout",
-                                "hourly_fatigue_guard": {"blocked": False}},
+                                "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
+                                "rsi_1h": {"status": "ok", "value": 60.0, "signal": 55.0, "allowed": True}},
             "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
             "btc_market": snapshot,
@@ -1075,7 +1076,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
-        self.assertIn("مجوز نهایی BTC (شکست SMC نیم‌ساعته + خستگی ۱H): تأیید شد", message)
+        self.assertIn("مجوز نهایی BTC (شکست SMC ۳۰دقیقه + خستگی جهت‌دار ۱H + RSI/سیگنال ۱H): تأیید شد", message)
+        self.assertIn("RSI: 60.0 | سیگنال: 55.0", message)
         self.assertIn("RSI(14) یک‌ساعته ارز PF_TESTUSD: 56.0", message)
         self.assertIn("RSI(14) یک‌ساعته بیت‌کوین: 56.0", message)
         self.assertIn("شیب دو نوک هیستوگرام MACD 15M: two_bar_tip_slope_up", message)
@@ -1640,7 +1642,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_pending_signal_is_delivered_even_when_engine2_has_no_candidates(self, send, save):
+    def test_pending_signal_is_not_delivered_when_current_btc_market_window_is_closed(self, send, save):
         pending = {
             "delivery_status": "pending",
             "symbol": "PF_TESTUSD",
@@ -1662,10 +1664,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ],
         ):
             run_engine3_cycle("token", "owner/repo")
-        send.assert_called_once()
-        self.assertEqual(pending["delivery_status"], "delivered")
+        send.assert_not_called()
+        self.assertEqual(pending["delivery_status"], "pending")
         self.assertTrue(any(call.args[0] == "data/engine3_signal_archive.json" for call in save.call_args_list))
-        self.assertTrue(any(call.args[0] == runner.ENGINE3_PENDING_DELIVERY_PATH for call in save.call_args_list))
+        self.assertFalse(any(call.args[0] == runner.ENGINE3_PENDING_DELIVERY_PATH for call in save.call_args_list))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
