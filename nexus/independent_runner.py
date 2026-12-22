@@ -346,7 +346,8 @@ def _telegram_inline_keyboard() -> dict[str, Any]:
         token = os.environ.get("GITHUB_TOKEN", "")
         repository = os.environ.get("GITHUB_REPOSITORY", "")
         status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
-        age = _timestamp_age_seconds(status.get("checked_at")) if isinstance(status, dict) else None
+        checked_at = parse_time(status.get("checked_at")) if isinstance(status, dict) else None
+        age = (utc_now() - checked_at).total_seconds() if checked_at is not None else None
         gate = (status or {}).get("btc_gate") or {}
         direction = str(gate.get("direction") or "").lower()
         if age is not None and -5 * 60 <= age <= 5 * 60 and gate.get("active") is True:
