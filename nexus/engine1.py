@@ -739,21 +739,10 @@ class MarketIntelligenceEngine:
         btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(
             btc1, btc_scan_direction
         )
-        swing_scan_symbols = []
-        # BTC 1H direction alone controls discovery; lifecycle stage is report-only.
-        if btc_scan_direction in ("bullish", "bearish"):
-            for sym, asset in assets.items():
-                tfs = asset.get("timeframes") or {}
-                h1dir = (tfs.get("1h") or {}).get("direction")
-                h4dir = (tfs.get("4h") or {}).get("direction")
-                # Asset direction is defined by the 1h trend and confirmed by 4h.
-                # Daily ADX/ER is ranking evidence, not the source of direction.
-                candidate_direction = (
-                    h1dir if h1dir in ("bullish", "bearish") and h4dir == h1dir
-                    else "unknown"
-                )
-                if candidate_direction == btc_scan_direction:
-                    swing_scan_symbols.append(sym)
+        # SMC is the sole source of market permission and asset admission.
+        # Fetch every asset's 15m candles; old 1h/4h trend alignment is not a filter.
+        from .smc_breakout import candles_from_rows, latest_smc_breakout
+        swing_scan_symbols = sorted(assets)
         candles15, fail15 = {}, []
         if swing_scan_symbols and hasattr(self.client, "get_many_15m"):
             try:
@@ -763,31 +752,60 @@ class MarketIntelligenceEngine:
         else:
             fail15 = list(swing_scan_symbols)
         for sym, asset in assets.items():
-            daily = asset.get("daily_trend") or {}
-            tfs = asset.get("timeframes") or {}
-            h1dir = (tfs.get("1h") or {}).get("direction")
-            h4dir = (tfs.get("4h") or {}).get("direction")
-            candidate_direction = (
-                h1dir if h1dir in ("bullish", "bearish") and h4dir == h1dir
-                else "unknown"
-            )
-            if sym in swing_scan_symbols and sym not in fail15:
-                c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
-                asset["timeframes"]["15m"] = _swing_trigger_15m(
-                    c15, candidate_direction, asset.get("last_price"), timeframe_minutes=15
-                )
-                c30 = _aggregate_15m_to_30m(c15)
-                asset["timeframes"]["30m"] = _swing_trigger_15m(
-                    c30, candidate_direction, asset.get("last_price"), timeframe_minutes=30
-                )
-            else:
-                unavailable = {
-                    "status": "not_requested" if sym not in swing_scan_symbols else "fetch_error",
-                    "direction": candidate_direction,
-                    "swing_trigger": {"qualified": False, "ready": False},
-                }
-                asset["timeframes"]["15m"] = unavailable
-                asset["timeframes"]["30m"] = dict(unavailable)
+            if sym in fail15:
+                asset["smc_15m_breakout"] = {"status": "fetch_error", "event": None}
+                continue
+            c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
+            smc_candles = candles_from_rows(c15, 15 * 60, now_ms)
+            event = latest_smc_breakout(smc_candles, lookback=3)
+            asset["smc_15m_breakout"] = {
+                "status": "ok" if event else "no_recent_breakout",
+                "timeframe": "15m", "lookback_closed_candles": 3,
+                "event": event,
+            }
+            asset["timeframes"]["15m"] = {
+                "status": "ok" if c15 else "insufficient_history",
+                "direction": event.get("direction") if event else "unknown",
+                "smc_breakout": event,
+            }
+
+        # BTC's latest valid 30m SMC breakout is the persistent market direction.
+        btc_smc = {"status": "unavailable", "direction": None, "color": None, "event": None}
+        try:
+            raw30, failed30 = self.client.get_many_30m([BTC_SYMBOL], lookback_hours=240)
+            if BTC_SYMBOL not in failed30:
+                c30 = _closed_candles(raw30.get(BTC_SYMBOL, []), 30 * 60, now_ms)
+                smc30 = candles_from_rows(c30, 30 * 60, now_ms)
+                event30 = latest_smc_breakout(smc30)
+                if event30:
+                    btc_smc = {
+                        "status": "ok", "timeframe": "30m",
+                        "direction": event30["direction"],
+                        "color": event30["color"], "event": event30,
+                        "last_closed_candle_time": smc30[-1].time if smc30 else None,
+                    }
+                else:
+                    btc_smc["status"] = "no_valid_breakout"
+        except Exception as exc:
+            btc_smc = {"status": "fetch_error", "direction": None, "color": None,
+                       "event": None, "error": str(exc)}
+        btc_state["smc_30m_latest_breakout"] = btc_smc
+        if btc_smc.get("direction") in ("bullish", "bearish"):
+            btc_scan_direction = btc_smc["direction"]
+            btc_state["direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
+            # Keep downstream interfaces stable without changing Engine 3 code.
+            for frame in ("1h", "4h"):
+                btc_state.setdefault("timeframes", {}).setdefault(frame, {})["direction"] = btc_scan_direction
+                btc_state["timeframes"][frame]["direction_source"] = "SMC_30m_latest_breakout"
+            btc_state.setdefault("regime_analysis", {}).setdefault("timeframes", {}).setdefault("1h", {})["direction"] = btc_scan_direction
+            btc_state["regime_analysis"]["timeframes"]["1h"]["status"] = "ok"
+            btc_state["regime_analysis"]["timeframes"]["1h"]["direction_source"] = "SMC_30m_latest_breakout"
+        for sym, asset in assets.items():
+            # Asset direction field is compatibility metadata only; admission is
+            # exclusively the asset's confirmed 15m SMC breakout in BTC's direction.
+            for frame in ("1h", "4h"):
+                asset.setdefault("timeframes", {}).setdefault(frame, {})["direction"] = btc_scan_direction if btc_smc.get("direction") else "unknown"
+                asset["timeframes"][frame]["direction_source"] = "BTC_SMC_30m_permission"
         # Model B is the sole BTC direction and lifecycle source on both BTC timeframes.
         # Replace the legacy _snapshot direction outputs rather than mixing two classifiers.
         regime_frames = btc_regime.get("timeframes") or {}
