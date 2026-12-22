@@ -34,6 +34,12 @@ class EngineHandoffTests(unittest.TestCase):
         with patch.object(runner, "load_json", side_effect=fake_load), \
              patch.object(runner, "save_json", side_effect=lambda *a, **k: saved.append(a)), \
              patch.object(runner, "evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False}), \
+             patch.object(runner, "_hourly_candles", return_value=[
+                 {"time": i * 3600000, "open": 100.0, "high": 100.2,
+                  "low": 99.8, "close": 100.1, "volume": 1000.0}
+                 for i in range(90)
+             ]), \
+             patch.object(runner, "_rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result):
             runner.run_engine2_cycle("token", "owner/repo")
         return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
