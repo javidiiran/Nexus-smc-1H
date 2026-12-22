@@ -91,6 +91,11 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "active": gate.get("active"),
             "direction": gate.get("direction"),
             "stage": gate.get("stage"),
+            "hourly_fatigue_status": (gate.get("hourly_fatigue_guard") or {}).get("status"),
+            "hourly_fatigue_blocked": (gate.get("hourly_fatigue_guard") or {}).get("blocked"),
+            "rsi_1h_allowed": (gate.get("rsi_1h") or {}).get("allowed"),
+            "rsi_1h_value": (gate.get("rsi_1h") or {}).get("value"),
+            "rsi_1h_signal": (gate.get("rsi_1h") or {}).get("signal"),
         },
         "candidate_count": document.get("candidate_count"),
         "setup_ready_count": document.get("setup_ready_count"),
@@ -1603,11 +1608,14 @@ def _update_signal_archive_price_checkpoints(
 def _deliver_pending_signal_events(
     events: list[dict[str, Any]], token: str, repository: str,
     cleared_at: str | None = None,
+    allowed_signal_ids: set[str] | None = None,
 ) -> int:
     """Deliver signal text once, then retry its three required chart images independently."""
     delivered_count = 0
     changed = False
     for event in events:
+        if allowed_signal_ids is not None and str(event.get("signal_id") or "") not in allowed_signal_ids:
+            continue
         delivery_status = event.get("delivery_status")
         if delivery_status == "pending":
             try:
@@ -1738,9 +1746,10 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
 def run_engine3_cycle(token: str, repository: str) -> None:
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     document = document if isinstance(document, dict) else {}
-    # Engine 2 publishes one canonical twenty-candidate handoff for both
-    # the Telegram list button and this setup planner.
-    candidates = list(document.get("selected_top_20") or [])
+    # A closed BTC market window invalidates every candidate, even if an older
+    # handoff document still contains a previously selected list.
+    btc_gate = document.get("btc_gate") or {}
+    candidates = list(document.get("selected_top_20") or []) if btc_gate.get("active") is True else []
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     archive_cleared_at = archive.get("cleared_at")
@@ -1772,11 +1781,27 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                   {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
                    **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
                   token, repository, "Reconcile NEXUS final-signal archive", compress=True)
+    market_client = KrakenPublicClient()
     _update_signal_archive_price_checkpoints(
-        archive_events, KrakenPublicClient(), token, repository, archive_cleared_at
+        archive_events, market_client, token, repository, archive_cleared_at
     )
-    _deliver_pending_signal_events(events, token, repository)
-    btc_gate = document.get("btc_gate") or {}
+    # Do not deliver a previously queued signal after any BTC market-window
+    # condition has closed or changed. Recheck live SMC, directional fatigue,
+    # and RSI/signal alignment for each queued signal before Telegram delivery.
+    allowed_pending_ids: set[str] = set()
+    if btc_gate.get("active") is True:
+        for pending_event in events:
+            if pending_event.get("delivery_status") not in ("pending", "charts_pending"):
+                continue
+            pending_direction = str(pending_event.get("direction") or "").lower()
+            if pending_direction not in ("bullish", "bearish"):
+                continue
+            pending_gate = _btc_final_signal_gate(market_client, pending_direction)
+            if pending_gate.get("allowed") is True:
+                allowed_pending_ids.add(str(pending_event.get("signal_id") or ""))
+    _deliver_pending_signal_events(
+        events, token, repository, allowed_signal_ids=allowed_pending_ids,
+    )
     if not engine2_handoff_is_fresh(document):
         paused_status = {
             "schema_version": "nexus.engine3.status.v1",
