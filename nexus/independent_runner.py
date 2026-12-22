@@ -1978,7 +1978,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
 
     # An empty or closed Engine 2 handoff disables Engine 3 immediately:
     # no market client, archive price scan, pending delivery, or entry planning.
-    if not candidates or btc_gate.get("active") is not True:
+    handoff_fresh = engine2_handoff_is_fresh(document)
+    if not candidates or btc_gate.get("active") is not True or not handoff_fresh:
         state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
         state = state if isinstance(state, dict) else {}
         inactive_state = {
@@ -2002,8 +2003,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "setup_ready_count": 0, "waiting_confirmation_count": 0,
             "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": 0, "plans": [],
-            "reason": "no_active_engine2_candidates" if btc_gate.get("active") is True
-                      else "btc_market_window_closed",
+            "reason": (
+                "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
+                else "btc_market_window_closed" if btc_gate.get("active") is not True
+                else "engine2_handoff_stale"
+            ),
         }
         _save_engine3_status_if_due(
             inactive_status, token, repository,
@@ -2896,6 +2900,19 @@ def main() -> int:
                 should_run = False
                 print("engine2: waiting for a new Engine 1 snapshot; no stale/repeated selection cycle.", flush=True)
         try:
+            if should_run and args.engine == "engine3" and not args.once:
+                engine2_snapshot, _ = load_json(ENGINE2_PATH, token, repository, default={})
+                engine2_snapshot = engine2_snapshot if isinstance(engine2_snapshot, dict) else {}
+                active_list = engine2_snapshot.get("selected_top_20") or []
+                gate = engine2_snapshot.get("btc_gate") or {}
+                if (gate.get("active") is not True or not active_list
+                        or not engine2_handoff_is_fresh(engine2_snapshot)):
+                    # Publish the inactive state once, then end this continuous
+                    # session. The workflow restart guard will not relaunch it
+                    # until Engine 2 publishes a fresh, permitted non-empty list.
+                    run_engine3_cycle(token, repository)
+                    print("engine3: stopped; Engine 2 window closed, stale, or list empty.", flush=True)
+                    break
             if should_run:
                 run_once(args.engine, token, repository)
                 if args.engine == "engine2" and observed_generation is not None:
