@@ -202,24 +202,26 @@ def send_report(text: str, include_menu: bool = True, reply_markup: dict[str, An
 
 
 def _market_window_button_state() -> tuple[str, str, str]:
-    """Return a fail-closed color, label, and explanation from the latest Engine 3 gate."""
+    """Return a fail-closed color and label from the latest Engine 2 decision."""
     try:
         if not GITHUB_TOKEN or not os.environ.get("GITHUB_REPOSITORY"):
-            return "⚪", "پنجره بسته | وضعیت نامشخص", "دسترسی خواندن snapshot موجود نیست؛ پنجره برای ایمنی بسته است."
-        status = github_read_json("data/engine3_status.json")
-        age = _timestamp_age_seconds(status.get("checked_at"))
-        if age is None or age < -5 * 60 or age > 5 * 60:
-            return "⚪", "پنجره بسته | داده نامعتبر/قدیمی", "وضعیت موتور سوم قدیمی یا زمان آن نامعتبر است؛ مجوز بازار بسته در نظر گرفته می‌شود."
+            return "⚪", "پنجره بسته | وضعیت نامشخص", "دسترسی خواندن snapshot موتور دوم موجود نیست؛ پنجره برای ایمنی بسته است."
+        status = github_read_json("data/engine2_candidates.json")
+        age = _timestamp_age_seconds(status.get("generated_at"))
+        if (age is None or age < -5 * 60 or age > 15 * 60
+                or status.get("source_engine1_fresh") is not True):
+            return "⚪", "پنجره بسته | داده نامعتبر/قدیمی", "آخرین snapshot موتور دوم یا ورودی موتور اول قدیمی/نامعتبر است؛ مجوز بازار بسته در نظر گرفته می‌شود."
         gate = status.get("btc_gate") or {}
         direction = str(gate.get("direction") or "").lower()
         if gate.get("active") is True and direction == "bullish":
-            return "🟢", "پنجره باز | BUY مجاز", "هر سه شرط مجوز BTC در آخرین وضعیت موتور سوم تأیید شده‌اند؛ جهت مجاز BUY است."
+            return "🟢", "پنجره باز | BUY مجاز", "هر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز BUY است."
         if gate.get("active") is True and direction == "bearish":
-            return "🔴", "پنجره باز | SELL مجاز", "هر سه شرط مجوز BTC در آخرین وضعیت موتور سوم تأیید شده‌اند؛ جهت مجاز SELL است."
-        reason = str(status.get("reason") or gate.get("reason") or "شرایط سه‌گانه مجوز کامل نیست")
+            return "🔴", "پنجره باز | SELL مجاز", "هر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز SELL است."
+        reasons = gate.get("rejection_reasons") or []
+        reason = ", ".join(str(item) for item in reasons) or "حداقل یکی از سه شرط مجوز کامل نیست"
         return "⚪", "پنجره بسته | بدون جهت مجاز", f"مجوز بازار بسته است: {reason}"
     except Exception as exc:
-        return "⚪", "پنجره بسته | وضعیت نامشخص", f"خواندن آخرین وضعیت مجوز ناموفق بود؛ برای ایمنی پنجره بسته است. خطا: {type(exc).__name__}"
+        return "⚪", "پنجره بسته | وضعیت نامشخص", f"خواندن آخرین snapshot موتور دوم ناموفق بود؛ برای ایمنی پنجره بسته است. خطا: {type(exc).__name__}"
 
 
 def send_market_window_status() -> None:
@@ -227,7 +229,7 @@ def send_market_window_status() -> None:
     send_report(
         "🔐 NEXUS SMC | وضعیت آخرین پنجره مجاز بازار\n"
         f"{icon} {label}\n{explanation}\n"
-        "منبع: آخرین snapshot موتور سوم؛ داده قدیمی یا نامعتبر هرگز مجوز باز محسوب نمی‌شود."
+        "منبع: آخرین snapshot موتور دوم؛ داده قدیمی یا نامعتبر هرگز مجوز باز محسوب نمی‌شود."
     )
 
 
