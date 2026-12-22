@@ -2012,6 +2012,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # An empty or closed Engine 2 handoff disables Engine 3 immediately:
     # no market client, archive price scan, pending delivery, or entry planning.
     handoff_fresh = engine2_handoff_is_fresh(document)
+    if not handoff_fresh and (document.get("source_engine1_fresh") is True
+                              or btc_gate.get("active") is True):
+        document = _close_engine2_handoff_from_engine3(
+            document, token, repository, "engine2_handoff_stale",
+        )
+        btc_gate = document.get("btc_gate") or {}
+        candidates = []
     if not candidates or btc_gate.get("active") is not True or not handoff_fresh:
         state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
         state = state if isinstance(state, dict) else {}
@@ -2052,20 +2059,51 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         }, ensure_ascii=False), flush=True)
         return
     market_client = KrakenPublicClient()
-    _update_signal_archive_price_checkpoints(
-        archive_events, market_client, token, repository, archive_cleared_at
-    )
     live_cycle_gate = None
     if candidates and engine2_handoff_is_fresh(document):
         live_cycle_gate = _engine3_live_market_window(market_client, btc_gate)
         if live_cycle_gate.get("allowed") is not True:
-            candidates = []
-            btc_gate = dict(btc_gate)
-            btc_gate.update({
-                "active": False,
-                "live_final_check": live_cycle_gate,
-                "rejection_reasons": [str(live_cycle_gate.get("reason") or "btc_live_market_window_closed")],
-            })
+            reason = str(live_cycle_gate.get("reason") or "btc_live_market_window_closed")
+            document = _close_engine2_handoff_from_engine3(
+                document, token, repository, reason, live_cycle_gate,
+            )
+            state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
+            state = state if isinstance(state, dict) else {}
+            inactive_state = {
+                "schema_version": "nexus.engine3.state.v1",
+                "updated_at": utc_now().isoformat(),
+                "resolved_candidates": state.get("resolved_candidates") or {},
+                "candidate_windows": {},
+            }
+            _save_engine3_state_if_changed(
+                inactive_state, state, token, repository,
+                "Disable NEXUS Engine 3 after live BTC market-window closure",
+            )
+            inactive_status = {
+                "schema_version": "nexus.engine3.status.v1",
+                "checked_at": utc_now().isoformat(),
+                "source_engine2_generated_at": document.get("generated_at"),
+                "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+                "btc_gate": document.get("btc_gate") or {},
+                "market_context": document.get("market_context") or {},
+                "candidate_count": 0, "paused_candidate_count": 0,
+                "setup_ready_count": 0, "waiting_confirmation_count": 0,
+                "planned_level_count": 0, "signal_count": 0,
+                "pending_delivery_count": 0, "plans": [],
+                "reason": reason,
+            }
+            _save_engine3_status_if_due(
+                inactive_status, token, repository,
+                "Stop NEXUS Engine 3 immediately after live BTC gate closes",
+            )
+            print(json.dumps({
+                "engine": "engine3", "status": "inactive",
+                "reason": reason, "candidate_count": 0,
+            }, ensure_ascii=False), flush=True)
+            return
+    _update_signal_archive_price_checkpoints(
+        archive_events, market_client, token, repository, archive_cleared_at
+    )
     # Do not deliver a previously queued signal after any BTC market-window
     # condition has closed or changed. Recheck live SMC, directional fatigue,
     # and RSI/signal alignment for each queued signal before Telegram delivery.
