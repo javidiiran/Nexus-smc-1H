@@ -985,19 +985,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "margin_loss_within_30pct": margin_loss is None or margin_loss <= 30.0,
         "one_hour_trend_supports_direction": bool(higher_timeframe_ok),
     }
-    if not asset_1h_trend_aligned:
-        result.update({
-            "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
-            "reason": "روند زنده و طبقه‌بندی‌شده یک‌ساعته ارز هم‌جهت نیست؛ تا تأیید هم‌جهتی، صدور سیگنال متوقف است.",
-        })
-    elif not asset_4h_trend_aligned:
-        result.update({
-            "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
-            "reason": "روند چهارساعته ارز هم‌جهت با جهت سیگنال نیست؛ تأیید ورود متوقف است.",
-        })
-    elif not trigger15["confirmed"]:
+    if not trigger15["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
                        "reason": "در انتظار تغییر رنگ میله‌های MACD در ۵ کندل بسته‌شده اخیر ۱۵ دقیقه با شرط خط صفر و رنگ مخصوص جهت."})
     elif not align5["confirmed"]:
@@ -1016,22 +1004,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     # setup planner here: its separate volume and limit-touch gates duplicated
     # older entry rules and could veto a valid current trigger sequence.
     result["entry_setup_confirmed"] = bool(
-        higher_timeframe_ok and trigger15.get("confirmed")
-        and align5.get("confirmed") and macd1.get("confirmed")
+        trigger15.get("confirmed") and align5.get("confirmed") and macd1.get("confirmed")
     )
-    if not asset_1h_trend_aligned:
-        result.update({
-            "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
-            "reason": "روند یک‌ساعته ارز با جهت نامزد هم‌جهت نیست.",
-        })
-    elif not asset_4h_trend_aligned:
-        result.update({
-            "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
-            "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست.",
-        })
-    elif not trigger15.get("confirmed"):
+    if not trigger15.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_15m_macd_color_transition",
@@ -1485,11 +1460,11 @@ class EntryTradePlanner:
             "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "Engine2 requires asset 1H and 4H direction alignment; Engine3 revalidates the live 1H direction before signal issuance",
+                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "Latest BTC 30m SMC breakout from the current Engine2 handoff is the sole market direction permission; asset 1H/4H trend alignment is not a signal gate",
                 "reversal_confirmation": "strict_ordered_MACD_histogram_color_transition: 15M light_red_to_dark_red_below_zero_for_BUY_or_light_green_to_dark_green_above_zero_for_SELL; then_same_5M_transition_within_last_5_closed_candles_with_latest_dark_bar; then_same_1M_transition_within_last_5_closed_candles_with_latest_dark_bar; each_stage_requires_latest_dark_bar; 90_minute_deadline_from_15M_pass",
                 "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
                 "entry_setups": ["15m_MACD_color_transition", "5m_MACD_color_transition", "1m_MACD_color_transition"],
-                "entry_confluence_minimum": "asset 1H and 4H trends aligned at Engine 2 admission; 15M directional trigger in last seven closed candles; 5M directional trigger in last seven closed candles; 1M EMA9 directional trend alignment only; volume is a modest 0.65x floor on the 15M trigger",
+                "entry_confluence_minimum": "15M MACD color transition, then 5M transition, then 1M transition; asset 1H/4H trend alignment is informational only; BTC direction comes from latest 30m SMC breakout",
                 "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
                 "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
