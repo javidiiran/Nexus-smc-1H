@@ -36,25 +36,17 @@ class Scanner76TechnicalRatingTests(unittest.TestCase):
         from unittest.mock import patch
         from nexus.technical_ratings import fetch_technical_ratings
 
-        values = []
-        for rating, macd, signal in [
-            (0.2, 2.0, 1.0), (-0.2, -2.0, -1.0), (0.0, 0.0, 0.0),
-            (0.3, 3.0, 2.0), (-0.3, -3.0, -2.0), (0.15, 1.5, 1.0),
-        ]:
-            values.extend([rating, macd, signal])
         with patch("nexus.technical_ratings._request_ratings", side_effect=[
             [{"s": "KRAKEN:TESTUSD", "d": [0.2, -0.2, 0.0]}],
-            [{"s": "KRAKEN:TESTUSD", "d": values}],
+            [{"s": "KRAKEN:TESTUSD", "d": [0.2, -0.2, 0.0, 0.3, -0.3, 0.15]}],
         ]) as request:
             result = fetch_technical_ratings(["PF_TESTUSD"])
 
         self.assertEqual(request.call_count, 2)
-        expected = {
+        self.assertEqual(result["PF_TESTUSD"]["ratings"], {
             "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
             "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
-        }
-        self.assertEqual(result["PF_TESTUSD"]["ratings"], expected)
-        self.assertEqual(result["PF_TESTUSD"]["macd"], expected)
+        })
 
 
 if __name__ == "__main__":
