@@ -70,7 +70,13 @@ def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
                     str(data.get("description") or data),
                 )
             result = data["result"]
-            if method == "sendMessage" and payload.get("reply_markup"):
+            markup = payload.get("reply_markup") or {}
+            has_window_button = any(
+                button.get("callback_data") == "market_window_status"
+                for row in markup.get("inline_keyboard", [])
+                for button in row
+            ) if isinstance(markup, dict) else False
+            if method == "sendMessage" and has_window_button:
                 _remember_telegram_menu_message(result)
             if method == "sendMessage":
                 archive_telegram_delivery(
