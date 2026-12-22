@@ -52,7 +52,7 @@ class EngineThreeTests(unittest.TestCase):
             bars = [candle(i * step, 100.0) for i in range(60)]
             # A valid BUY pair ending six candles ago is still inside the last seven.
             hist = [2.0] * 60
-            hist[-7], hist[-6] = -4.0, -3.0
+            hist[-8], hist[-7] = -4.0, -3.0
             with self.subTest(timeframe=timeframe, age=6):
                 with patch("nexus.engine3._macd_histogram_series", return_value=hist):
                     result = _macd_two_tip_slope_filter(bars, "bullish", timeframe)
@@ -60,7 +60,7 @@ class EngineThreeTests(unittest.TestCase):
                 self.assertEqual(result["trigger_age_closed_candles"], 6)
             # The same valid slope ending seven candles ago is outside the window.
             hist = [2.0] * 60
-            hist[-8], hist[-7] = -4.0, -3.0
+            hist[-9], hist[-8] = -4.0, -3.0
             with self.subTest(timeframe=timeframe, age=7):
                 with patch("nexus.engine3._macd_histogram_series", return_value=hist):
                     result = _macd_two_tip_slope_filter(bars, "bullish", timeframe)
