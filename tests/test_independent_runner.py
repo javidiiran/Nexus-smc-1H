@@ -1765,6 +1765,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "candidate-1",
             "symbol": "PF_TESTUSD",
             "direction": "bullish",
+            "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
             "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
             "last_selected_at": (now - timedelta(minutes=25)).isoformat(),
@@ -1940,6 +1941,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "smc_breakout"}}, "engine2"),
                 ({"events": []}, "archive"),
                 ({"events": []}, "pending"),
+                ({"events": []}, "archive-current"),
                 ({"resolved_candidates": {}}, "state"),
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
