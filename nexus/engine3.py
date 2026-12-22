@@ -1307,7 +1307,6 @@ class EntryTradePlanner:
             plan["lower_timeframe_data_fetch_failed"] = {
                 "5m": symbol in fail_5m, "1m": symbol in fail_1m,
             }
-            plan["hourly_fatigue_guard"] = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard")
             plan["candidate_score"] = candidate.get("score")
             plan["candidate_phase"] = candidate.get("phase")
             plan["daily_mover_top10_aligned"] = candidate.get("daily_mover_top10_aligned", False)
