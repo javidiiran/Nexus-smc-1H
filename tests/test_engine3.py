@@ -630,7 +630,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertTrue(result["asset_1h_trend_aligned"])
 
 
-    def test_staged_entry_waits_when_live_asset_1h_trend_is_not_aligned(self):
+    def test_live_asset_1h_trend_is_diagnostic_not_an_entry_hard_gate(self):
         candles = [candle(self.now - (70-i)*60000, 100+i*0.1) for i in range(70)]
         confirmed = {"confirmed": True, "score": 1, "checks": {}, "volume_ratio": 0.8}
         with patch("nexus.engine3._closed_candles", return_value=candles), \
@@ -656,10 +656,10 @@ class EngineThreeTests(unittest.TestCase):
                 candles, candles, candles, candles, self.now
             )
         self.assertFalse(result["asset_1h_trend_aligned"])
-        self.assertEqual(result["signal_gate_status"], "waiting_for_asset_1h_trend_alignment")
+        self.assertNotEqual(result["signal_gate_status"], "waiting_for_asset_1h_trend_alignment")
 
 
-    def test_staged_entry_waits_when_asset_4h_confirmation_is_not_aligned(self):
+    def test_asset_4h_confirmation_is_diagnostic_not_an_entry_hard_gate(self):
         candles = [candle(self.now - (70-i)*60000, 100+i*0.1) for i in range(70)]
         confirmed = {"confirmed": True, "score": 1, "checks": {}, "volume_ratio": 0.8}
         with patch("nexus.engine3._closed_candles", return_value=candles), \
@@ -686,7 +686,7 @@ class EngineThreeTests(unittest.TestCase):
             )
         self.assertTrue(result["asset_1h_trend_aligned"])
         self.assertFalse(result["asset_4h_trend_aligned"])
-        self.assertEqual(result["signal_gate_status"], "waiting_for_asset_4h_trend_alignment")
+        self.assertNotEqual(result["signal_gate_status"], "waiting_for_asset_4h_trend_alignment")
 
 
     def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
