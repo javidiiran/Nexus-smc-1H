@@ -21,8 +21,9 @@ class TelegramControllerTests(unittest.TestCase):
                     "selected_top_20": [{"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}],
                     "active_candidates": [{"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}],
                     "selected_count": 1}
-        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {"direction": "bullish"}}}},
-                   "assets": {}}
+        context = {"btc": {"regime_analysis": {"timeframes": {"1h": {"direction": "bullish"}}},
+                            "smc_30m_latest_breakout": {"status": "ok", "direction": "bullish", "color": "green",
+                                "event": {"direction": "bullish", "color": "green"}}}, "assets": {}}
         with (
             patch("telegram_controller.github_read_json", return_value=document),
             patch("telegram_controller._load_matching_engine1_context", return_value=context),
