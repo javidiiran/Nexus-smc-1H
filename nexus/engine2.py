@@ -138,11 +138,21 @@ class TrendIntelligenceEngine:
         )
         daily_selected = daily_order[:10]
         daily_keys = {x["source_key"] for x in daily_selected}
-        six_hour_order = sorted(
-            [x for x in eligible if x["source_key"] not in daily_keys
-             and directional_rank(x, "change_6h_pct")[0]],
+        # Marker membership is ranked independently for each timeframe.
+        # A coin can legitimately belong to both top tens and must show both circles.
+        six_hour_order_all = sorted(
+            [x for x in eligible if directional_rank(x, "change_6h_pct")[0]],
             key=lambda x: directional_rank(x, "change_6h_pct"), reverse=True,
         )
+        six_hour_top10_keys = {x["source_key"] for x in six_hour_order_all[:10]}
+        daily_top10_keys = {x["source_key"] for x in daily_selected}
+        for item in evaluations:
+            item["daily_mover_top10_aligned"] = item["source_key"] in daily_top10_keys
+            item["six_hour_mover_top10_aligned"] = item["source_key"] in six_hour_top10_keys
+
+        # Preserve the existing 20-slot composition: first ten daily movers,
+        # then ten additional 6H movers not already included in the daily ten.
+        six_hour_order = [x for x in six_hour_order_all if x["source_key"] not in daily_keys]
         six_hour_selected = six_hour_order[:10]
         selected = daily_selected + six_hour_selected
         selected_keys = {x["source_key"] for x in selected}
