@@ -136,139 +136,63 @@ def _macd_color_transition_filter(
     candles: list[dict], direction: str, timeframe: str, lookback_bars: int = 5,
     require_latest_dark: bool = False,
 ) -> dict[str, Any]:
-    """Confirm a dark latest bar plus at least one matching light bar in the lookback.
+    """Confirm direction from the slope between the tips of the last two closed MACD histogram bars.
 
-    BUY: latest closed histogram bar is dark red (below zero and falling),
-    and at least one of the last N closed bars is light red (below zero and
-    rising). SELL is the inverse. The light bar may appear anywhere in the
-    lookback; it does not need to be adjacent to the latest bar.
+    BUY requires the latest histogram tip to be above the previous tip.
+    SELL requires the latest histogram tip to be below the previous tip.
+    Histogram color and zero-line position are deliberately irrelevant.
     """
-    side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
-    count = max(1, int(lookback_bars))
     empty = {
         "confirmed": False, "timeframe": timeframe, "direction": direction,
-        "lookback_closed_candles": count, "color_transition": None, "score": 0,
+        "lookback_closed_candles": 2, "color_transition": None, "score": 0,
         "trigger_candle_time_ms": None, "light_bar_time_ms": None,
         "histogram": None, "histogram_previous": None, "checks": {},
+        "slope": None, "slope_direction": "flat",
     }
-    if side is None or len(candles) < 36:
+    if direction not in ("bullish", "bearish") or len(candles) < 36:
         return {**empty, "reason": "insufficient_closed_candles_or_invalid_direction"}
     histogram = _macd_histogram_series(candles)
-    if len(histogram) < 3:
+    if len(histogram) < 2:
         return {**empty, "reason": "macd_histogram_warmup_incomplete"}
 
-    offset = len(candles) - len(histogram)
-    if not require_latest_dark:
-        first_current = max(2, len(histogram) - count)
-        for index in range(len(histogram) - 1, first_current - 1, -1):
-            older, previous, current = (
-                float(histogram[index - 2]), float(histogram[index - 1]), float(histogram[index])
-            )
-            previous_color = (
-                previous < 0 and previous > older if side == "long"
-                else previous > 0 and previous < older
-            )
-            current_color = (
-                current < 0 and current < previous if side == "long"
-                else current > 0 and current > previous
-            )
-            if previous_color and current_color:
-                candle_index = offset + index
-                raw_time = candles[candle_index].get("time")
-                try:
-                    stamp = int(float(raw_time))
-                    if stamp < 10_000_000_000:
-                        stamp *= 1000
-                except (TypeError, ValueError, OverflowError):
-                    stamp = None
-                return {
-                    "confirmed": True, "timeframe": timeframe, "direction": direction,
-                    "lookback_closed_candles": count,
-                    "color_transition": "light_red_to_dark_red" if side == "long" else "light_green_to_dark_green",
-                    "zero_line_side": "below_zero" if side == "long" else "above_zero",
-                    "trigger_candle_time_ms": stamp,
-                    "trigger_candle_close_time_ms": (
-                        stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
-                        if stamp is not None else None
-                    ),
-                    "histogram_previous": previous, "histogram": current, "score": 1,
-                    "checks": {"previous_bar_light_color": True, "current_bar_dark_color": True},
-                    "reason": "ordered_macd_histogram_color_transition_confirmed",
-                }
-        return {
-            **empty, "histogram_previous": float(histogram[-2]),
-            "histogram": float(histogram[-1]),
-            "checks": {"required_color_transition": False},
-            "reason": "required_macd_histogram_color_transition_not_found_in_last_five_closed_candles",
-        }
-
-    latest_previous, latest = float(histogram[-2]), float(histogram[-1])
-    # The latest closed bar must be LIGHT in the signal direction:
-    # BUY: light red (below zero, rising); SELL: light green (above zero, falling).
-    latest_is_light = (
-        latest < 0 and latest > latest_previous
-        if side == "long" else latest > 0 and latest < latest_previous
-    )
-    latest_on_correct_side = latest < 0 if side == "long" else latest > 0
-    first_lookback_index = max(1, len(histogram) - count)
-    dark_index = None
-    for index in range(len(histogram) - 1, first_lookback_index - 1, -1):
-        previous, current = float(histogram[index - 1]), float(histogram[index])
-        is_dark = (
-            current < 0 and current < previous
-            if side == "long" else current > 0 and current > previous
-        )
-        if is_dark:
-            dark_index = index
-            break
-
-    checks = {
-        "last_closed_bar_is_light_in_signal_direction": bool(latest_is_light),
-        "last_closed_bar_on_correct_zero_line_side": bool(latest_on_correct_side),
-        "matching_dark_bar_found_in_last_n_closed_candles": dark_index is not None,
-        "lookback_closed_candles_checked": min(count, len(histogram) - 1),
-    }
-    if not latest_is_light:
-        return {
-            **empty, "histogram_previous": latest_previous, "histogram": latest,
-            "checks": checks,
-            "reason": "latest_closed_bar_is_not_light_in_signal_direction",
-        }
-    if dark_index is None:
-        return {
-            **empty, "histogram_previous": latest_previous, "histogram": latest,
-            "checks": checks,
-            "reason": "no_matching_dark_bar_in_last_n_closed_candles",
-        }
-
-    def _timestamp_ms(candle_index: int) -> int | None:
-        raw_time = candles[candle_index].get("time")
-        try:
-            stamp = int(float(raw_time))
-            return stamp * 1000 if stamp < 10_000_000_000 else stamp
-        except (TypeError, ValueError, OverflowError):
-            return None
-
-    latest_candle_index = offset + len(histogram) - 1
-    dark_candle_index = offset + dark_index
-    trigger_stamp = _timestamp_ms(latest_candle_index)
-    dark_stamp = _timestamp_ms(dark_candle_index)
+    previous, latest = float(histogram[-2]), float(histogram[-1])
+    slope = latest - previous
+    rising = slope > 0
+    falling = slope < 0
+    confirmed = rising if direction == "bullish" else falling
+    candle_index = len(candles) - 1
+    raw_time = candles[candle_index].get("time")
+    try:
+        stamp = int(float(raw_time))
+        if stamp < 10_000_000_000:
+            stamp *= 1000
+    except (TypeError, ValueError, OverflowError):
+        stamp = None
+    duration_seconds = {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0)
     return {
-        "confirmed": True, "timeframe": timeframe, "direction": direction,
-        "lookback_closed_candles": count,
-        "color_transition": "dark_red_in_lookback_plus_latest_light_red" if side == "long"
-                            else "dark_green_in_lookback_plus_latest_light_green",
-        "zero_line_side": "below_zero" if side == "long" else "above_zero",
-        "trigger_candle_time_ms": trigger_stamp,
+        **empty,
+        "confirmed": bool(confirmed),
+        "color_transition": "two_bar_tip_slope_up" if rising else "two_bar_tip_slope_down" if falling else "flat",
+        "trigger_candle_time_ms": stamp if confirmed else None,
         "trigger_candle_close_time_ms": (
-            trigger_stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
-            if trigger_stamp is not None else None
+            stamp + duration_seconds * 1000 if stamp is not None and confirmed else None
         ),
-        "light_bar_time_ms": trigger_stamp,
-        "dark_bar_time_ms": dark_stamp,
-        "histogram_previous": latest_previous, "histogram": latest, "score": 1,
-        "checks": checks,
-        "reason": "latest_light_bar_and_matching_dark_bar_in_lookback_confirmed",
+        "histogram_previous": previous,
+        "histogram": latest,
+        "slope": slope,
+        "slope_direction": "up" if rising else "down" if falling else "flat",
+        "score": 1 if confirmed else 0,
+        "checks": {
+            "last_two_closed_histogram_tips_available": True,
+            "line_between_last_two_tips_rises": rising,
+            "line_between_last_two_tips_falls": falling,
+            "zero_line_position_ignored": True,
+            "histogram_color_ignored": True,
+        },
+        "reason": (
+            "last_two_closed_histogram_tips_slope_confirmed"
+            if confirmed else "last_two_closed_histogram_tips_slope_not_in_signal_direction"
+        ),
     }
 
 def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
