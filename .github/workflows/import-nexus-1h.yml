@@ -1,0 +1,42 @@
+name: One-time full Nexus-1H import
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/import-nexus-1h.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: nexus-smc-1h-full-import
+  cancel-in-progress: false
+jobs:
+  replace:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout destination
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Clone current Nexus-1H source
+        run: |
+          git clone --depth 1 --branch main https://github.com/javidiiran/Nexus-1H.git /tmp/nexus-source
+          echo "SOURCE_COMMIT=$(git -C /tmp/nexus-source rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Replace destination contents with complete source snapshot
+        run: |
+          rsync -a --delete --exclude='.git' /tmp/nexus-source/ ./
+          test -f main.py
+          test -d nexus
+          test -d .github/workflows
+          echo "Imported source commit: $SOURCE_COMMIT"
+          echo "Imported tracked files: $(find . -type f ! -path './.git/*' | wc -l)"
+      - name: Commit and push replacement
+        env:
+          SOURCE_COMMIT: ${{ env.SOURCE_COMMIT }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Replace Nexus SMC 1H with full Nexus-1H snapshot ($SOURCE_COMMIT)"
+          git push origin HEAD:main
