@@ -134,6 +134,7 @@ def build_order_blocks(
     kind: str = "internal",
     touch_events: list[dict] | None = None,
     touch_from_index: int = 0,
+    history_blocks: list[tuple[str, OrderBlock]] | None = None,
 ) -> list[tuple[str, OrderBlock]]:
     """
     Port Scanner 10.3 LuxAlgo structure gating, OB extraction, storage,
@@ -228,13 +229,16 @@ def build_order_blocks(
                     range(max(0, pivot_high_index), index),
                     key=lambda item: parsed_low[item],
                 )
-                active.insert(0, OrderBlock(
+                created_block = OrderBlock(
                     parsed_high[source_index],
                     parsed_low[source_index],
                     1,
                     source_index,
                     index,
-                ))
+                )
+                if history_blocks is not None:
+                    history_blocks.append((kind, created_block))
+                active.insert(0, created_block)
                 if len(active) > SMC_MAX_ACTIVE_OBS:
                     active.pop()
 
@@ -251,13 +255,16 @@ def build_order_blocks(
                     range(max(0, pivot_low_index), index),
                     key=lambda item: parsed_high[item],
                 )
-                active.insert(0, OrderBlock(
+                created_block = OrderBlock(
                     parsed_high[source_index],
                     parsed_low[source_index],
                     -1,
                     source_index,
                     index,
-                ))
+                )
+                if history_blocks is not None:
+                    history_blocks.append((kind, created_block))
+                active.insert(0, created_block)
                 if len(active) > SMC_MAX_ACTIVE_OBS:
                     active.pop()
 
@@ -304,6 +311,7 @@ def build_all_smc_boxes(
     candles: list[Candle],
     touch_events: list[dict] | None = None,
     touch_from_index: int = 0,
+    history_blocks: list[tuple[str, OrderBlock]] | None = None,
 ) -> list[tuple[str, OrderBlock]]:
     """Build only the valid Internal and Swing OB boxes; FVG is disabled."""
     boxes: list[tuple[str, OrderBlock]] = []
@@ -312,14 +320,14 @@ def build_all_smc_boxes(
         boxes.extend(build_order_blocks(
             candles,
             SMC_INTERNAL_LENGTH,
-            "internal", touch_events, touch_from_index,
+            "internal", touch_events, touch_from_index, history_blocks,
         ))
 
     if SMC_SWING_ENABLED:
         boxes.extend(build_order_blocks(
             candles,
             SMC_SWING_LENGTH,
-            "swing", touch_events, touch_from_index,
+            "swing", touch_events, touch_from_index, history_blocks,
         ))
 
     return boxes
