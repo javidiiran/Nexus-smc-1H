@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from .market_data import KrakenPublicClient
 from .smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds
 
-WIDTH, HEIGHT = 1200, 1540
+WIDTH, HEIGHT = 1200, 1660
 BG = (13, 19, 30)
 PANEL = (20, 29, 43)
 GRID = (48, 61, 78)
@@ -106,16 +106,30 @@ def _valid(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
+def _macd_histogram(candles: list[dict[str, Any]]) -> list[float]:
+    """Standard MACD(12,26,9) histogram, matching Engine 3's closed-candle logic."""
+    closes = [_num(c, "close") for c in candles]
+    if len(closes) < 36 or any(value is None for value in closes):
+        return []
+    fast, slow = _ema([float(v) for v in closes], 12), _ema([float(v) for v in closes], 26)
+    line = [a - b for a, b in zip(fast[-len(slow):], slow)]
+    signal = _ema(line, 9)
+    offset = len(line) - len(signal)
+    return [line[offset + i] - signal[i] for i in range(len(signal))]
+
+
 def render_asset_chart(
     symbol: str, candles_1h: list[dict[str, Any]],
-    candles_30m: list[dict[str, Any]], candles_15m: list[dict[str, Any]],
+    candles_15m: list[dict[str, Any]], candles_5m: list[dict[str, Any]],
+    candles_1m: list[dict[str, Any]],
 ) -> bytes:
-    """Render 50 hourly candles and 1h/30m/15m indicator panels into one PNG."""
+    """Render 1h price/indicators, five SMC boxes, and 15m/5m/1m MACD histograms."""
     h1 = _valid(candles_1h)[-50:]
-    m30 = _valid(candles_30m)[-50:]
     m15_history = _valid(candles_15m)
     m15 = m15_history[-50:]
-    if len(h1) < 20 or len(m30) < 15 or len(m15) < 15:
+    m5 = _valid(candles_5m)
+    m1 = _valid(candles_1m)
+    if len(h1) < 20 or min(len(m15), len(m5), len(m1)) < 36:
         raise ValueError(f"کندل کافی برای نمودار {symbol} موجود نیست")
     # Use the exact LuxAlgo SMC box builder used by Engine 1/2, not a
     # separate chart-only approximation. Select the five newest active boxes
@@ -141,7 +155,7 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "50 closed 1H candles  •  latest 5 SMC 15M boxes  •  Impulse MACD / RSI", font=small_font, fill=MUTED)
+    draw.text((44, 72), "50 closed 1H candles  •  latest 5 SMC 15M boxes  •  MACD histogram 15M / 5M / 1M", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
@@ -244,15 +258,44 @@ def render_asset_chart(
         draw.line(points(right), fill=YELLOW, width=3)
         draw.text((px1 - 230, top + 2), "━ line   ━ signal", font=small_font, fill=MUTED)
 
+    def histogram_panel(top: int, bottom: int, title: str, candles: list[dict[str, Any]]):
+        draw.rounded_rectangle((28, top - 8, WIDTH - 24, bottom + 8), radius=16, fill=PANEL)
+        draw.text((48, top), title, font=label_font, fill=TEXT)
+        values = _macd_histogram(candles)[-50:]
+        px0, px1 = 62, WIDTH - 42
+        chart_top, chart_bottom = top + 34, bottom - 10
+        if len(values) < 3:
+            draw.text((px0, chart_top + 20), "MACD data unavailable", font=small_font, fill=MUTED)
+            return
+        max_abs = max(max(abs(v) for v in values), 1e-12)
+        zero_y = (chart_top + chart_bottom) // 2
+        draw.line((px0, zero_y, px1, zero_y), fill=TEXT, width=1)
+        step = (px1 - px0) / len(values)
+        bar_w = max(3, int(step * 0.66))
+        light_green = (116, 224, 169)
+        light_red = (255, 145, 153)
+        for i, value in enumerate(values):
+            previous = values[i - 1] if i else value
+            if value > 0:
+                color = GREEN if value >= previous else light_green
+            elif value < 0:
+                color = RED if value <= previous else light_red
+            else:
+                color = MUTED
+            height = int(abs(value) / max_abs * ((chart_bottom - chart_top) * 0.43))
+            cx = int(px0 + (i + 0.5) * step)
+            y = zero_y - height if value >= 0 else zero_y + height
+            draw.rectangle((cx - bar_w // 2, min(y, zero_y), cx + bar_w // 2,
+                            max(y, zero_y) + (1 if height == 0 else 0)), fill=color)
+
     h1_line, h1_signal = _impulse_pair(h1)
     rsi, rsi_signal = _rsi_pair(h1)
-    m30_line, m30_signal = _impulse_pair(m30)
-    m15_line, m15_signal = _impulse_pair(m15)
     panel(650, 825, "1H  •  IMPULSE MACD  (line / signal)", h1_line, h1_signal)
     panel(855, 1030, "1H  •  RSI 14  (RSI / signal)", rsi, rsi_signal, (0, 100))
-    panel(1060, 1235, "30M  •  IMPULSE MACD  (line / signal)", m30_line, m30_signal)
-    panel(1265, 1440, "15M  •  IMPULSE MACD  (line / signal)", m15_line, m15_signal)
-    draw.text((44, 1490), "Impulse MACD: ZLEMA(34) - SMMA(34), signal SMA(9)  |  RSI: 14, signal SMA(9)",
+    histogram_panel(1050, 1220, "15M  •  MACD HISTOGRAM  (12, 26, 9)", m15)
+    histogram_panel(1235, 1405, "5M  •  MACD HISTOGRAM  (12, 26, 9)", m5)
+    histogram_panel(1420, 1590, "1M  •  MACD HISTOGRAM  (12, 26, 9)", m1)
+    draw.text((44, 1625), "MACD histogram: EMA(12) - EMA(26) - EMA(9) signal  |  four colors show zero-line side and momentum direction",
               font=small_font, fill=MUTED)
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
@@ -266,11 +309,11 @@ def fetch_asset_chart(
     from .engine1 import _closed_candles
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     h1 = _closed_candles(client.get_candles(symbol, "1h", 72), 3600, now_ms)
-    m30 = _closed_candles(client.get_candles(symbol, "30m", 36), 1800, now_ms)
-    # 72 hours of 15m history (about 288 closed candles) are used to select
-    # the five newest confirmed SMC boxes for every requested asset.
+    # Closed candles only; 72h of 15m history also feeds the five newest SMC boxes.
     m15 = _closed_candles(client.get_candles(symbol, "15m", 72), 900, now_ms)
-    return render_asset_chart(symbol, h1, m30, m15)
+    m5 = _closed_candles(client.get_candles(symbol, "5m", 36), 300, now_ms)
+    m1 = _closed_candles(client.get_candles(symbol, "1m", 12), 60, now_ms)
+    return render_asset_chart(symbol, h1, m15, m5, m1)
 
 
 def fetch_asset_charts(
