@@ -375,6 +375,7 @@ def build_entry_report(
     result: dict[str, Any],
     six_tf: dict[str, dict[str, Any]] | None = None,
     market_context: dict[str, Any] | None = None,
+    compact: bool = False,
 ) -> str:
     plans = list(result.get("plans") or [])
     btc_hourly = (((((market_context or {}).get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {})
@@ -408,6 +409,8 @@ def build_entry_report(
                 f" | ۱M {'✓' if passed_1m else '✗'}"
             )
         lines.append("")
+    if compact:
+        return "\n".join(lines)
     lines.extend([
         f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | ردیف‌های برنامه: {len(plans)} | ورود+حدضرر: {result.get('planned_level_count', 0)}/{len(plans)} | هدف ساختاری: {result.get('structural_target_count', 0)}/{len(plans)} | برنامه کامل: {result.get('fully_planned_count', 0)}/{len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
         f"جهت یک‌ساعته BTC: {hourly_direction} | صدور سیگنال علاوه بر مجوز همین جهت، به هم‌جهتی روند ۱H و ۴H خود ارز، تریگر ۱۵M و ۵M در هفت کندل بسته اخیر و هم‌جهتی روند ۱M وابسته است.",
