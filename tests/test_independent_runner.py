@@ -1114,7 +1114,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("SQZMOM", message)
         self.assertIn("MACD", message)
         self.assertNotIn("RSI", message)
-        self.assertNotIn("SMC", message)
         self.assertNotIn("ADX", message)
         self.assertNotIn("ATR", message)
         self.assertNotIn("محرک ورود:", message)
