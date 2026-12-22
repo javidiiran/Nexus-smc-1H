@@ -2463,7 +2463,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                         "1m_macd_alignment": bool((archived_event.get("1m_macd_alignment") or {}).get("confirmed")),
                         "btc_30m_smc_gate_active": bool(archived_btc_gate.get("active")),
                         "btc_30m_smc_gate_direction": archived_btc_gate.get("direction"),
-                        "btc_hourly_fatigue_blocked": bool(((archived_btc_check.get("hourly_fatigue_guard") or {}).get("blocked"))),
                         "btc_direction_matches": bool(archived_btc_check.get("allowed")),
                         "structural_target_available": bool(archived_targets),
                         "protective_stop_available": isinstance(archived_stop, (int, float)),
