@@ -652,6 +652,18 @@ def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
     return [f"— {title} —", format_asset_summary(item)]
 
 
+def _format_rsi14_1h(title: str, snapshot: dict[str, Any]) -> list[str]:
+    """Report the latest closed-candle RSI(14) from the 1H market snapshot."""
+    timeframes = snapshot.get("timeframes") or {}
+    hourly = timeframes.get("1h") or {}
+    value = hourly.get("rsi14")
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(float(value)):
+        return [f"RSI(14) یک‌ساعته {title}: ناموجود"]
+    value = float(value)
+    status = "اشباع خرید" if value > 70 else "اشباع فروش" if value < 30 else "محدوده میانی"
+    return [f"RSI(14) یک‌ساعته {title}: {value:.1f} ({status})"]
+
+
 def _btc_30m_breakout_notification(context: dict[str, Any]) -> str:
     """Format one confirmed BTC 30m SMC breakout; reporting only, no scan control."""
     btc = context.get("btc") or {}
@@ -1349,6 +1361,10 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز نهایی BTC (شکست SMC نیم‌ساعته + خستگی ۱H): {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی: {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('status', 'نامشخص')} {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('score', '')}",
     ]
+    lines.extend(_format_rsi14_1h(
+        f"ارز {event.get('symbol') or 'سیگنال'}", event.get("asset_market") or {},
+    ))
+    lines.extend(_format_rsi14_1h("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
     lines.append("این پیام سیگنال تحلیلی است؛ هیچ سفارش معاملاتی به صرافی ارسال نشده است.")
@@ -2253,7 +2269,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "btc_final_check": plan.get("btc_final_check") or {},
             "btc_market": _market_snapshot(document.get("market_context") or {}, BTC_SYMBOL, prices),
             "gold_market": _market_snapshot(document.get("market_context") or {}, "PF_XAUTUSD", prices),
-            "asset_market": _candidate_market_snapshot(candidate, live_price),
+            # Preserve Engine 1's full 1H indicator snapshot, including RSI(14).
+            "asset_market": _market_snapshot(
+                document.get("market_context") or {}, symbol, prices,
+            ),
             "entry_confluence_score": plan.get("entry_confluence_score"),
             "entry_confluence_checks": plan.get("entry_confluence_checks"),
             "macd_confirmation": plan.get("macd_confirmation"),
