@@ -18,7 +18,22 @@ def asset(symbol, daily, six_hour, direction="bullish", event_time=1):
             },
         },
         "last_price": 100.0,
-        "discovery_1h_candles": [],
+        "discovery_1h_candles": [
+            {
+                "time": i * 3600000,
+                "open": (100.0 + i * (0.1 if direction == "bullish" else -0.1)),
+                "close": (100.0 + i * (0.1 if direction == "bullish" else -0.1)
+                          + (0.04 if direction == "bullish" else -0.04) * (1 if i >= 85 else 0.5)),
+                "high": max(100.0 + i * (0.1 if direction == "bullish" else -0.1),
+                            100.0 + i * (0.1 if direction == "bullish" else -0.1)
+                            + (0.04 if direction == "bullish" else -0.04) * (1 if i >= 85 else 0.5)) + 0.08,
+                "low": min(100.0 + i * (0.1 if direction == "bullish" else -0.1),
+                           100.0 + i * (0.1 if direction == "bullish" else -0.1)
+                           + (0.04 if direction == "bullish" else -0.04) * (1 if i >= 85 else 0.5)) - 0.08,
+                "volume": 1000.0,
+            }
+            for i in range(90)
+        ],
     }
 
 
@@ -124,6 +139,38 @@ class Engine2SMCSelectionTests(unittest.TestCase):
         result = TrendIntelligenceEngine().run(context("bullish", assets))
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_BUY"])
         self.assertEqual(result["eligible_count"], 1)
+
+    def test_asset_requires_own_hourly_rsi_and_fatigue_after_15m_smc(self):
+        data = context("bullish", {"PF_TEST": asset("PF_TEST", 1.0, 0.5)})
+        # Keep the asset's SMC valid while independently failing each mandatory 1H gate.
+        with patch("nexus.engine2._rsi_signal_pair", side_effect=[(60.0, 50.0), (45.0, 55.0)]):
+            result = TrendIntelligenceEngine().run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        rejected = result["all_asset_evaluations"][0]
+        self.assertIn("asset_hourly_rsi_signal_misaligned_or_unknown", rejected["rejection_reasons"])
+        self.assertFalse(rejected["asset_gate"]["passed"])
+
+    def test_asset_hourly_fatigue_blocks_admission_even_when_smc_and_rsi_pass(self):
+        data = context("bullish", {"PF_TEST": asset("PF_TEST", 1.0, 0.5)})
+        with patch("nexus.engine2._rsi_signal_pair", side_effect=[(60.0, 50.0), (60.0, 50.0)]), \
+             patch("nexus.engine2.evaluate_hourly_fatigue", side_effect=[
+                 {"status": "clear", "blocked": False, "score": 0},
+                 {"status": "blocked", "blocked": True, "score": 80},
+             ]):
+            result = TrendIntelligenceEngine().run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_hourly_fatigue_blocked_or_unknown",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
+
+    def test_asset_rsi_and_fatigue_are_both_required_for_selection(self):
+        data = context("bullish", {"PF_TEST": asset("PF_TEST", 1.0, 0.5)})
+        with patch("nexus.engine2._rsi_signal_pair", side_effect=[(60.0, 50.0), (60.0, 50.0)]), \
+             patch("nexus.engine2.evaluate_hourly_fatigue", return_value={
+                 "status": "clear", "blocked": False, "score": 0,
+             }):
+            result = TrendIntelligenceEngine().run(data)
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_TEST"])
+        self.assertTrue(result["selected_top_20"][0]["asset_gate"]["passed"])
 
     def test_selected_candidates_preserve_all_six_timeframe_technical_ratings(self):
         ratings = {
