@@ -12,7 +12,7 @@ from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v5"
+SCHEMA_VERSION = "nexus.engine2.smc-selection.v6"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 
@@ -82,7 +82,7 @@ class TrendIntelligenceEngine:
         smc_ok = smc.get("status") == "ok" and direction in ("bullish", "bearish")
         valid = smc_ok and fatigue_ok and rsi_aligned
         return {
-            "active": valid, "direction": direction if valid else None,
+            "active": valid, "direction": direction if smc_ok else None,
             "hourly_fatigue_guard": fatigue, "fatigue_allowed": fatigue_ok,
             "rsi_1h": {"status": "ok" if rsi_available else "unknown",
                        "value": round(rsi_value, 4) if rsi_value is not None else None,
