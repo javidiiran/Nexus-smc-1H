@@ -39,13 +39,6 @@ def context(direction="bullish", assets=None):
 
 
 class Engine2SMCSelectionTests(unittest.TestCase):
-    def setUp(self):
-        patcher = patch("nexus.engine2.evaluate_hourly_fatigue", return_value={
-            "status": "healthy", "blocked": False, "score": 0,
-        })
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def test_latest_btc_smc_breakout_is_the_only_direction_permission(self):
         for direction, color in (("bullish", "green"), ("bearish", "red")):
             gate = TrendIntelligenceEngine._btc_gate(context(direction))
@@ -61,13 +54,15 @@ class Engine2SMCSelectionTests(unittest.TestCase):
         self.assertFalse(gate["active"])
         self.assertIsNone(gate["direction"])
 
-    def test_btc_and_asset_directional_fatigue_are_hard_gates(self):
+    def test_hourly_fatigue_is_deferred_to_engine3_after_macd(self):
         blocked_btc = context("bullish", {"PF_BUY": asset("PF_BUY", 1.0, 0.5)})
         blocked_btc["btc"]["hourly_fatigue_guard"] = {"status": "blocked", "blocked": True}
-        self.assertFalse(TrendIntelligenceEngine._btc_gate(blocked_btc)["active"])
-        with patch("nexus.engine2.evaluate_hourly_fatigue", return_value={"status": "blocked", "blocked": True}):
-            blocked_asset = TrendIntelligenceEngine().run(context("bullish", {"PF_BUY": asset("PF_BUY", 1.0, 0.5)}))
-        self.assertEqual(blocked_asset["selected_top_20"], [])
+        self.assertTrue(TrendIntelligenceEngine._btc_gate(blocked_btc)["active"])
+        asset_with_fatigue = asset("PF_BUY", 1.0, 0.5)
+        asset_with_fatigue["hourly_fatigue_guard"] = {"status": "blocked", "blocked": True}
+        selected = TrendIntelligenceEngine().run(context("bullish", {"PF_BUY": asset_with_fatigue}))
+        self.assertEqual([x["symbol"] for x in selected["selected_top_20"]], ["PF_BUY"])
+        self.assertNotIn("hourly_fatigue_guard", selected["selected_top_20"][0])
 
     def test_only_same_direction_15m_smc_breakouts_enter_candidates(self):
         assets = {
