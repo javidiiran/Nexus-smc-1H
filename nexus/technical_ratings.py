@@ -6,7 +6,7 @@ import requests
 
 TV_SCAN_URL = "https://scanner.tradingview.com/global/scan"
 TV_INTERVAL_COLUMNS = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": ""}
-TV_COLUMNS = ["Recommend.All" if not suffix else f"Recommend.All|{suffix}" for suffix in TV_INTERVAL_COLUMNS.values()]
+TV_COLUMNS = [column for suffix in TV_INTERVAL_COLUMNS.values() for column in (("Recommend.All", "MACD.macd", "MACD.signal") if not suffix else (f"Recommend.All|{suffix}", f"MACD.macd|{suffix}", f"MACD.signal|{suffix}"))]
 LOG = logging.getLogger("nexus.technical_ratings")
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Scanner7.6-Reporting-Extension/1.0", "Accept": "application/json"})
@@ -71,6 +71,7 @@ def fetch_technical_ratings(symbols: list[str]) -> dict[str, dict[str, Any]]:
             "status": "unavailable", "source": "TradingView Recommend.All",
             "ticker": requested.get(str(symbol).strip().upper()),
             "ratings": {tf: None for tf in TV_INTERVAL_COLUMNS},
+            "macd": {tf: None for tf in TV_INTERVAL_COLUMNS},
         } for symbol in symbols
     }
     if not requested:
@@ -84,7 +85,7 @@ def fetch_technical_ratings(symbols: list[str]) -> dict[str, dict[str, Any]]:
 
     for symbol, ticker in requested.items():
         values = parsed.get(symbol)
-        expected_count = len(TV_INTERVAL_COLUMNS)
+        expected_count = len(TV_INTERVAL_COLUMNS) * 3
         # Some batch responses contain only a prefix of the requested columns.
         # Retry incomplete rows per ticker; this changes retrieval completeness,
         # never the Recommend.All source, timeframe order, or classification rule.
@@ -127,7 +128,17 @@ def fetch_technical_ratings(symbols: list[str]) -> dict[str, dict[str, Any]]:
             continue
         ratings = {}
         for index, timeframe in enumerate(TV_INTERVAL_COLUMNS):
-            ratings[timeframe] = classify_recommendation(values[index] if index < len(values) else None)
+            ratings[timeframe] = classify_recommendation(values[index * 3] if index * 3 < len(values) else None)
+            macd_line = values[index * 3 + 1] if index * 3 + 1 < len(values) else None
+            macd_signal = values[index * 3 + 2] if index * 3 + 2 < len(values) else None
+            try:
+                line_value, signal_value = float(macd_line), float(macd_signal)
+                macd_direction = ("BULLISH" if line_value > signal_value else
+                                  "BEARISH" if line_value < signal_value else "NEUTRAL")
+            except (TypeError, ValueError, OverflowError):
+                macd_direction = None
+            ratings_macd = output[symbol]["macd"]
+            ratings_macd[timeframe] = macd_direction
         output[symbol]["ratings"] = ratings
         output[symbol]["status"] = "ok" if any(value is not None for value in ratings.values()) else "unavailable"
     return output
