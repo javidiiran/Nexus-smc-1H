@@ -267,9 +267,9 @@ def fetch_asset_chart(
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     h1 = _closed_candles(client.get_candles(symbol, "1h", 72), 3600, now_ms)
     m30 = _closed_candles(client.get_candles(symbol, "30m", 36), 1800, now_ms)
-    # 320 closed 15m candles provide roughly 80 hours of SMC history,
-    # enough to select the five newest confirmed boxes rather than only 18h.
-    m15 = _closed_candles(client.get_candles(symbol, "15m", 320), 900, now_ms)
+    # 72 hours of 15m history (about 288 closed candles) are used to select
+    # the five newest confirmed SMC boxes for every requested asset.
+    m15 = _closed_candles(client.get_candles(symbol, "15m", 72), 900, now_ms)
     return render_asset_chart(symbol, h1, m30, m15)
 
 
