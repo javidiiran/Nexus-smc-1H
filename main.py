@@ -398,9 +398,9 @@ def build_entry_report(
                 plan.get("status") in ("setup_ready", "signal_issued")
                 or plan.get("signal_gate_status") == "signal_issued"
             )
-            passed_15m = bool((plan.get("15m_trigger") or {}).get("confirmed", final_for_plan))
-            passed_5m = bool((plan.get("5m_alignment") or {}).get("confirmed", final_for_plan))
-            passed_1m = bool((plan.get("1m_macd_alignment") or {}).get("confirmed", final_for_plan))
+            passed_15m = bool((plan.get("15m_trigger") or {}).get("confirmed", False))
+            passed_5m = bool((plan.get("5m_alignment") or {}).get("confirmed", False))
+            passed_1m = bool((plan.get("1m_macd_alignment") or {}).get("confirmed", False))
             passed_count = sum((passed_15m, passed_5m, passed_1m))
             lines.append(
                 f"{plan.get('symbol', 'نامشخص')}: عبور {passed_count}/3"
