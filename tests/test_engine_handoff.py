@@ -39,6 +39,7 @@ class EngineHandoffTests(unittest.TestCase):
                   "low": 99.8, "close": 100.1, "volume": 1000.0}
                  for i in range(90)
              ]), \
+             patch.object(runner, "_hourly_candles_fresh", return_value=True), \
              patch.object(runner, "_rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result):
             runner.run_engine2_cycle("token", "owner/repo")
