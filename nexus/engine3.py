@@ -136,11 +136,9 @@ def _macd_color_transition_filter(
     candles: list[dict], direction: str, timeframe: str, lookback_bars: int = 5,
     require_latest_dark: bool = False,
 ) -> dict[str, Any]:
-    """Confirm direction from the slope between the tips of the last two closed MACD histogram bars.
-
-    BUY requires the latest histogram tip to be above the previous tip.
-    SELL requires the latest histogram tip to be below the previous tip.
-    Histogram color and zero-line position are deliberately irrelevant.
+    """BUY: last two closed histogram tips below zero, rising slope.
+    SELL: last two closed histogram tips above zero, falling slope.
+    Histogram color is not used.
     """
     empty = {
         "confirmed": False, "timeframe": timeframe, "direction": direction,
@@ -154,14 +152,14 @@ def _macd_color_transition_filter(
     histogram = _macd_histogram_series(candles)
     if len(histogram) < 2:
         return {**empty, "reason": "macd_histogram_warmup_incomplete"}
-
     previous, latest = float(histogram[-2]), float(histogram[-1])
     slope = latest - previous
-    rising = slope > 0
-    falling = slope < 0
-    confirmed = rising if direction == "bullish" else falling
-    candle_index = len(candles) - 1
-    raw_time = candles[candle_index].get("time")
+    rising, falling = slope > 0, slope < 0
+    below_zero, above_zero = previous < 0 and latest < 0, previous > 0 and latest > 0
+    correct_zero_side = below_zero if direction == "bullish" else above_zero
+    correct_slope = rising if direction == "bullish" else falling
+    confirmed = correct_zero_side and correct_slope
+    raw_time = candles[-1].get("time")
     try:
         stamp = int(float(raw_time))
         if stamp < 10_000_000_000:
@@ -174,25 +172,21 @@ def _macd_color_transition_filter(
         "confirmed": bool(confirmed),
         "color_transition": "two_bar_tip_slope_up" if rising else "two_bar_tip_slope_down" if falling else "flat",
         "trigger_candle_time_ms": stamp if confirmed else None,
-        "trigger_candle_close_time_ms": (
-            stamp + duration_seconds * 1000 if stamp is not None and confirmed else None
-        ),
-        "histogram_previous": previous,
-        "histogram": latest,
-        "slope": slope,
-        "slope_direction": "up" if rising else "down" if falling else "flat",
+        "trigger_candle_close_time_ms": stamp + duration_seconds * 1000 if stamp is not None and confirmed else None,
+        "histogram_previous": previous, "histogram": latest,
+        "slope": slope, "slope_direction": "up" if rising else "down" if falling else "flat",
         "score": 1 if confirmed else 0,
         "checks": {
             "last_two_closed_histogram_tips_available": True,
             "line_between_last_two_tips_rises": rising,
             "line_between_last_two_tips_falls": falling,
-            "zero_line_position_ignored": True,
+            "both_last_two_tips_below_zero": below_zero,
+            "both_last_two_tips_above_zero": above_zero,
+            "correct_zero_line_side": correct_zero_side,
             "histogram_color_ignored": True,
         },
-        "reason": (
-            "last_two_closed_histogram_tips_slope_confirmed"
-            if confirmed else "last_two_closed_histogram_tips_slope_not_in_signal_direction"
-        ),
+        "reason": "last_two_histogram_tips_zero_side_and_slope_confirmed" if confirmed
+                  else "last_two_histogram_tips_zero_side_or_slope_not_confirmed",
     }
 
 def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
