@@ -2445,6 +2445,31 @@ if __name__ == "__main__":
 
 
 class Engine2LiveWindowGuardTests(unittest.TestCase):
+    def test_inactive_window_clears_stale_list_and_grays_button_without_market_scan(self):
+        now = datetime.now(timezone.utc).isoformat()
+        document = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "generated_at": now, "source_engine1_generated_at": now,
+            "source_engine1_fresh": True,
+            "btc_gate": {"active": False, "direction": None,
+                         "rejection_reasons": ["btc_30m_smc_breakout_missing"]},
+            "selected_top_20": [{"symbol": "PF_STALEUSD"}],
+            "active_candidates": [{"symbol": "PF_STALEUSD"}],
+        }
+        with patch.object(runner, "load_json", return_value=(document, None)), \\
+             patch.object(runner, "KrakenPublicClient") as market, \\
+             patch.object(runner, "save_json") as save, \\
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \\
+             patch.object(runner, "_set_engine2_workflow_output") as output:
+            runner.run_engine2_live_gate_cycle("token", "owner/repo")
+        market.assert_not_called()
+        closed = save.call_args.args[1]
+        self.assertEqual(closed["selected_top_20"], [])
+        self.assertEqual(closed["active_candidates"], [])
+        self.assertFalse(closed["btc_gate"]["active"])
+        refresh.assert_called_once_with(closed, "token", "owner/repo")
+        output.assert_called_once_with(False)
+
     def test_two_hour_expiry_prunes_candidate_between_engine1_scans(self):
         now = datetime.now(timezone.utc)
         now_ms = int(now.timestamp() * 1000)
