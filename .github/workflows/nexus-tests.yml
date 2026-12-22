@@ -1,0 +1,29 @@
+name: NEXUS FUTURES - Regression Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "data/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-regression-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: complete-regression-suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run complete regression suite
+        run: python -m unittest discover -s tests -v
