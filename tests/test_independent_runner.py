@@ -1936,7 +1936,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        planner.rebuild_final_signal_setup.return_value = {"status": "setup_ready", "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 102.0}, "final_setup_rebuilt_at": datetime.now(timezone.utc).isoformat(), "final_setup_rebuild_source": "test"}
         with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": False, "reason": "btc_hourly_fatigue_blocked"}) as btc_hourly_check:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
