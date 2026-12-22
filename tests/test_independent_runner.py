@@ -994,7 +994,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         "scan_reasons_fa": [],
     })
     @patch("nexus.independent_runner.MarketIntelligenceEngine")
-    def test_engine1_reports_hourly_direction_change_without_changing_scan_dispatch(
+    def test_engine1_keeps_hourly_lifecycle_silent_without_changing_scan_dispatch(
         self, engine_class, summary, load, save, send, dispatch
     ):
         engine_class.return_value.run.return_value = {
@@ -1004,8 +1004,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }}}},
         }
         run_engine1_cycle("token", "owner/repo")
-        send.assert_called_once()
-        self.assertIn("تغییر جهت", send.call_args.args[0])
+        send.assert_not_called()
         self.assertTrue(send.call_args.kwargs["include_menu"])
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
@@ -1037,7 +1036,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
         snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
-                    "timeframes": {}, "daily_trend": {"direction": "bullish"},
+                    "timeframes": {"1h": {"rsi14": 56.0}}, "daily_trend": {"direction": "bullish"},
                     "regime_analysis": {"status": "ok", "timeframes": {"1h": {
                         "status": "ok", "direction": "bullish", "stage": "middle",
                     }}}}
@@ -1076,7 +1075,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
-        self.assertIn("مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: تأیید شد", message)
+        self.assertIn("مجوز نهایی BTC (شکست SMC نیم‌ساعته + خستگی ۱H): تأیید شد", message)
+        self.assertIn("RSI(14) یک‌ساعته ارز PF_TESTUSD: 56.0", message)
+        self.assertIn("RSI(14) یک‌ساعته بیت‌کوین: 56.0", message)
         self.assertIn("شیب دو نوک هیستوگرام MACD 15M: two_bar_tip_slope_up", message)
         self.assertIn("شیب دو نوک هیستوگرام MACD 5M: two_bar_tip_slope_up", message)
         self.assertIn("شیب دو نوک هیستوگرام MACD 1M: two_bar_tip_slope_up", message)
@@ -1086,7 +1087,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", message)
         self.assertNotIn("SQZMOM", message)
         self.assertIn("MACD", message)
-        self.assertNotIn("RSI", message)
+        self.assertIn("RSI(14)", message)
         self.assertNotIn("ADX", message)
         self.assertNotIn("ATR", message)
         self.assertNotIn("محرک ورود:", message)
