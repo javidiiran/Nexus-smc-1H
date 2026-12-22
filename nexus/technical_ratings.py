@@ -131,3 +131,72 @@ def fetch_technical_ratings(symbols: list[str]) -> dict[str, dict[str, Any]]:
         output[symbol]["ratings"] = ratings
         output[symbol]["status"] = "ok" if any(value is not None for value in ratings.values()) else "unavailable"
     return output
+
+
+TV_MACD_COLUMNS = [
+    column
+    for suffix in TV_INTERVAL_COLUMNS.values()
+    for column in (
+        ("MACD.macd", "MACD.signal")
+        if not suffix else (f"MACD.macd|{suffix}", f"MACD.signal|{suffix}")
+    )
+]
+
+
+def fetch_technical_macd(symbol: str) -> dict[str, Any]:
+    """Fetch BTC MACD line/signal for the same six reporting timeframes; no scan gates use this."""
+    ticker = tradingview_ticker_for_futures_symbol(symbol)
+    result: dict[str, Any] = {
+        "status": "unavailable", "source": "TradingView MACD",
+        "ticker": ticker, "timeframes": {
+            timeframe: {"macd": None, "signal": None, "direction": None}
+            for timeframe in TV_INTERVAL_COLUMNS
+        },
+    }
+    if not ticker:
+        return result
+    try:
+        response = SESSION.post(
+            TV_SCAN_URL,
+            json={"symbols": {"tickers": [ticker]}, "columns": TV_MACD_COLUMNS},
+            timeout=20,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        rows = payload.get("data", []) if isinstance(payload, dict) else []
+        values = None
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict) and (
+                    str(row.get("s") or "").upper() == ticker
+                    or (len(rows) == 1 and isinstance(row.get("d"), list))
+                ):
+                    values = row.get("d")
+                    break
+        if not isinstance(values, list):
+            return result
+        available = 0
+        for index, timeframe in enumerate(TV_INTERVAL_COLUMNS):
+            macd_value = values[index * 2] if index * 2 < len(values) else None
+            signal_value = values[index * 2 + 1] if index * 2 + 1 < len(values) else None
+            try:
+                macd_number, signal_number = float(macd_value), float(signal_value)
+                if not (float("-inf") < macd_number < float("inf")
+                        and float("-inf") < signal_number < float("inf")):
+                    raise ValueError("non-finite MACD value")
+                direction = (
+                    "BULLISH" if macd_number > signal_number
+                    else "BEARISH" if macd_number < signal_number else "NEUTRAL"
+                )
+                result["timeframes"][timeframe] = {
+                    "macd": macd_number, "signal": signal_number,
+                    "direction": direction,
+                }
+                available += 1
+            except (TypeError, ValueError, OverflowError):
+                continue
+        result["status"] = "ok" if available else "unavailable"
+    except Exception as exc:
+        LOG.warning("TradingView MACD request failed for %s: %s", ticker, exc)
+        result["error"] = str(exc)[:240]
+    return result
