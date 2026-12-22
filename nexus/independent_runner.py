@@ -42,7 +42,7 @@ ENGINE3_STATUS_PATH = "data/engine3_status.json"
 SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60, "engine3": 340 * 60}
 INTERVALS = {"engine1": 10 * 60, "engine2": 30, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
-MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
+MAX_ENGINE2_HANDOFF_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 20
 MAX_SIGNAL_LEVEL_EXTENSION_ATR = 0.75
 BTC_SYMBOL = "PF_XBTUSD"
@@ -210,7 +210,7 @@ def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
 
 
 def _candidate_smc_deadline_ms(candidate: dict[str, Any]) -> int | None:
-    """Return the hard two-hour deadline measured from the 15M SMC breakout close."""
+    """Return the stored two-hour deadline from first Engine 2 list admission."""
     deadline = _number(candidate.get("retention_expires_at_ms"))
     if deadline is not None and deadline > 0:
         return int(deadline)
@@ -221,7 +221,7 @@ def _candidate_smc_deadline_ms(candidate: dict[str, Any]) -> int | None:
     if candle_time < 10_000_000_000:
         candle_time *= 1000
     # candle_time is the 15M candle open: add 15M to confirm the close,
-    # then allow exactly two hours from confirmation for signal issuance.
+    # then use confirmation as a conservative fallback for legacy rows.
     return int(candle_time + 135 * 60 * 1000)
 
 
@@ -369,7 +369,7 @@ def engine1_snapshot_is_fresh(context: dict[str, Any], now: datetime | None = No
 
 
 def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = None) -> bool:
-    """Engine 3 accepts an Engine 2 handoff up to 30 minutes old, if its source was marked fresh."""
+    """Engine 3 accepts only a fresh Engine 2 handoff no older than 15 minutes."""
     if document.get("source_engine1_fresh") is not True:
         return False
     current = now or utc_now()
@@ -381,6 +381,39 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
         if not -5 * 60 <= age_seconds <= MAX_ENGINE2_HANDOFF_AGE_SECONDS:
             return False
     return True
+
+
+def _close_engine2_handoff_from_engine3(
+    document: dict[str, Any], token: str, repository: str,
+    reason: str, live_check: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Fail closed immediately when Engine 3 detects a stale or invalid live BTC window."""
+    closed = dict(document)
+    now = utc_now().isoformat()
+    gate = dict(closed.get("btc_gate") or {})
+    gate.update({
+        "active": False,
+        "direction": None,
+        "rejection_reasons": [reason],
+    })
+    if live_check is not None:
+        gate["live_final_check"] = live_check
+    closed.update({
+        "generated_at": now,
+        "source_engine1_fresh": False,
+        "btc_gate": gate,
+        "selected_top_20": [],
+        "active_candidates": [],
+        "selected_count": 0,
+        "candidate_count": 0,
+        "engine3_closed_reason": reason,
+    })
+    save_json(
+        ENGINE2_PATH, closed, token, repository,
+        "Fail-close NEXUS Engine 2 handoff after Engine 3 live BTC guard",
+    )
+    _refresh_telegram_market_window_button(closed, token, repository)
+    return closed
 
 
 def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1279,7 +1312,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "remaining_smc_breakout_count": (raw_result.get("selection_diagnostics") or {}).get("remaining_smc_breakout_count", 0),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each breakout remains on the latest list until two hours after its 15m candle closes, unless price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
+        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each admitted breakout remains on the latest list for two hours from its first list-entry timestamp, unless the BTC window closes, direction changes, or price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
         "automatic_telegram_report": "disabled",
     }
     save_json(
