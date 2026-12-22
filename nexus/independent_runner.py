@@ -1466,7 +1466,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"تغییر رنگ MACD 5M: {((event.get('5m_alignment') or {}).get('color_transition') or 'نامشخص')}",
         f"تغییر رنگ MACD 1M: {((event.get('1m_macd_alignment') or {}).get('color_transition') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"مجوز نهایی BTC بر اساس جهت یک‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_1h_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_1h_stage', 'نامشخص')}",
+        f"مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی یک‌ساعته: {'مسدود' if (event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('blocked') else 'بدون مانع'}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
@@ -2427,8 +2427,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_reason = plan.get("reason") or "هدف ساختاری معتبر 1H هنوز موجود نیست."
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_trigger", "waiting_for_5m_alignment",
-            "waiting_for_1m_trend_alignment", "waiting_for_asset_1h_trend_alignment",
-            "waiting_for_asset_4h_trend_alignment", "waiting_for_final_btc_gate",
+            "waiting_for_1m_trend_alignment", "waiting_for_final_btc_gate",
             "waiting_for_btc_1h_direction",
             "waiting_for_structural_target", "waiting_for_15m_swing",
             "waiting_for_valid_live_entry_price", "waiting_for_valid_live_risk_geometry",
