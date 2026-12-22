@@ -149,8 +149,8 @@ def render_asset_chart(
     if len(h1) < 20 or min(len(m15), len(m5), len(m1)) < 36:
         raise ValueError(f"کندل کافی برای نمودار {symbol} موجود نیست")
     # Use the exact LuxAlgo SMC box builder used by Engine 1/2, not a
-    # separate chart-only approximation. Select the five newest active boxes
-    # across internal and swing structures from the full fetched 72h history.
+    # separate chart-only approximation. Select the five newest created boxes
+    # across internal and swing structures from the full fetched 7-day history.
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     smc_candles = candles_from_rows(m15_history, 15 * 60, now_ms)
     active_blocks = []
