@@ -188,7 +188,20 @@ class TelegramControllerTests(unittest.TestCase):
             "btc": {"daily_trend": {"direction": "bearish", "trend_stage": "middle"},
                     "timeframes": {"1h": {"direction": "bearish", "trend_stage": "middle",
                                           "momentum_pct": {"1bar": -0.8}}},
-                    "technical_rating": {}},
+                    "technical_rating": {"ratings": {
+                        "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                        "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
+                    }},
+                    "technical_macd": {"status": "ok", "timeframes": {
+                        tf: {"macd": 2.0, "signal": 1.0, "direction": "BULLISH"}
+                        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+                    }},
+                    "smc_30m_latest_breakout": {"status": "ok", "event": {
+                        "event_id": "btc-30m-1", "direction": "bullish",
+                        "candle_time": int(datetime.now(timezone.utc).timestamp() * 1000),
+                        "low": 90000, "high": 91000, "close": 91200,
+                    }},
+                    "smc_15m_latest_breakout": {"status": "no_valid_breakout", "event": None}},
             "assets": {
                 "PF_XAUTUSD": {"daily_trend": {"direction": "bullish", "trend_stage": "early"},
                                "timeframes": {"1h": {"momentum_pct": {"1bar": 0.4}}},
@@ -208,6 +221,11 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertNotIn("PF_XAUTUSD", report)
         self.assertNotIn("PF_TESTUSD", report)
         self.assertIn("بدون اسکن جدید", report)
+        self.assertIn("آخرین شکست SMC نیم‌ساعته", report)
+        self.assertIn("آخرین شکست SMC پانزده‌دقیقه‌ای", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]", report)
+        self.assertIn("MACD [5m,15m,30m,1h,4h,1d]", report)
+        self.assertIn("btc-30m-1", report)
 
     @patch("telegram_controller.send_market_report")
     def test_market_report_button_reads_latest_engine1_snapshot(self, report):
