@@ -1055,6 +1055,9 @@ def _merge_smc_candidate_retention(
             return None
 
         asset = assets_by_symbol.get(symbol) or {}
+        touch_status = str(asset.get("smc_15m_box_touch_events_status") or "ok").lower()
+        if retained and touch_status != "ok":
+            return None
         opposite_direction = "bearish" if direction == "bullish" else "bullish"
         for touch in asset.get("smc_15m_box_touch_events") or []:
             try:
