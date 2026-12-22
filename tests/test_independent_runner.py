@@ -192,6 +192,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
         fatigue_patcher = patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False})
         fatigue_patcher.start()
         self.addCleanup(fatigue_patcher.stop)
+        hourly_patcher = patch("nexus.independent_runner._hourly_candles", return_value=[
+            {"time": i * 3600000, "open": 100.0, "high": 100.2,
+             "low": 99.8, "close": 100.1, "volume": 1000.0}
+            for i in range(90)
+        ])
+        hourly_patcher.start()
+        self.addCleanup(hourly_patcher.stop)
+        rsi_patcher = patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0))
+        rsi_patcher.start()
+        self.addCleanup(rsi_patcher.stop)
         live_gate_patcher = patch(
             "nexus.independent_runner._btc_final_signal_gate",
             side_effect=lambda client, direction: {
