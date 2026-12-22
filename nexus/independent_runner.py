@@ -1335,9 +1335,9 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
         f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R",
         f"اهرم محاسباتی: {fmt_number(event.get('recommended_leverage'), '.1f', 'ناموجود')}x | زیان مارجین برآوردی تا SL: {fmt_number(event.get('margin_loss_pct_at_recommended_leverage'), '.1f')}%",
-        f"تغییر رنگ MACD 15M: {((event.get('15m_trigger') or {}).get('color_transition') or 'نامشخص')}",
-        f"تغییر رنگ MACD 5M: {((event.get('5m_alignment') or {}).get('color_transition') or 'نامشخص')}",
-        f"تغییر رنگ MACD 1M: {((event.get('1m_macd_alignment') or {}).get('color_transition') or 'نامشخص')}",
+        f"شیب دو نوک هیستوگرام MACD 15M: {((event.get('15m_trigger') or {}).get('color_transition') or 'نامشخص')}",
+        f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('color_transition') or 'نامشخص')}",
+        f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('color_transition') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی یک‌ساعته: {'مسدود' if (event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('blocked') else 'بدون مانع'}",
     ]
@@ -1881,6 +1881,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         trigger1 = plan.get("1m_macd_alignment") or {}
         window.pop("pending_15m_trigger", None)  # discard legacy pre-MACD trigger latch
         sequence = dict(window.get("macd_sequence") or {})
+        # Drop persisted latches created by the obsolete color-transition rule.
+        # A sequence is reusable only when it was created by this exact policy.
+        if sequence.get("policy_version") != "macd_two_tip_slope_v1":
+            sequence = {"stage": "waiting_15m", "policy_version": "macd_two_tip_slope_v1"}
         stage = str(sequence.get("stage") or "waiting_15m")
         now = utc_now()
         now_ms = int(now.timestamp() * 1000)
@@ -1934,7 +1938,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                     int(deadline_ms) / 1000, tz=timezone.utc
                 ).isoformat(),
                 "deadline_seconds": max(0, int((int(deadline_ms) - now_ms) / 1000)),
-                "policy": "latched_15m_then_5m_then_1m_no_backtracking_with_60m_from_smc_breakout_close",
+                "policy": "macd_two_tip_slope_v1: BUY_two_latest_tips_below_zero_rising; SELL_two_latest_tips_above_zero_falling; colors_ignored; 15m_then_5m_then_1m",
             }
             stage = "waiting_5m"
         if stage == "waiting_5m" and trigger5.get("confirmed") and event5_ms is not None:
@@ -1968,26 +1972,26 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             else 0 if stage == "complete" else None
         )
         plan["trigger_window_policy"] = {
-            "15m_filter": "BUY: MACD histogram below zero, light red to dark red; SELL: above zero, light green to dark green",
-            "5m_filter": "same direction-specific transition in last five closed candles, only after 15m pass",
-            "1m_filter": "same direction-specific transition in last five closed candles, only after 5m pass",
-            "sequence": ["15m", "5m", "1m"], "no_backtracking": True,
+            "15m_filter": "BUY: both latest closed histogram tips below zero and rising; SELL: both above zero and falling; histogram colors ignored",
+            "5m_filter": "same two-tip zero-side and slope rule, evaluated on latest two closed candles only after 15m pass",
+            "1m_filter": "same two-tip zero-side and slope rule, evaluated on latest two closed candles only after 5m pass",
+            "sequence": ["15m", "5m", "1m"], "no_backtracking": True, "policy_version": "macd_two_tip_slope_v1",
             "deadline_seconds_from_15m_smc_breakout_close": 3600,
         }
         plan["entry_setup_confirmed"] = stage == "complete"
-        if stage == "waiting_15m":            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
-                         "reason": "در انتظار تغییر رنگ میله‌های MACD در ۱۵ دقیقه با شرط خط صفر و ترتیب رنگ مخصوص جهت سیگنال."})
+        if stage == "waiting_15m":            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_two_tip_slope",
+                         "reason": "در انتظار شیب دو نوک آخر هیستوگرام MACD در ۱۵ دقیقه؛ هر دو باید در سمت درست خط صفر باشند."})
         elif stage == "waiting_5m":
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_color_transition",
-                         "reason": "فیلتر ۱۵ دقیقه پاس و قفل شده است؛ فقط تغییر رنگ MACD در پنج کندل بسته‌شده اخیر ۵ دقیقه بررسی می‌شود."})
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_two_tip_slope",
+                         "reason": "فیلتر ۱۵ دقیقه پاس و قفل شده است؛ شیب دو نوک آخر هیستوگرام ۵ دقیقه با شرط سمت خط صفر بررسی می‌شود."})
         elif stage == "waiting_1m":
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_color_transition",
-                         "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس و قفل شده‌اند؛ فقط تغییر رنگ MACD در پنج کندل بسته‌شده اخیر یک‌دقیقه بررسی می‌شود."})
+            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_two_tip_slope",
+                         "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس و قفل شده‌اند؛ شیب دو نوک آخر هیستوگرام یک‌دقیقه با شرط سمت خط صفر بررسی می‌شود."})
         elif stage == "complete":
             plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                          "plan_status": "ordered_macd_sequence_complete_waiting_btc",
                          "entry_setup_confirmed": True,
-                         "reason": "زنجیره ترتیبی MACD در ۱۵، ۵ و ۱ دقیقه کامل شده است؛ جهت مجاز از آخرین شکست SMC نیم‌ساعته BTC در فهرست فعلی گرفته می‌شود."})
+                         "reason": "زنجیره ترتیبی شیب دو نوک آخر هیستوگرام در ۱۵، ۵ و ۱ دقیقه کامل شده است؛ جهت مجاز از آخرین شکست SMC نیم‌ساعته BTC در فهرست فعلی گرفته می‌شود."})
         window["macd_sequence"] = sequence
 
     current_state_document = {
@@ -2079,13 +2083,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if not entry_confirmed_live:
             stage = str(plan.get("macd_sequence_stage") or "waiting_15m")
             if stage == "waiting_15m":
-                plan["signal_gate_status"] = "waiting_for_15m_macd_color_transition"
+                plan["signal_gate_status"] = "waiting_for_15m_macd_two_tip_slope"
                 plan["reason"] = "در انتظار فیلتر اول MACD در ۱۵ دقیقه."
             elif stage == "waiting_5m":
-                plan["signal_gate_status"] = "waiting_for_5m_macd_color_transition"
+                plan["signal_gate_status"] = "waiting_for_5m_macd_two_tip_slope"
                 plan["reason"] = "فیلتر اول پاس شده؛ در انتظار فیلتر دوم MACD در ۵ دقیقه."
             elif stage == "waiting_1m":
-                plan["signal_gate_status"] = "waiting_for_1m_macd_color_transition"
+                plan["signal_gate_status"] = "waiting_for_1m_macd_two_tip_slope"
                 plan["reason"] = "فیلترهای اول و دوم پاس شده‌اند؛ در انتظار فیلتر سوم MACD در یک دقیقه."
             else:
                 plan["signal_gate_status"] = "waiting_for_live_price"
