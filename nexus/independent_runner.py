@@ -113,11 +113,12 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
 def _refresh_telegram_market_window_button(
     document: dict[str, Any], token: str, repository: str
 ) -> None:
-    """Edit the last report's inline keyboard in place with this Engine 3 cycle's gate."""
+    """Refresh the final Telegram button from the latest Engine 2 market-window snapshot."""
     telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     if not token or not repository or not telegram_token:
         return
     try:
+        engine2_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
         menu_state, _ = load_json(
             "data/telegram_menu_state.json", token, repository, default={}
         )
@@ -129,7 +130,7 @@ def _refresh_telegram_market_window_button(
             f"{API}/bot{telegram_token}/editMessageReplyMarkup",
             json={
                 "chat_id": chat_id, "message_id": message_id,
-                "reply_markup": _telegram_inline_keyboard(document),
+                "reply_markup": _telegram_inline_keyboard(engine2_document),
             },
             timeout=30,
         )
@@ -373,20 +374,24 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
 
 
 def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Keep controls and the latest fail-closed BTC window status on automatic alerts."""
+    """Build controls using only the latest fresh Engine 2 market-window decision."""
     icon, label = "⚪", "پنجره بسته | وضعیت نامشخص"
     try:
-        if isinstance(status_document, dict):
+        if isinstance(status_document, dict) and status_document.get("schema_version", "").startswith("nexus.engine2."):
             status = status_document
         else:
             token = os.environ.get("GITHUB_TOKEN", "")
             repository = os.environ.get("GITHUB_REPOSITORY", "")
-            status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
-        checked_at = parse_time(status.get("checked_at")) if isinstance(status, dict) else None
-        age = (utc_now() - checked_at).total_seconds() if checked_at is not None else None
+            status, _ = load_json(ENGINE2_PATH, token, repository, default={})
+        generated_at = parse_time(status.get("generated_at")) if isinstance(status, dict) else None
+        age = (utc_now() - generated_at).total_seconds() if generated_at is not None else None
         gate = (status or {}).get("btc_gate") or {}
         direction = str(gate.get("direction") or "").lower()
-        if age is not None and -5 * 60 <= age <= 5 * 60 and gate.get("active") is True:
+        fresh = (
+            age is not None and -5 * 60 <= age <= 15 * 60
+            and status.get("source_engine1_fresh") is True
+        )
+        if fresh and gate.get("active") is True:
             if direction == "bullish":
                 icon, label = "🟢", "پنجره باز | BUY مجاز"
             elif direction == "bearish":
@@ -1146,13 +1151,18 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         (previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
         if isinstance(previous_document, dict) else []
     )
-    selected = _merge_smc_candidate_retention(
-        list(raw_result.get("selected_top_20") or []),
-        list(previous_candidates),
-        context,
-        gate.get("direction"),
-        now_ms,
-    )
+    # A closed or unknown BTC market window must invalidate the entire list.
+    # Do not let one-hour retention carry candidates through a failed BTC gate.
+    if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
+        selected = _merge_smc_candidate_retention(
+            list(raw_result.get("selected_top_20") or []),
+            list(previous_candidates),
+            context,
+            gate.get("direction"),
+            now_ms,
+        )
+    else:
+        selected = []
     for candidate in selected:
         candidate["selected_at"] = candidate.get("selected_at") or now
         candidate["source_engine1_generated_at"] = context.get("generated_at")
@@ -1221,6 +1231,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         ENGINE2_PATH, document, token, repository,
         "Publish NEXUS SMC-only Engine 2 candidate handoff",
     )
+    # The Telegram market-window control is refreshed on every Engine 2 cycle,
+    # including closed/unknown states and zero-candidate results.
+    _refresh_telegram_market_window_button(document, token, repository)
     print(json.dumps({
         "engine": "engine2", "status": "ok", "btc_gate": gate,
         "active_candidates": len(selected),
