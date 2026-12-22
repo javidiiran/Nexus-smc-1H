@@ -28,7 +28,7 @@ from .pipeline_store import load_json, save_json
 from .telegram_archive import archive_telegram_delivery
 from .market_data import KrakenPublicClient
 from .btc_regime import analyze_btc_market_regime
-from .engine1 import _closed_candles, _snapshot, _returns
+from .engine1 import _closed_candles, _snapshot, _returns, _rsi_signal_pair
 
 ENGINE1_PATH = "data/engine1_latest.json"
 ENGINE1_STATE_PATH = "data/engine1_state.json"
@@ -1365,7 +1365,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"مجوز نهایی BTC (شکست SMC نیم‌ساعته + خستگی ۱H): {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی: {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('status', 'نامشخص')} {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('score', '')}",
+        f"مجوز نهایی BTC (شکست SMC ۳۰دقیقه + خستگی جهت‌دار ۱H + RSI/سیگنال ۱H): {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی: {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('status', 'نامشخص')} | RSI: {(event.get('btc_final_check', {}).get('rsi_1h') or {}).get('value', 'نامشخص')} | سیگنال: {(event.get('btc_final_check', {}).get('rsi_1h') or {}).get('signal', 'نامشخص')}",
     ]
     lines.extend(_format_rsi14_1h(
         f"ارز {event.get('symbol') or 'سیگنال'}", event.get("asset_market") or {},
@@ -1705,12 +1705,28 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
             return {"allowed": False, "reason": "btc_hourly_fatigue_blocked",
                     "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
                     "latest_smc_breakout": latest_breakout, "checked_at": checked_at}
+        rsi_value, rsi_signal = _rsi_signal_pair(closed_1h)
+        if rsi_value is None or rsi_signal is None:
+            return {"allowed": False, "reason": "btc_hourly_rsi_signal_unavailable",
+                    "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
+                    "rsi_1h": {"status": "unknown", "value": rsi_value, "signal": rsi_signal},
+                    "latest_smc_breakout": latest_breakout, "checked_at": checked_at}
+        rsi_aligned = rsi_value > rsi_signal if direction == "bullish" else rsi_value < rsi_signal
+        rsi_state = {"status": "ok", "value": round(rsi_value, 4),
+                     "signal": round(rsi_signal, 4), "allowed": bool(rsi_aligned),
+                     "timeframe": "1h",
+                     "rule": "BUY: RSI above SMA9 signal; SELL: RSI below SMA9 signal"}
+        if not rsi_aligned:
+            return {"allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
+                    "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
+                    "rsi_1h": rsi_state, "latest_smc_breakout": latest_breakout,
+                    "checked_at": checked_at}
 
         return {
-            "allowed": True, "reason": "btc_30m_smc_and_1h_fatigue_confirmed",
+            "allowed": True, "reason": "btc_30m_smc_fatigue_and_rsi_confirmed",
             "btc_direction": direction,
             "direction_source": "latest_BTC_30m_SMC_breakout",
-            "hourly_fatigue_guard": btc_fatigue,
+            "hourly_fatigue_guard": btc_fatigue, "rsi_1h": rsi_state,
             "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
         }
     except Exception as exc:
