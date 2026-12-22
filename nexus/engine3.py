@@ -684,7 +684,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     result: dict[str, Any] = {
         "symbol": candidate.get("symbol", "unknown"), "direction": direction, "side": side,
         "status": "no_setup", "entry_basis": "preserved_existing_setup_formula",
-        "trigger": "15m_macd_histogram_color_transition",
+        "trigger": "15m_macd_histogram_two_tip_slope",
     }
     if side is None:
         result["reason"] = "Engine 2 did not provide a directional candidate."
@@ -848,7 +848,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "leverage_assumption": LEVERAGE, "recommended_leverage": LEVERAGE,
         "margin_loss_pct_at_recommended_leverage": margin_loss,
         "estimated_margin_loss_pct_at_10x": margin_loss,
-        "trigger": "15m_macd_histogram_color_transition",
+        "trigger": "15m_macd_histogram_two_tip_slope",
         "15m_macd_two_tip_slope": trigger15.get("slope_pattern"),
         "5m_macd_two_tip_slope": align5.get("slope_pattern"),
         "1m_macd_two_tip_slope": macd1.get("slope_pattern"),
@@ -897,7 +897,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
                        "reason": "شرط شیب دو نوک آخر هیستوگرام در زنجیره ۱۵M، سپس ۵M و سپس ۱M تأیید شده است؛ کنترل نهایی مجوز SMC نیم‌ساعته BTC و خستگی یک‌ساعته باقی است."})
 
-    # The ordered 15M -> 5M -> 1M MACD histogram color-transition sequence is
+    # The ordered 15M -> 5M -> 1M MACD histogram two-tip-slope sequence is
     # the sole technical entry confirmation. Do not run or require the legacy
     # setup planner here: its separate volume and limit-touch gates duplicated
     # older entry rules and could veto a valid current trigger sequence.
