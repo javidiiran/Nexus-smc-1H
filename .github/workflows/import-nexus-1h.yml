@@ -1,9 +1,5 @@
 name: One-time full Nexus-1H import
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/import-nexus-1h.yml"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -25,18 +21,19 @@ jobs:
         run: |
           git clone --depth 1 --branch main https://github.com/javidiiran/Nexus-1H.git /tmp/nexus-source
           echo "SOURCE_COMMIT=$(git -C /tmp/nexus-source rev-parse HEAD)" >> "$GITHUB_ENV"
-      - name: Replace destination contents with complete source snapshot except workflow files
+      - name: Replace destination with complete source, including workflows
         run: |
-          rsync -a --delete --exclude='.git' --exclude='.github/workflows' /tmp/nexus-source/ ./
+          rsync -a --delete --exclude='.git' /tmp/nexus-source/ ./
           test -f main.py
           test -d nexus
-          test -d .github
+          test -d .github/workflows
+          test -f .github/workflows/nexus-guardian.yml
           echo "Imported source commit: $SOURCE_COMMIT"
-          echo "Imported non-workflow files: $(find . -type f ! -path './.git/*' | wc -l)"
+          echo "Imported files: $(find . -type f ! -path './.git/*' | wc -l)"
       - name: Commit and push replacement
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Replace Nexus SMC 1H with full Nexus-1H snapshot ($SOURCE_COMMIT)"
+          git commit -m "Complete Nexus-1H copy including workflows ($SOURCE_COMMIT)"
           git push origin HEAD:main
