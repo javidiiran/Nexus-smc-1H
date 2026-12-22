@@ -1,0 +1,33 @@
+name: NEXUS BTC 1H Direction Confidence Gate Study
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/study_btc_direction_gate.py"
+      - ".github/workflows/nexus-btc-direction-gate-study-rerun.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nexus-btc-direction-gate-study
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Replay last 30 days of BTC 1H Kraken Futures candles
+        run: python scripts/study_btc_direction_gate.py
+      - name: Upload replay report
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-btc-1h-direction-confidence-gate-study
+          path: artifacts/btc-direction-gate-study/
+          if-no-files-found: error
+          retention-days: 30
