@@ -741,7 +741,7 @@ class MarketIntelligenceEngine:
         )
         # SMC is the sole source of market permission and asset admission.
         # Fetch every asset's 15m candles; old 1h/4h trend alignment is not a filter.
-        from .smc_breakout import candles_from_rows, latest_smc_breakout
+        from .smc_breakout import candles_from_rows, latest_smc_breakout, scan_smc_symbol
         swing_scan_symbols = sorted(assets)
         candles15, fail15 = {}, []
         if swing_scan_symbols and hasattr(self.client, "get_many_15m"):
@@ -757,7 +757,7 @@ class MarketIntelligenceEngine:
                 continue
             c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
             smc_candles = candles_from_rows(c15, 15 * 60, now_ms)
-            event = latest_smc_breakout(smc_candles, lookback=3)
+            event = scan_smc_symbol(smc_candles, lookback=3)
             asset["smc_15m_breakout"] = {
                 "status": "ok" if event else "no_recent_breakout",
                 "timeframe": "15m", "lookback_closed_candles": 3,
