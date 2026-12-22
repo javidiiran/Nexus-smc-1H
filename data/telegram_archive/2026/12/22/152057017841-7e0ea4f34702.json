@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "152057017841-7e0ea4f34702",
+  "sent_at": "2026-12-22T15:20:57.017823+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "جزئیات PF_MANAUSD | پنج باکس آخر SMC پانزده‌دقیقه‌ای | PF_MANAUSD",
+  "telegram_message_id": 274,
+  "telegram_date": 1797952856,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/152057017841-7e0ea4f34702.image.PF_MANAUSD.png"
+}
