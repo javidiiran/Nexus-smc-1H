@@ -2450,3 +2450,16 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         with patch.object(runner, "utc_now", return_value=datetime.now(timezone.utc)):
             rows = _telegram_inline_keyboard(fresh)["inline_keyboard"]
         self.assertIn("⚪ پنجره بسته", rows[-1][0]["text"])
+
+    def test_missing_engine1_snapshot_publishes_closed_engine2_state_and_refreshes_menu(self):
+        with patch.object(runner, "load_json", return_value=(None, None)), \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh:
+            run_engine2_cycle("token", "owner/repo")
+        save.assert_called_once()
+        published = save.call_args.args[1]
+        self.assertFalse(published["source_engine1_fresh"])
+        self.assertFalse(published["btc_gate"]["active"])
+        self.assertEqual(published["btc_gate"]["rejection_reasons"], ["engine1_snapshot_missing"])
+        self.assertEqual(published["selected_top_20"], [])
+        refresh.assert_called_once_with(published, "token", "owner/repo")
