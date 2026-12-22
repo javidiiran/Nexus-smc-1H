@@ -2428,7 +2428,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_trigger", "waiting_for_5m_alignment",
             "waiting_for_1m_trend_alignment", "waiting_for_final_btc_gate",
-            "waiting_for_btc_1h_direction",
             "waiting_for_structural_target", "waiting_for_15m_swing",
             "waiting_for_valid_live_entry_price", "waiting_for_valid_live_risk_geometry",
             "live_ticker_unavailable"
@@ -2451,10 +2450,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "15m_trigger": bool((plan.get("15m_trigger") or {}).get("confirmed")),
                 "5m_alignment": bool((plan.get("5m_alignment") or {}).get("confirmed")),
                 "1m_macd_alignment": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
-                "btc_1h_gate_active": bool(btc_gate.get("active")),
-                "btc_1h_gate_direction": btc_gate.get("direction"),
-                "asset_1h_trend_aligned": plan.get("asset_1h_trend_aligned"),
-                "asset_4h_trend_aligned": plan.get("asset_4h_trend_aligned"),
+                "btc_30m_smc_gate_active": bool(btc_gate.get("active")),
+                "btc_30m_smc_gate_direction": btc_gate.get("direction"),
+                "btc_hourly_fatigue_status": ((btc_gate.get("hourly_fatigue_guard") or {}).get("status")),
+                "btc_hourly_fatigue_blocked": bool((btc_gate.get("hourly_fatigue_guard") or {}).get("blocked")),
+                "asset_hourly_fatigue_status": ((plan.get("hourly_fatigue_guard") or {}).get("status")),
+                "asset_hourly_fatigue_blocked": bool((plan.get("hourly_fatigue_guard") or {}).get("blocked")),
+                "asset_1h_trend_diagnostic_aligned": plan.get("asset_1h_trend_aligned"),
+                "asset_4h_trend_diagnostic_aligned": plan.get("asset_4h_trend_aligned"),
                 "asset_4h_context_supports_direction": plan.get("four_hour_context_supports_direction"),
                 "btc_direction_matches": bool(
                     (btc_gate.get("direction") == "bullish" and
@@ -2549,8 +2552,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                         "15m_trigger": bool((archived_event.get("15m_trigger") or {}).get("confirmed")),
                         "5m_alignment": bool((archived_event.get("5m_alignment") or {}).get("confirmed")),
                         "1m_macd_alignment": bool((archived_event.get("1m_macd_alignment") or {}).get("confirmed")),
-                        "btc_1h_gate_active": bool(archived_btc_gate.get("active")),
-                        "btc_1h_gate_direction": archived_btc_gate.get("direction"),
+                        "btc_30m_smc_gate_active": bool(archived_btc_gate.get("active")),
+                        "btc_30m_smc_gate_direction": archived_btc_gate.get("direction"),
+                        "btc_hourly_fatigue_blocked": bool(((archived_btc_check.get("hourly_fatigue_guard") or {}).get("blocked"))),
                         "btc_direction_matches": bool(archived_btc_check.get("allowed")),
                         "structural_target_available": bool(archived_targets),
                         "protective_stop_available": isinstance(archived_stop, (int, float)),
