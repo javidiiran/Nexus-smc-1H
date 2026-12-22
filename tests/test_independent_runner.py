@@ -1112,7 +1112,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
                     return _btc_final_signal_gate(client, direction)
 
-    def test_btc_final_gate_revalidates_live_30m_smc_direction_and_hourly_fatigue(self):
+    def test_btc_final_gate_revalidates_only_live_30m_smc_direction(self):
         result = self._run_btc_final_gate(direction="bullish", smc_direction="bullish")
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
@@ -1137,26 +1137,19 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
 
-    def test_btc_final_gate_rejects_directional_fatigue(self):
-        result = self._run_btc_final_gate(fatigue_result={
+    def test_btc_final_gate_ignores_btc_fatigue_and_stale_1h_data(self):
+        blocked = self._run_btc_final_gate(fatigue_result={
             "status": "blocked", "score": 70, "blocked": True,
             "evidence_group_count": 3,
         })
-        self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_hourly_fatigue_blocked")
-        self.assertTrue(result["hourly_fatigue_guard"]["blocked"])
-
-    def test_btc_final_gate_fails_closed_when_fatigue_data_is_unknown(self):
-        result = self._run_btc_final_gate(fatigue_result={
+        unknown = self._run_btc_final_gate(fatigue_result={
             "status": "unknown", "score": None, "blocked": False,
         })
-        self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_hourly_fatigue_data_unavailable")
-
-    def test_btc_final_gate_rejects_stale_1h_data(self):
-        result = self._run_btc_final_gate(stale_hours=72)
-        self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_hourly_fatigue_data_stale")
+        stale = self._run_btc_final_gate(stale_hours=72)
+        self.assertTrue(blocked["allowed"])
+        self.assertTrue(unknown["allowed"])
+        self.assertTrue(stale["allowed"])
+        self.assertEqual(blocked["reason"], "btc_30m_smc_permission_confirmed")
 
 
     @patch("nexus.independent_runner.EntryTradePlanner")
@@ -1260,11 +1253,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_not_called()
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_engine3_blocks_candidate_when_asset_fatigue_is_unknown(
-        self, send, save, planner_class, prices
+        self, send, save, planner_class, confirmed, prices
     ):
         candidate = {"candidate_id": "fatigue-unknown-1", "symbol": "PF_TESTUSD", "direction": "bullish",
                      "hourly_fatigue_guard": {"status": "unknown", "blocked": False}}
@@ -1692,7 +1686,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         btc_gate.assert_not_called()
         send.assert_not_called()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["signal_count"], 0)
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
         plan = status_docs[-1]["plans"][0]
         self.assertEqual(plan["signal_gate_status"], "one_hour_duplicate_signal_cooldown")
         self.assertEqual(plan["status"], "waiting_confirmation")
@@ -1910,11 +1904,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_latest_btc_smc_permission_is_preserved_and_live_btc_fatigue_is_checked(self, planner_class, confirmed, send):
+    def test_latest_btc_smc_permission_is_preserved_without_btc_fatigue_gate(self, planner_class, confirmed, send):
         candidate = {"candidate_id": "candidate-btc-mismatch", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
             "symbol": "PF_TESTUSD", "direction": "bullish", "status": "setup_ready",
+            "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
             "entry_status": "entry_zone_reached_waiting_live_confirmation", "side": "long",
             "entry": 100.0, "entry_zone": {"low": 99.5, "high": 100.5},
             "stop_loss": 98.0, "targets": {"tp1": 102.0},
@@ -1927,7 +1922,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": False, "reason": "btc_hourly_fatigue_blocked"}) as btc_hourly_check:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "reason": "btc_30m_smc_permission_confirmed"}) as btc_permission_check:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
@@ -1940,8 +1935,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
-        btc_hourly_check.assert_called_once()
-        send.assert_not_called()
+        btc_permission_check.assert_called_once()
+        send.assert_called_once()
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
