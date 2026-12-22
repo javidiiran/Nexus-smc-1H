@@ -1743,6 +1743,23 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         return {"allowed": False, "reason": f"btc_final_gate_failed:{type(exc).__name__}", "checked_at": checked_at}
 
 
+def _engine3_live_market_window(market_client: KrakenPublicClient,
+                                  handoff_gate: dict[str, Any]) -> dict[str, Any]:
+    """Require the current BTC market window to still match the Engine 2 handoff."""
+    handoff_direction = str(handoff_gate.get("direction") or "").strip().lower()
+    if handoff_gate.get("active") is not True or handoff_direction not in ("bullish", "bearish"):
+        return {"allowed": False, "reason": "engine2_btc_market_window_closed",
+                "btc_direction": handoff_direction or None}
+    live = _btc_final_signal_gate(market_client, handoff_direction)
+    live_direction = str(live.get("btc_direction") or "").strip().lower()
+    if live.get("allowed") is not True:
+        return {**live, "allowed": False}
+    if live_direction != handoff_direction:
+        return {**live, "allowed": False,
+                "reason": "btc_live_direction_changed_since_engine2_handoff"}
+    return live
+
+
 def run_engine3_cycle(token: str, repository: str) -> None:
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     document = document if isinstance(document, dict) else {}
@@ -1785,6 +1802,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     _update_signal_archive_price_checkpoints(
         archive_events, market_client, token, repository, archive_cleared_at
     )
+    live_cycle_gate = None
+    if candidates and engine2_handoff_is_fresh(document):
+        live_cycle_gate = _engine3_live_market_window(market_client, btc_gate)
+        if live_cycle_gate.get("allowed") is not True:
+            candidates = []
+            btc_gate = dict(btc_gate)
+            btc_gate.update({
+                "active": False,
+                "live_final_check": live_cycle_gate,
+                "rejection_reasons": [str(live_cycle_gate.get("reason") or "btc_live_market_window_closed")],
+            })
     # Do not deliver a previously queued signal after any BTC market-window
     # condition has closed or changed. Recheck live SMC, directional fatigue,
     # and RSI/signal alignment for each queued signal before Telegram delivery.
@@ -1939,7 +1967,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")),
             "plans": [],
-            "reason": ("no_active_engine2_candidates" if not candidates else "btc_30m_smc_direction_unavailable"),
+            "reason": (
+                "btc_live_market_window_closed"
+                if live_cycle_gate is not None and live_cycle_gate.get("allowed") is not True
+                else "no_active_engine2_candidates" if not candidates
+                else "btc_30m_smc_direction_unavailable"
+            ),
         }
         _save_engine3_status_if_due(
             empty_status, token, repository,
