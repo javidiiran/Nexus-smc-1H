@@ -945,6 +945,20 @@ def _merge_smc_candidate_retention(
             return None
 
         asset = assets_by_symbol.get(symbol) or {}
+        # Retention must never bypass the asset's current 1H RSI and directional
+        # fatigue gates. Re-evaluate both from the newest Engine 1 closed candles
+        # for fresh and retained candidates alike; missing data fails closed.
+        current_1h = _hourly_candles(asset)
+        current_fatigue = evaluate_hourly_fatigue(current_1h, direction)
+        if current_fatigue.get("status") == "unknown" or current_fatigue.get("blocked") is True:
+            return None
+        current_rsi, current_rsi_signal = _rsi_signal_pair(current_1h)
+        if current_rsi is None or current_rsi_signal is None:
+            return None
+        if not (current_rsi > current_rsi_signal if direction == "bullish"
+                else current_rsi < current_rsi_signal):
+            return None
+
         # A retained candidate must refresh its six-timeframe Technical Rating
         # from the newest Engine 1 snapshot instead of carrying an old empty field.
         current_rating = asset.get("technical_rating")
@@ -953,8 +967,6 @@ def _merge_smc_candidate_retention(
             candidate["technical_rating"] = current_rating
         elif not candidate.get("technical_rating") and isinstance(current_rating, dict):
             candidate["technical_rating"] = current_rating
-        # Do not fatigue-filter candidates before Engine 3. The asset 1H
-        # fatigue guard is applied only after all three ordered MACD filters.
         touch_status = str(asset.get("smc_15m_box_touch_events_status") or "ok").lower()
         if retained and touch_status != "ok":
             return None
