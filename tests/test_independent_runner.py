@@ -1005,7 +1005,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         run_engine1_cycle("token", "owner/repo")
         send.assert_not_called()
-        self.assertTrue(send.call_args.kwargs["include_menu"])
+        self.assertEqual(send.call_count, 0)
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
         self.assertEqual(state_writes[-1]["btc_lifecycle_1h_direction"], "bearish")
