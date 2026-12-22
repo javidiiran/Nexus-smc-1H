@@ -680,6 +680,59 @@ def _btc_30m_breakout_notification(context: dict[str, Any]) -> str:
     ])
 
 
+def _queue_and_deliver_btc_30m_breakouts(
+    context: dict[str, Any], state: dict[str, Any]
+) -> None:
+    """Queue each new closed 30m BTC breakout and retry Telegram delivery in later cycles."""
+    btc = context.get("btc") or {}
+    breakout = btc.get("smc_30m_latest_breakout") or {}
+    event = breakout.get("event") or {}
+    event_id = event.get("event_id")
+    pending = list(state.get("pending_btc_30m_breakout_reports") or [])
+    known_ids = {
+        str(item.get("event_id")) for item in pending if isinstance(item, dict)
+    }
+    last_id = state.get("last_btc_30m_breakout_event_id")
+
+    if breakout.get("status") == "ok" and event_id and str(event_id) != str(last_id) and str(event_id) not in known_ids:
+        if last_id is None:
+            # On the first deployment, only treat a very recent event as new.
+            try:
+                stamp = float(event.get("candle_time"))
+                if stamp < 100000000000:
+                    stamp *= 1000
+                age_seconds = utc_now().timestamp() - stamp / 1000.0
+            except (TypeError, ValueError, OverflowError):
+                age_seconds = float("inf")
+            if -300 <= age_seconds <= 40 * 60:
+                pending.append(dict(breakout))
+            else:
+                # Seed old history without announcing it as a new event.
+                state["last_btc_30m_breakout_event_id"] = str(event_id)
+        else:
+            pending.append(dict(breakout))
+
+    while pending:
+        queued_event = pending[0]
+        report_context = dict(context)
+        report_btc = dict(btc)
+        report_btc["smc_30m_latest_breakout"] = {
+            "status": "ok", "timeframe": "30m", "event": queued_event,
+        }
+        report_context["btc"] = report_btc
+        try:
+            if not send_telegram(_btc_30m_breakout_notification(report_context), include_menu=True):
+                break
+        except Exception as exc:
+            print(f"BTC 30m breakout report pending retry: {type(exc).__name__}: {exc}", flush=True)
+            break
+        state["last_btc_30m_breakout_event_id"] = str(queued_event.get("event_id"))
+        state["last_btc_30m_breakout_reported_at"] = utc_now().isoformat()
+        pending.pop(0)
+
+    state["pending_btc_30m_breakout_reports"] = pending
+
+
 def run_engine1_cycle(token: str, repository: str) -> None:
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
@@ -694,25 +747,8 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     # Independent BTC lifecycle reporting reads only Engine 1's existing 1H output.
     # Direction and stage changes are informational; no signal timer is opened.
     summary = _btc_summary(context)
-    # Detect and notify a newly observed 30m BTC breakout once. This runs inside
-    # the existing Engine 1 cycle; it does not create, delay, or alter any cycle.
-    btc_breakout = (context.get("btc") or {}).get("smc_30m_latest_breakout") or {}
-    btc_breakout_event = btc_breakout.get("event") or {}
-    btc_breakout_id = btc_breakout_event.get("event_id")
-    if btc_breakout.get("status") == "ok" and btc_breakout_id:
-        previous_breakout_id = state.get("last_btc_30m_breakout_event_id")
-        if previous_breakout_id is None:
-            # Establish a baseline on deployment; do not mislabel an old historical
-            # breakout as a newly occurring event.
-            state["last_btc_30m_breakout_event_id"] = btc_breakout_id
-        elif btc_breakout_id != previous_breakout_id:
-            try:
-                if send_telegram(_btc_30m_breakout_notification(context), include_menu=True):
-                    state["last_btc_30m_breakout_event_id"] = btc_breakout_id
-                    state["last_btc_30m_breakout_reported_at"] = utc_now().isoformat()
-            except Exception as exc:
-                # Leave the event unacknowledged in state so the next existing cycle retries.
-                print(f"BTC 30m breakout report pending retry: {type(exc).__name__}: {exc}", flush=True)
+    # Reporting runs within the existing Engine 1 cycle; scan cadence and dispatch are unchanged.
+    _queue_and_deliver_btc_30m_breakouts(context, state)
     try:
         _publish_btc_lifecycle_transition(context, state, token, repository)
     except Exception as exc:
