@@ -874,10 +874,10 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "reason": "در انتظار شیب صعودی خط اتصال دو نوک آخر هیستوگرام MACD در ۱۵ دقیقه."})
     elif not align5["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_two_tip_slope",
-                       "reason": "فیلتر ۱۵ دقیقه پاس شده؛ اکنون شیب دو نوک آخر هیستوگرام ۵ دقیقه با شرط سمت خط صفر بررسی می‌شود."})
+                       "reason": "در انتظار شیب درست دو نوک آخر هیستوگرام ۵ دقیقه."})
     elif not macd1["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_two_tip_slope",
-                       "reason": "فیلترهای ۱۵ و ۵ دقیقه قفل شده‌اند؛ اکنون شیب دو نوک آخر هیستوگرام یک‌دقیقه با شرط سمت خط صفر بررسی می‌شود."})
+                       "reason": "در انتظار شیب درست دو نوک آخر هیستوگرام یک‌دقیقه."})
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
@@ -895,19 +895,19 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_15m_macd_two_tip_slope",
-            "reason": "در انتظار شیب صعودی دو نوک آخر زیر صفر (BUY) یا شیب نزولی دو نوک آخر بالای صفر (SELL) در ۱۵ دقیقه.",
+            "reason": "در انتظار شیب دو نوک آخر هیستوگرام در جهت معامله در ۱۵ دقیقه.",
         })
     elif not align5.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_5m_macd_two_tip_slope",
-            "reason": "فیلتر ۱۵ دقیقه پاس شده؛ در انتظار تأیید شیب دو نوک آخر هیستوگرام ۵ دقیقه با شرط سمت خط صفر.",
+            "reason": "در انتظار تأیید شیب دو نوک آخر هیستوگرام ۵ دقیقه.",
         })
     elif not macd1.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_1m_macd_two_tip_slope",
-            "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس شده‌اند؛ در انتظار تأیید شیب دو نوک آخر هیستوگرام یک‌دقیقه با شرط سمت خط صفر.",
+            "reason": "در انتظار تأیید شیب دو نوک آخر هیستوگرام یک‌دقیقه.",
         })
     else:
         result.update({
