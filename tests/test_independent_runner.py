@@ -17,6 +17,7 @@ from nexus.independent_runner import (
     _is_final_signal_resolution,
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
+    _engine3_live_market_window,
     _merge_smc_candidate_retention,
     _publish_btc_lifecycle_transition,
     _btc_three_state,
@@ -140,6 +141,30 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_engine3_requires_live_btc_market_window_to_match_engine2_handoff(self):
+        client = object()
+        handoff = {"active": True, "direction": "bullish"}
+        with patch("nexus.independent_runner._btc_final_signal_gate",
+                   return_value={"allowed": True, "btc_direction": "bullish"}):
+            self.assertTrue(_engine3_live_market_window(client, handoff)["allowed"])
+        with patch("nexus.independent_runner._btc_final_signal_gate",
+                   return_value={"allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
+                                 "btc_direction": "bullish"}):
+            closed = _engine3_live_market_window(client, handoff)
+        self.assertFalse(closed["allowed"])
+        self.assertEqual(closed["reason"], "btc_hourly_rsi_signal_misaligned")
+        with patch("nexus.independent_runner._btc_final_signal_gate",
+                   return_value={"allowed": True, "btc_direction": "bearish"}):
+            changed = _engine3_live_market_window(client, handoff)
+        self.assertFalse(changed["allowed"])
+        self.assertEqual(changed["reason"], "btc_live_direction_changed_since_engine2_handoff")
+
+    def test_engine3_rejects_a_closed_engine2_market_window_without_live_data(self):
+        with patch("nexus.independent_runner._btc_final_signal_gate") as live_check:
+            result = _engine3_live_market_window(object(), {"active": False, "direction": "bullish"})
+        self.assertFalse(result["allowed"])
+        live_check.assert_not_called()
+
     def setUp(self):
         fatigue_patcher = patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False})
         fatigue_patcher.start()
