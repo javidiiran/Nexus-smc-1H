@@ -250,11 +250,13 @@ class TelegramReportTests(unittest.TestCase):
             "5m_alignment": {"confirmed": False},
             "1m_macd_alignment": {"confirmed": True},
             "entry": 10.0, "stop_loss": 9.0, "targets": {"tp1": 12.0},
+            "level_position": {"state": "inside_box_range", "extension_atr": 1.2},
         }
         report = build_entry_report({"plans": [plan]}, compact=True)
         self.assertIn("PF_COMPACTUSD", report)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]", report)
         self.assertIn("فیلترها: ۱۵M ✓ | ۵M ✗ | ۱M ✓ | عبور 2/3", report)
+        self.assertNotIn("موقعیت نسبت به سطح ۱H", report)
         self.assertNotIn("نقطه ورود بهینه", report)
         self.assertNotIn("حد ضرر:", report)
 
