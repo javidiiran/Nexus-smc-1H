@@ -309,6 +309,87 @@ def send_current_assets_report() -> None:
             ),
         ])
 
+        # Explicitly report the three mandatory BTC market-window conditions
+        # for BOTH directions, using the same closed-candle calculations as Engine 2.
+        from nexus.engine1 import _rsi_signal_pair
+        from nexus.engine2 import _hourly_candles
+        from nexus.fatigue_guard import evaluate_hourly_fatigue
+
+        smc30 = btc.get("smc_30m_latest_breakout") or {}
+        smc_event = smc30.get("event") or {}
+        smc_direction = str(smc30.get("direction") or smc_event.get("direction") or "").lower()
+        smc_valid = smc30.get("status") == "ok" and smc_direction in ("bullish", "bearish")
+        box_color = "🟢 سبز" if smc_direction == "bullish" else "🔴 قرمز" if smc_direction == "bearish" else "نامشخص"
+        candles_1h = _hourly_candles(btc)
+        rsi_value, rsi_signal = _rsi_signal_pair(candles_1h)
+        rsi_available = rsi_value is not None and rsi_signal is not None
+        fatigue_buy = evaluate_hourly_fatigue(candles_1h, "bullish")
+        fatigue_sell = evaluate_hourly_fatigue(candles_1h, "bearish")
+
+        def fatigue_allowed(item: dict[str, Any]) -> bool:
+            return item.get("status") != "unknown" and not item.get("blocked")
+
+        smc_buy_ok = smc_valid and smc_direction == "bullish"
+        smc_sell_ok = smc_valid and smc_direction == "bearish"
+        rsi_buy_ok = bool(rsi_available and rsi_value > rsi_signal)
+        rsi_sell_ok = bool(rsi_available and rsi_signal > rsi_value)
+        fatigue_buy_ok = fatigue_allowed(fatigue_buy)
+        fatigue_sell_ok = fatigue_allowed(fatigue_sell)
+        snapshot_fresh = age_seconds is not None and -5 * 60 <= age_seconds <= 15 * 60
+        buy_window = snapshot_fresh and smc_buy_ok and rsi_buy_ok and fatigue_buy_ok
+        sell_window = snapshot_fresh and smc_sell_ok and rsi_sell_ok and fatigue_sell_ok
+
+        lines.extend([
+            "",
+            "━━━━━━━━━━━━━━━━━━",
+            "🔐 کنترل سه‌شرطی پنجره‌های بازار بیت‌کوین",
+            f"۱) آخرین شکست SMC سی‌دقیقه: {box_color} | جهت: "
+            + ("BUY" if smc_direction == "bullish" else "SELL" if smc_direction == "bearish" else "نامشخص")
+            + f" | وضعیت: {'✅ تأیید برای BUY' if smc_buy_ok else '⛔ رد برای BUY'} / "
+            + f"{'✅ تأیید برای SELL' if smc_sell_ok else '⛔ رد برای SELL'}",
+        ])
+        if rsi_available:
+            lines.append(
+                f"۲) RSI یک‌ساعته BTC: {rsi_value:.2f} | خط سیگنال RSI(14)/SMA9: {rsi_signal:.2f}"
+            )
+            lines.append(
+                f"   BUY: {'✅ RSI بالای خط سیگنال' if rsi_buy_ok else '⛔ RSI بالای خط سیگنال نیست'} | "
+                f"SELL: {'✅ خط سیگنال بالای RSI' if rsi_sell_ok else '⛔ خط سیگنال بالای RSI نیست'}"
+            )
+        else:
+            lines.append("۲) RSI یک‌ساعته یا خط سیگنال: ⚠️ داده نامعتبر/ناقص؛ هر دو جهت رد.")
+
+        def fatigue_report(label: str, item: dict[str, Any], allowed: bool) -> str:
+            status = str(item.get("status") or "unknown").lower()
+            score = item.get("score")
+            score_text = f" | امتیاز {score}/100" if score is not None else ""
+            if status == "blocked" or item.get("blocked"):
+                state = "⛔ خستگی در این جهت وجود دارد"
+            elif status == "unknown":
+                state = "⚠️ داده کافی نیست؛ شرط تأیید نشد"
+            elif status == "caution":
+                state = "✅ طبق آستانه فعلی، خستگی مسدودکننده نیست"
+            else:
+                state = "✅ خسته نیست"
+            return f"   {label}: {state}{score_text}"
+
+        lines.extend([
+            "۳) خستگی یک‌ساعته بیت‌کوین:",
+            fatigue_report("BUY / خستگی صعودی", fatigue_buy, fatigue_buy_ok),
+            fatigue_report("SELL / خستگی نزولی", fatigue_sell, fatigue_sell_ok),
+            "",
+            f"🟢 پنجره BUY: {'باز است' if buy_window else 'بسته است'}"
+            + ("" if buy_window else " | " + ", ".join(reason for ok, reason in (
+                (snapshot_fresh, "snapshot قدیمی/نامعتبر"), (smc_buy_ok, "شکست سبز SMC لازم است"),
+                (rsi_buy_ok, "RSI باید بالای خط سیگنال باشد"), (fatigue_buy_ok, "خستگی صعودی یا داده نامعتبر")
+            ) if not ok)),
+            f"🔴 پنجره SELL: {'باز است' if sell_window else 'بسته است'}"
+            + ("" if sell_window else " | " + ", ".join(reason for ok, reason in (
+                (snapshot_fresh, "snapshot قدیمی/نامعتبر"), (smc_sell_ok, "شکست قرمز SMC لازم است"),
+                (rsi_sell_ok, "خط سیگنال باید بالای RSI باشد"), (fatigue_sell_ok, "خستگی نزولی یا داده نامعتبر")
+            ) if not ok)),
+        ])
+
         technical = btc.get("technical_rating") or {}
         ratings = technical.get("ratings") or {}
         frames = ("5m", "15m", "30m", "1h", "4h", "1d")
