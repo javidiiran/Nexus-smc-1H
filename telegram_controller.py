@@ -395,6 +395,7 @@ def send_top20_candidates() -> None:
         send_report(
             "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
             + _btc_fatigue_status_line(gate) + "\n"
+            + _btc_rsi_status_line(gate) + "\n"
             + f"آخرین فهرست معتبر نیست؛ سن آن {list_age_text} است و سقف مجاز ۳۰ دقیقه است. "
             "فهرست قدیمی به‌عنوان فهرست جاری نمایش داده نشد؛ پس از چرخه تازه موتور اول و دوم دوباره درخواست کنید."
         )
@@ -443,7 +444,7 @@ def send_top20_candidates() -> None:
         or selected_identity != active_identity
         or any(not item[0] for item in selected_identity)
     ):
-        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\n" + _btc_fatigue_status_line(gate) + "\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز BTC سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
+        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\n" + _btc_fatigue_status_line(gate) + "\n" + _btc_rsi_status_line(gate) + "\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز BTC سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
     try:
         selected_at = datetime.fromisoformat(str(document.get("generated_at") or "").replace("Z", "+00:00"))
