@@ -1,0 +1,71 @@
+name: NEXUS Engine 1 - Market Intelligence
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "nexus/engine1.py"
+      - "nexus/market_data.py"
+      - "nexus/engine2.py"
+      - "nexus/independent_runner.py"
+      - ".github/workflows/nexus-engine1.yml"
+  workflow_dispatch:
+    inputs:
+      force_reselect:
+        description: Rebuild the Engine 2 top-20 list from scratch
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: nexus-engine1-independent
+  cancel-in-progress: true
+
+jobs:
+  engine1:
+    name: engine1-market-data
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run continuous market-data engine and publish every ten minutes
+        run: python -m nexus.independent_runner --engine engine1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NEXUS_FORCE_RESELECT: ${{ inputs.force_reselect }}
+      - name: Restart continuous Engine 1 after this runner session
+        if: ${{ always() && !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          runs="$(curl --fail --silent --show-error \
+            --header "Authorization: Bearer ${GITHUB_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/nexus-engine1.yml/runs?branch=main&per_page=20")"
+          active="$(echo "$runs" | jq --arg current "${GITHUB_RUN_ID}" '[.workflow_runs[] | select(.head_branch == "main" and (.status == "queued" or .status == "pending" or .status == "in_progress") and (.id | tostring) != $current)] | length')"
+          if [ "$active" -eq 0 ]; then
+            curl --fail --silent --show-error --request POST \
+              --header "Authorization: Bearer ${GITHUB_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/nexus-engine1.yml/dispatches" \
+              --data '{"ref":"main"}'
+            echo "Queued the next continuous Engine 1 session."
+          else
+            echo "An Engine 1 session is already queued or running; no duplicate dispatch."
+          fi
