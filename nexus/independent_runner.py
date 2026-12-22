@@ -1132,11 +1132,17 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
     The calculated entry zone is a planning reference, not a limit-order touch gate;
     legacy setup flags must not veto an otherwise complete 15M/5M/1M trigger chain.
     """
+    def passed(item: Any) -> bool:
+        if not isinstance(item, dict):
+            return False
+        # Once the runner attaches sequence_passed, only the latched ordered
+        # stage may authorize entry. Raw current MACD is report-only.
+        if "sequence_passed" in item:
+            return item.get("sequence_passed") is True
+        return item.get("confirmed") is True  # compatibility for direct callers/tests
+
     technical = all(
-        isinstance(plan.get(key), dict) and (
-            plan[key].get("sequence_passed") is True
-            or plan[key].get("confirmed") is True
-        )
+        passed(plan.get(key))
         for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment")
     )
     valid_price = (
