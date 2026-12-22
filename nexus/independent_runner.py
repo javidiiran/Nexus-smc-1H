@@ -118,7 +118,9 @@ def _refresh_telegram_market_window_button(
     if not token or not repository or not telegram_token:
         return
     try:
-        engine2_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
+        # Use the exact snapshot just published by Engine 2. Re-reading GitHub
+        # here can briefly return the previous cycle and leave a stale green/red button.
+        engine2_document = document
         menu_state, _ = load_json(
             "data/telegram_menu_state.json", token, repository, default={}
         )
@@ -1123,6 +1125,18 @@ def _merge_smc_candidate_retention(
     return selected[:MAX_ACTIVE_CANDIDATES]
 
 
+def _set_engine2_workflow_output(has_candidates: bool) -> None:
+    """Expose the current handoff to GitHub Actions so Engine 3 starts only with candidates."""
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if not output_path:
+        return
+    try:
+        with open(output_path, "a", encoding="utf-8") as handle:
+            handle.write(f"has_candidates={'true' if has_candidates else 'false'}\\n")
+    except OSError as exc:
+        print(f"Could not publish Engine 2 workflow output: {type(exc).__name__}: {exc}", flush=True)
+
+
 def run_engine2_cycle(token: str, repository: str) -> None:
     """Publish only fresh Scanner-1 SMC BTC permission and 15m SMC candidates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
@@ -1147,25 +1161,33 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "Close NEXUS market window when Engine 1 snapshot is missing",
         )
         _refresh_telegram_market_window_button(closed, token, repository)
-        print("engine2: Engine 1 snapshot missing; published a fail-closed empty list.", flush=True)
+        _set_engine2_workflow_output(False)
+        print("engine2: Engine 1 snapshot missing; market scan disabled and list cleared.", flush=True)
         return
     fresh = engine1_snapshot_is_fresh(context)
-    if fresh:
-        raw_result = TrendIntelligenceEngine().run(context)
-    else:
-        raw_result = {
-            "btc_gate": {
-                "active": False, "direction": None, "timeframe": "30m",
-                "source": "Scanner-1 SMC", "rejection_reasons": ["engine1_snapshot_stale"],
-            },
-            "selected_top_20": [], "all_asset_evaluations": [],
-            "universe_count": len(context.get("assets") or {}),
-            "eligible_count": 0, "selection_diagnostics": {},
+    if not fresh:
+        gate = {
+            "active": False, "direction": None, "timeframe": "30m",
+            "source": "Scanner-1 SMC", "rejection_reasons": ["engine1_snapshot_stale"],
         }
+        raw_result = None
+    else:
+        # Evaluate the three BTC permission conditions BEFORE iterating assets.
+        # A closed/unknown window means no market scan and no candidate formation.
+        gate = TrendIntelligenceEngine._btc_gate(context)
+        raw_result = None
+        if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
+            raw_result = TrendIntelligenceEngine().run(context)
+            gate = dict(raw_result.get("btc_gate") or gate)
 
     now = utc_now().isoformat()
     now_ms = int(utc_now().timestamp() * 1000)
-    gate = dict(raw_result.get("btc_gate") or {})
+    if raw_result is None:
+        raw_result = {
+            "btc_gate": gate, "selected_top_20": [], "all_asset_evaluations": [],
+            "universe_count": 0, "eligible_count": 0, "selection_diagnostics": {},
+        }
+    gate = dict(raw_result.get("btc_gate") or gate)
     previous_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     previous_candidates = (
         (previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
@@ -1254,8 +1276,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     # The Telegram market-window control is refreshed on every Engine 2 cycle,
     # including closed/unknown states and zero-candidate results.
     _refresh_telegram_market_window_button(document, token, repository)
+    _set_engine2_workflow_output(bool(gate.get("active") is True and selected))
     print(json.dumps({
-        "engine": "engine2", "status": "ok", "btc_gate": gate,
+        "engine": "engine2",
+        "status": "ok" if gate.get("active") is True else "market_window_closed",
+        "btc_gate": gate, "market_scan_started": bool(gate.get("active") is True),
         "active_candidates": len(selected),
         "symbols": [x.get("symbol") for x in selected],
     }, ensure_ascii=False), flush=True)
@@ -1901,6 +1926,44 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # handoff document still contains a previously selected list.
     btc_gate = document.get("btc_gate") or {}
     candidates = list(document.get("selected_top_20") or []) if btc_gate.get("active") is True else []
+    # An empty or closed Engine 2 handoff disables Engine 3 immediately:
+    # no market client, archive price scan, pending delivery, or entry planning.
+    if not candidates or btc_gate.get("active") is not True:
+        state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
+        state = state if isinstance(state, dict) else {}
+        inactive_state = {
+            "schema_version": "nexus.engine3.state.v1",
+            "updated_at": utc_now().isoformat(),
+            "resolved_candidates": state.get("resolved_candidates") or {},
+            "candidate_windows": {},
+        }
+        _save_engine3_state_if_changed(
+            inactive_state, state, token, repository,
+            "Disable NEXUS Engine 3 when Engine 2 watchlist is empty",
+        )
+        inactive_status = {
+            "schema_version": "nexus.engine3.status.v1",
+            "checked_at": utc_now().isoformat(),
+            "source_engine2_generated_at": document.get("generated_at"),
+            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+            "btc_gate": btc_gate,
+            "market_context": document.get("market_context") or {},
+            "candidate_count": 0, "paused_candidate_count": 0,
+            "setup_ready_count": 0, "waiting_confirmation_count": 0,
+            "planned_level_count": 0, "signal_count": 0,
+            "pending_delivery_count": 0, "plans": [],
+            "reason": "no_active_engine2_candidates" if btc_gate.get("active") is True
+                      else "btc_market_window_closed",
+        }
+        _save_engine3_status_if_due(
+            inactive_status, token, repository,
+            "Disable NEXUS Engine 3 for closed window or empty Engine 2 list",
+        )
+        print(json.dumps({
+            "engine": "engine3", "status": "inactive",
+            "reason": inactive_status["reason"], "candidate_count": 0,
+        }, ensure_ascii=False), flush=True)
+        return
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     archive_cleared_at = archive.get("cleared_at")
