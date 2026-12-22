@@ -91,7 +91,8 @@ class TelegramControllerTests(unittest.TestCase):
         )
 
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
-        rows = keyboard()["inline_keyboard"]
+        with patch("telegram_controller.GITHUB_TOKEN", ""):
+            rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
                          ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"])
         self.assertIn("پنجره بسته", rows[-1][0]["text"])
@@ -204,6 +205,24 @@ class TelegramControllerTests(unittest.TestCase):
         tg.assert_called_once()
         self.assertEqual(tg.call_args.args[0], "sendMessage")
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
+
+    def test_market_window_button_color_uses_fresh_engine3_gate_and_fails_closed(self):
+        import telegram_controller
+        fresh = {"checked_at": datetime.now(timezone.utc).isoformat(),
+                 "btc_gate": {"active": True, "direction": "bullish"}}
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch("telegram_controller.github_read_json", return_value=fresh):
+            self.assertEqual(telegram_controller._market_window_button_state()[:2],
+                             ("🟢", "پنجره باز | BUY مجاز"))
+        fresh["btc_gate"]["direction"] = "bearish"
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch("telegram_controller.github_read_json", return_value=fresh):
+            self.assertEqual(telegram_controller._market_window_button_state()[:2],
+                             ("🔴", "پنجره باز | SELL مجاز"))
+        fresh["checked_at"] = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch("telegram_controller.github_read_json", return_value=fresh):
+            self.assertEqual(telegram_controller._market_window_button_state()[0], "⚪")
 
     @patch("telegram_controller.send_market_window_status")
     def test_market_window_button_opens_saved_status_report_without_scanning(self, report):
