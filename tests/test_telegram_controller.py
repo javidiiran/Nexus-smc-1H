@@ -522,6 +522,7 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.time.sleep")
     @patch("telegram_controller.telegram", side_effect=[
         True,
+        True,
         __import__("requests").ConnectionError("temporary connection reset"),
         [],
         [],
@@ -535,6 +536,8 @@ class TelegramControllerTests(unittest.TestCase):
             poller_main()
         self.assertEqual(tg.call_count, 4)
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
+        self.assertEqual(tg.call_args_list[1].args[0], "sendMessage")
+        self.assertEqual(tg.call_args_list[1].args[1]["reply_markup"], keyboard())
         self.assertEqual(tg.call_args_list[-1].args[1]["timeout"], 0)
         sleep.assert_called_once()
         dispatch.assert_called_once()
@@ -566,6 +569,7 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.dispatch_listener_restart")
     @patch("telegram_controller.telegram", side_effect=[
         True,
+        True,
         [{"update_id": 10, "message": {"text": "/menu", "chat": {"id": 123}}}],
         [{"update_id": 11, "message": {"text": "/menu", "chat": {"id": 123}}}],
         [],
@@ -584,12 +588,15 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual([call.args[1]["offset"] for call in update_calls], [0, 11, 12, 12])
         self.assertEqual([call.args[1]["timeout"] for call in update_calls], [15, 15, 15, 0])
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
+        self.assertEqual(tg.call_args_list[1].args[0], "sendMessage")
+        self.assertEqual(tg.call_args_list[1].args[1]["reply_markup"], keyboard())
         dispatch.assert_called_once()
 
 
     @patch("telegram_controller.dispatch_listener_restart")
     @patch("telegram_controller.time.sleep")
     @patch("telegram_controller.telegram", side_effect=[
+        True,
         True,
         TelegramAPIError("getUpdates", 409, "Conflict: terminated by other getUpdates request"),
         [],
@@ -603,7 +610,8 @@ class TelegramControllerTests(unittest.TestCase):
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 0, 351]):
             poller_main()
         self.assertEqual(tg.call_count, 4)
-        self.assertEqual(tg.call_args_list[1].args[0], "getUpdates")
+        self.assertEqual(tg.call_args_list[1].args[0], "sendMessage")
+        self.assertEqual(tg.call_args_list[2].args[0], "getUpdates")
         sleep.assert_called_once_with(5)
         dispatch.assert_called_once()
 
