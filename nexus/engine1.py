@@ -73,6 +73,35 @@ def _rsi(v: list[float], n: int = 14) -> float | None:
         return 100.0 if avg_g > 0 else 50.0
     return 100 - 100 / (1 + avg_g / avg_l)
 
+def _rsi_signal_pair(candles: list[dict[str, Any]], period: int = 14,
+                     signal_period: int = 9) -> tuple[float | None, float | None]:
+    """Return the latest RSI(14) and its SMA(9) signal line, matching chart RSI."""
+    closes = [_num(row.get("close")) for row in candles if isinstance(row, dict)]
+    if len(closes) < 2 or any(value is None for value in closes):
+        return None, None
+    gains, losses = [0.0], [0.0]
+    for previous, current in zip(closes, closes[1:]):
+        change = float(current) - float(previous)
+        gains.append(max(change, 0.0))
+        losses.append(max(-change, 0.0))
+    def smma(values: list[float], length: int) -> list[float]:
+        if not values:
+            return []
+        result = [values[0]]
+        for value in values[1:]:
+            result.append((result[-1] * (length - 1) + value) / length)
+        return result
+    avg_gain, avg_loss = smma(gains, period), smma(losses, period)
+    rsi = [
+        50.0 if gain + loss == 0 else
+        100.0 if loss == 0 else
+        100.0 - 100.0 / (1.0 + gain / loss)
+        for gain, loss in zip(avg_gain, avg_loss)
+    ]
+    if len(rsi) < signal_period:
+        return None, None
+    return rsi[-1], sum(rsi[-signal_period:]) / signal_period
+
 
 def _macd(v: list[float]) -> dict[str, float | None]:
     if len(v) < 35:
