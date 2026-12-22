@@ -169,13 +169,13 @@ class EngineThreeTests(unittest.TestCase):
         self.assertLessEqual(zone["low"], entry)
         self.assertGreaterEqual(zone["high"], entry)
 
-    def test_refuses_when_hourly_trend_is_invalidated(self):
+    def test_legacy_hourly_trend_definition_does_not_invalidate_candidate(self):
         h1 = [candle(self.now - (100-i)*3600000, 200-i) for i in range(90)]
         m5 = [candle(self.now - (100-i)*300000, 100+i*0.1) for i in range(90)]
         result = _plan_one(self.candidate, h1, m5, self.now)
-        self.assertEqual(result["status"], "invalidated")
+        self.assertNotEqual(result["status"], "invalidated")
 
-    def test_asset_4h_is_context_not_a_hard_engine3_gate(self):
+    def test_legacy_asset_4h_direction_is_not_used_by_engine3(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.08) for i in range(90)]
         m5 = [candle(self.now - (100-i)*300000, 100+i*0.08) for i in range(90)]
         for h4_direction in ("neutral", "unknown", None):
@@ -185,8 +185,8 @@ class EngineThreeTests(unittest.TestCase):
             }
             result = _plan_one(candidate, h1, m5, self.now)
             self.assertNotEqual(result["status"], "invalidated", h4_direction)
-            self.assertEqual(result["four_hour_context_direction"], h4_direction)
-            self.assertFalse(result["four_hour_context_supports_direction"])
+            self.assertEqual(result["four_hour_context_direction"], "not_used")
+            self.assertIsNone(result["four_hour_context_supports_direction"])
 
     def test_no_setup_is_not_fabricated_when_trigger_missing(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.01) for i in range(90)]
