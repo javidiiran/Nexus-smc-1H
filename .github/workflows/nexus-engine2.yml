@@ -30,6 +30,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Run independent BTC-gated candidate engine
+        id: engine2_run
         run: python -m nexus.independent_runner --engine engine2 --once
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -38,7 +39,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           NEXUS_FORCE_RESELECT: ${{ inputs.force_reselect }}
       - name: Start Engine 3 only when no current monitor is active
-        if: success()
+        if: success() && steps.engine2_run.outputs.has_candidates == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
