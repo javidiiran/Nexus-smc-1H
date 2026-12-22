@@ -342,6 +342,20 @@ def send_current_assets_report() -> None:
             f"دریافت snapshot بیت‌کوین ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
 
+def _btc_fatigue_status_line(gate: dict[str, Any]) -> str:
+    fatigue = gate.get("hourly_fatigue_guard") or {}
+    status = str(fatigue.get("status") or "unknown").lower()
+    score = fatigue.get("score")
+    score_text = f" | امتیاز: {score}/100" if score is not None else ""
+    if status == "blocked" or fatigue.get("blocked"):
+        return "⛔ خستگی یک‌ساعته بیت‌کوین مانع تشکیل فهرست جدید و صدور سیگنال است." + score_text
+    if status == "unknown":
+        return "⚠️ وضعیت خستگی یک‌ساعته بیت‌کوین نامشخص است؛ تا دریافت داده معتبر، تشکیل فهرست و صدور سیگنال مجاز نیست." + score_text
+    if status == "healthy":
+        return "✅ خستگی یک‌ساعته بیت‌کوین مانع تشکیل فهرست یا صدور سیگنال نیست." + score_text
+    return "⚠️ خستگی یک‌ساعته بیت‌کوین در وضعیت احتیاط است، اما به‌تنهایی مانع فهرست/سیگنال نیست." + score_text
+
+
 def send_top20_candidates() -> None:
     """Render the single twenty-candidate Engine 2 ranking."""
     document = github_read_json("data/engine2_candidates.json")
@@ -363,7 +377,8 @@ def send_top20_candidates() -> None:
     if list_age_seconds is None or list_age_seconds > 30 * 60 or list_age_seconds < -5 * 60:
         send_report(
             "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
-            f"آخرین فهرست معتبر نیست؛ سن آن {list_age_text} است و سقف مجاز ۳۰ دقیقه است. "
+            + _btc_fatigue_status_line(gate) + "\n"
+            + f"آخرین فهرست معتبر نیست؛ سن آن {list_age_text} است و سقف مجاز ۳۰ دقیقه است. "
             "فهرست قدیمی به‌عنوان فهرست جاری نمایش داده نشد؛ پس از چرخه تازه موتور اول و دوم دوباره درخواست کنید."
         )
         return
@@ -394,8 +409,9 @@ def send_top20_candidates() -> None:
     # The SMC 30m BTC breakout is the sole list permission source.
     if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_smc_direction != permitted_direction:
         send_report(
-            "📊 NEXUS FUTURES | لیست ارزها\n"
-            "آخرین شکست معتبر SMC نیم‌ساعته BTC در snapshot موجود نیست یا با جهت مجاز هم‌خوانی ندارد؛ "
+            "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
+            + _btc_fatigue_status_line(gate) + "\n"
+            + "مجوز BTC بسته است: شکست معتبر SMC نیم‌ساعته یا شرط خستگی یک‌ساعته تأیید نشده است؛ "
             "تا ثبت شکست معتبر سبز/قرمز، فهرست فعال نمایش داده نمی‌شود."
         )
         return
@@ -406,7 +422,7 @@ def send_top20_candidates() -> None:
         or selected_identity != active_identity
         or any(not item[0] for item in selected_identity)
     ):
-        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز SMC نیم‌ساعته سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
+        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\n" + _btc_fatigue_status_line(gate) + "\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز BTC سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
     try:
         selected_at = datetime.fromisoformat(str(document.get("generated_at") or "").replace("Z", "+00:00"))
@@ -423,6 +439,7 @@ def send_top20_candidates() -> None:
     btc_context = engine1_context.get("btc") or {}
     xaut_context = (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}
     lines = [
+        _btc_fatigue_status_line(gate),
         *format_final_direction_permission_lines(gate),
         *format_btc_regime_report_lines(btc_context),
         "📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
