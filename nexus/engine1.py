@@ -742,7 +742,7 @@ class MarketIntelligenceEngine:
         # SMC is the sole source of market permission and asset admission.
         # Fetch every asset's 15m candles; old 1h/4h trend alignment is not a filter.
         from .smc_breakout import candles_from_rows, latest_smc_breakout, scan_smc_symbol, recent_smc_box_touch_events
-        swing_scan_symbols = sorted(assets)
+        swing_scan_symbols = sorted(set(assets) | {BTC_SYMBOL})
         candles15, fail15 = {}, []
         if swing_scan_symbols and hasattr(self.client, "get_many_15m"):
             try:
@@ -775,6 +775,23 @@ class MarketIntelligenceEngine:
             }
 
         # BTC's latest valid 30m SMC breakout is the persistent market direction.
+        # BTC 15m SMC is reported beside the 30m market-permission breakout.
+        btc15_status = "unavailable"
+        btc15_event = None
+        try:
+            if BTC_SYMBOL not in fail15:
+                btc15_rows = _closed_candles(candles15.get(BTC_SYMBOL, []), 15 * 60, now_ms)
+                btc15_candles = candles_from_rows(btc15_rows, 15 * 60, now_ms)
+                btc15_event = latest_smc_breakout(btc15_candles)
+                btc15_status = "ok" if btc15_event else "no_valid_breakout"
+            else:
+                btc15_status = "fetch_error"
+        except Exception:
+            btc15_status = "fetch_error"
+            btc15_event = None
+        btc_state["smc_15m_latest_breakout"] = {
+            "status": btc15_status, "timeframe": "15m", "event": btc15_event,
+        }
         btc_smc = {"status": "unavailable", "direction": None, "color": None, "event": None}
         try:
             raw30, failed30 = self.client.get_many_30m([BTC_SYMBOL], lookback_hours=240)
