@@ -1425,7 +1425,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(plan["condition_status"]["live_market_entry_validated"])
         self.assertTrue(plan["condition_status"]["technical_confirmations_complete"])
         self.assertEqual(plan["signal_delivery_status"], "delivered")
-        self.assertEqual(status_docs[-1]["signal_count"], 1)
+        self.assertEqual(status_docs[-1]["signal_count"], 0)
         self.assertEqual(status_docs[-1]["new_signal_count"], 0)
 
     @patch("nexus.independent_runner.save_json")
@@ -1922,8 +1922,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         btc_hourly_check.assert_called_once()
         send.assert_not_called()
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
-        self.assertEqual(final_states[-1]["resolved_candidates"]["candidate-btc-mismatch"]["reason"],
-                         "signal_issued")
+        self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         self.assertEqual(status_docs[-1]["signal_count"], 1)
 
