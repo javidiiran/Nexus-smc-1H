@@ -2051,13 +2051,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "deadline_seconds_from_15m_pass": 5400,
         }
         plan["entry_setup_confirmed"] = stage == "complete"
-        if plan.get("asset_1h_trend_aligned") is False:
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
-                         "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ تا تأیید هم‌جهتی، صدور سیگنال متوقف است."})
-        elif plan.get("asset_4h_trend_aligned") is False:
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
-                         "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ تأیید ورود متوقف است."})
-        elif stage == "waiting_15m":
+        if stage == "waiting_15m":
             plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
                          "reason": "در انتظار تغییر رنگ میله‌های MACD در ۱۵ دقیقه با شرط خط صفر و ترتیب رنگ مخصوص جهت سیگنال."})
         elif stage == "waiting_5m":
@@ -2070,7 +2064,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                          "plan_status": "ordered_macd_sequence_complete_waiting_btc",
                          "entry_setup_confirmed": True,
-                         "reason": "زنجیره ترتیبی MACD در ۱۵، ۵ و ۱ دقیقه کامل شده است؛ کنترل نهایی جهت یک‌ساعته BTC باقی است."})
+                         "reason": "زنجیره ترتیبی MACD در ۱۵، ۵ و ۱ دقیقه کامل شده است؛ جهت مجاز از آخرین شکست SMC نیم‌ساعته BTC در فهرست فعلی گرفته می‌شود."})
         window["macd_sequence"] = sequence
 
     current_state_document = {
