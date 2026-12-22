@@ -777,7 +777,8 @@ def _recent_15m_protective_stop(candles: list[dict], side: str) -> tuple[float |
 
 
 def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: list[dict],
-                        raw_5m: list[dict], raw_1m: list[dict], now_ms: int) -> dict[str, Any]:
+                        raw_5m: list[dict], raw_1m: list[dict], now_ms: int,
+                        current_price: float | None = None) -> dict[str, Any]:
     """Build a provisional structural plan for every candidate, then gate live entry."""
     direction = candidate.get("direction")
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
@@ -847,7 +848,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
     reference_candles = m1 if m1 else (m5 if m5 else m15)
-    market_reference = float(reference_candles[-1]["close"])
+    market_reference = (float(current_price) if isinstance(current_price, (int, float))
+                        and not isinstance(current_price, bool) and isfinite(float(current_price))
+                        and float(current_price) > 0 else float(reference_candles[-1]["close"]))
     if m15_atr is None or h1_atr is None or m15_atr <= 0 or h1_atr <= 0:
         result.update({"status": "insufficient_data", "reason": "15M/1H ATR is unavailable."})
         return result
@@ -1476,3 +1479,70 @@ class EntryTradePlanner:
                 "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
             },
         }
+
+
+    def rebuild_final_signal_setup(
+        self, candidate: dict[str, Any], live_price: float
+    ) -> dict[str, Any]:
+        """Rebuild final structural levels from fresh candles anchored to the live entry."""
+        symbol = str(candidate.get("symbol") or "")
+        direction = str(candidate.get("direction") or "").lower()
+        if not symbol or direction not in ("bullish", "bearish"):
+            return {"status": "invalid_input", "reason": "نامزد یا جهت معتبر نیست."}
+        if not isinstance(live_price, (int, float)) or isinstance(live_price, bool) or not isfinite(float(live_price)) or live_price <= 0:
+            return {"status": "live_price_unavailable", "reason": "قیمت زنده برای بازسازی ستاپ معتبر نیست."}
+        try:
+            raw_1h = self.client.get_candles(symbol, "1h", lookback_hours=600)
+            raw_15m = self.client.get_candles(symbol, "15m", lookback_hours=72)
+            raw_5m = self.client.get_candles(symbol, "5m", lookback_hours=24)
+            raw_1m = self.client.get_candles(symbol, "1m", lookback_hours=10)
+        except Exception as exc:
+            return {"status": "data_fetch_failed", "reason": f"بازخوانی تازه کندل‌ها ناموفق بود: {type(exc).__name__}"}
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        rebuilt = _plan_one_triggered(
+            candidate, raw_1h, raw_15m, raw_5m, raw_1m, now_ms,
+            current_price=float(live_price),
+        )
+        if rebuilt.get("status") in ("blocked_fatigue", "blocked_fatigue_data", "insufficient_data"):
+            return rebuilt
+        side = "long" if direction == "bullish" else "short"
+        h1 = _closed_candles(raw_1h, 3600, now_ms)
+        m15 = _closed_candles(raw_15m, 900, now_ms)
+        h1_atr = _atr(h1, 14)
+        m15_atr = _atr(m15, 14)
+        if len(h1) < 55 or len(m15) < 40 or h1_atr is None or m15_atr is None:
+            return {"status": "insufficient_data", "reason": "تاریخچه تازه برای محاسبه مجدد سطوح ساختاری کافی نیست."}
+        stop, stop_level = _recent_15m_protective_stop(m15, side)
+        raw_targets = _hourly_swing_levels(h1, side, float(live_price), h1_atr)[1]
+        targets = {
+            key: float(value) for key, value in raw_targets.items()
+            if (float(value) > float(live_price) if side == "long" else float(value) < float(live_price))
+        }
+        m15_closes = [float(x["close"]) for x in m15]
+        swing_low = min(float(x["low"]) for x in m15[-20:])
+        swing_high = max(float(x["high"]) for x in m15[-20:])
+        rebuilt.update({
+            "entry": float(live_price), "planned_entry": float(live_price),
+            "current_reference_price": float(live_price),
+            "entry_zone": {"low": float(live_price), "high": float(live_price)},
+            "planned_entry_zone": {"low": float(live_price), "high": float(live_price)},
+            "entry_basis": "fresh_structural_rebuild_at_live_market_price_after_three_filters",
+            "stop_loss": float(stop) if stop is not None else None,
+            "stop_structure_timeframe": "15m",
+            "stop_structure_level_15m": stop_level,
+            "stop_atr_buffer_15m": 0.25 * m15_atr,
+            "stop_atr_15m": m15_atr,
+            "swing_low_15m": swing_low, "swing_high_15m": swing_high,
+            "targets": targets, "target_timeframe": "1h",
+            "risk_distance": (float(live_price) - float(stop) if side == "long" else float(stop) - float(live_price)) if stop is not None else None,
+            "final_setup_rebuilt_at": datetime.now(timezone.utc).isoformat(),
+            "final_setup_rebuild_source": "fresh_1h_15m_5m_1m_kraken_candles",
+        })
+        risk = rebuilt["risk_distance"]
+        rebuilt["risk_pct_price"] = risk / float(live_price) * 100.0 if isinstance(risk, (int, float)) and risk > 0 else None
+        rebuilt["risk_reward"] = {
+            key: abs(value - float(live_price)) / risk
+            for key, value in targets.items()
+        } if isinstance(risk, (int, float)) and risk > 0 else {}
+        rebuilt["entry_setup_confirmed"] = True
+        return rebuilt
