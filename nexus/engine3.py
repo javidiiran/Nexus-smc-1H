@@ -704,43 +704,19 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "reason": "Closed 1H/15M history is insufficient for a structural plan."})
         return result
 
+    # Hourly fatigue is measured for diagnostics here, but it is applied only
+    # after the ordered 15M -> 5M -> 1M MACD sequence completes in the runner.
     fatigue = evaluate_hourly_fatigue(h1, direction)
     result["hourly_fatigue_guard"] = fatigue
-    if fatigue.get("status") == "unknown":
-        result.update({
-            "status": "blocked_fatigue_data",
-            "signal_gate_status": "hourly_fatigue_data_unavailable",
-            "plan_status": "hourly_fatigue_history_unavailable",
-            "reason": "تاریخچهٔ بستهٔ یک‌ساعته برای ارزیابی خستگی کامل نیست؛ برای جلوگیری از عبور بدون کنترل، صدور سیگنال متوقف شد.",
-        })
-        return result
-    if fatigue.get("blocked"):
-        result.update({
-            "status": "blocked_fatigue",
-            "signal_gate_status": "hourly_fatigue_guard_blocked",
-            "plan_status": "hourly_fatigue_guard_blocked",
-            "reason": "محافظ خستگی همگرا در بازبینی پیش از ورود فعال شد؛ صدور سیگنال متوقف است.",
-        })
-        return result
 
-    h1_closes = [x["close"] for x in h1]
-    h1_e20, h1_e50 = _ema(h1_closes, 20), _ema(h1_closes, 50)
-    h1_momentum = h1_closes[-1] / h1_closes[-7] - 1.0 if h1_closes[-7] else 0.0
-    hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
-        h1_e20 < h1_e50 and h1_momentum < 0)
-    candidate_hourly = candidate.get("hourly") or {}
-    asset_1h_direction = str(
-        candidate_hourly.get("asset_1h_trend_direction") or "unknown"
-    ).lower()
-    h4_direction = str(candidate_hourly.get("four_hour_direction") or "unknown").lower()
-    # Keep 1H/4H asset trends as diagnostics only. Admission already requires
-    # the asset's confirmed 15m SMC breakout; final entry uses 15m -> 5m -> 1m
-    # triggers plus BTC permission and directional fatigue, not extra trend gates.
-    four_hour_context_supports_direction = h4_direction == direction
-    asset_1h_context_supports_direction = asset_1h_direction == direction
-    asset_1h_trend_aligned = bool(hourly_ok and asset_1h_context_supports_direction)
-    asset_4h_trend_aligned = bool(four_hour_context_supports_direction)
-    higher_timeframe_ok = bool(asset_1h_trend_aligned and asset_4h_trend_aligned)
+    # Legacy 1H/4H trend-direction definitions are intentionally not part
+    # of Engine 3 admission or signal issuance.
+    asset_1h_trend_aligned = None
+    asset_4h_trend_aligned = None
+    higher_timeframe_ok = None
+    asset_1h_direction = "not_used"
+    h4_direction = "not_used"
+    four_hour_context_supports_direction = None
 
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
@@ -881,7 +857,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "positive_structural_risk": risk is not None and risk > 0,
         "hourly_target_available": bool(targets),
         "margin_loss_within_30pct": margin_loss is None or margin_loss <= 30.0,
-        "one_hour_trend_supports_direction": bool(higher_timeframe_ok),
+        "one_hour_trend_supports_direction": None,
     }
     if not trigger15["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_two_tip_slope",
@@ -895,7 +871,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
-                       "reason": "شرط شیب دو نوک آخر هیستوگرام در زنجیره ۱۵M، سپس ۵M و سپس ۱M تأیید شده است؛ کنترل نهایی مجوز SMC نیم‌ساعته BTC و خستگی یک‌ساعته باقی است."})
+                       "reason": "سه فیلتر MACD کامل شده‌اند؛ کنترل خستگی یک‌ساعته همین ارز و مجوز شکست SMC نیم‌ساعته BTC باقی است."})
 
     # The ordered 15M -> 5M -> 1M MACD histogram two-tip-slope sequence is
     # the sole technical entry confirmation. Do not run or require the legacy
@@ -928,7 +904,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_final_btc_gate",
             "plan_status": "technical_conditions_confirmed_waiting_btc",
-            "reason": "زنجیره شیب دو نوک آخر هیستوگرام در ۱۵M، ۵M و ۱M کامل شده است؛ کنترل نهایی مجوز SMC نیم‌ساعته BTC و خستگی یک‌ساعته باقی است.",
+            "reason": "سه فیلتر MACD کامل شده‌اند؛ کنترل خستگی یک‌ساعته همین ارز و مجوز شکست SMC نیم‌ساعته BTC باقی است.",
         })
     return result
 
@@ -1363,11 +1339,11 @@ class EntryTradePlanner:
             "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "BTC 30m SMC breakout sets permitted market direction; BTC and each asset must pass directional 1H fatigue; Engine3 preserves the Nexus 1H asset 1H/4H alignment checks before signal issuance",
+                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "No legacy market or asset trend-definition filters in Engine 3; only the BTC 30m SMC breakout permission is retained.",
                 "reversal_confirmation": "strict_ordered_MACD_two_tip_slope: BUY_two_latest_closed_histogram_tips_below_zero_and_rising; SELL_two_latest_closed_histogram_tips_above_zero_and_falling; applied_independently_on_15M_then_5M_then_1M; histogram_colors_ignored; 60_minute_deadline_from_15M_SMC_breakout_close",
                 "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
                 "entry_setups": ["15m_MACD_two_tip_slope", "5m_MACD_two_tip_slope", "1m_MACD_two_tip_slope"],
-                "entry_confluence_minimum": "asset 1H and 4H trends aligned in Engine 3; ordered 15M then 5M then 1M MACD two-tip slopes; each timeframe uses only the two closed histogram tips, zero-line side and slope",
+                "entry_confluence_minimum": "Only ordered 15M then 5M then 1M MACD two-tip slopes, followed by the asset 1H fatigue guard; BTC 30m SMC breakout is the sole market-direction permission.",
                 "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
                 "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
