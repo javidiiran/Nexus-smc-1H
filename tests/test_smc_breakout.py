@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from nexus.smc_breakout import (
     Candle, OrderBlock, first_post_creation_breakout,
@@ -34,11 +35,25 @@ class ScannerOneSMCPortTests(unittest.TestCase):
         self.assertEqual(ob_price_bounds(block), (90, 100))
         self.assertEqual((block.bar_high, block.bar_low), (90, 100))
 
-    def test_latest_breakout_maps_buy_to_green_and_sell_to_red(self):
-        # The full Order Block builder is exercised in the Scanner-1 parity
-        # suite; this test asserts the public event contract when a block exists.
+    def test_latest_breakout_maps_buy_to_bullish_green(self):
         candles = [candle(i, 95) for i in range(205)]
-        self.assertIsNone(latest_smc_breakout(candles, lookback=3))
+        block = OrderBlock(100, 90, 1, 0, 203)
+        candles[204] = candle(204, 105)
+        with patch("nexus.smc_breakout.build_all_smc_boxes", return_value=[("swing", block)]):
+            event = latest_smc_breakout(candles, lookback=3)
+        self.assertEqual(event["direction"], "bullish")
+        self.assertEqual(event["direction_raw"], "BUY")
+        self.assertEqual(event["color"], "green")
+
+    def test_latest_breakout_maps_sell_to_bearish_red(self):
+        candles = [candle(i, 105) for i in range(205)]
+        block = OrderBlock(110, 100, -1, 0, 203)
+        candles[204] = candle(204, 95)
+        with patch("nexus.smc_breakout.build_all_smc_boxes", return_value=[("swing", block)]):
+            event = latest_smc_breakout(candles, lookback=3)
+        self.assertEqual(event["direction"], "bearish")
+        self.assertEqual(event["direction_raw"], "SELL")
+        self.assertEqual(event["color"], "red")
 
 
 if __name__ == "__main__":
