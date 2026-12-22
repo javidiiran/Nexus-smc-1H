@@ -59,8 +59,11 @@ def format_six_alignment_line(
     return "".join(output)
 
 
-def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
-    """Canonical row: direction, optional gold/purple markers, symbol, score, 1H fatigue, daily/hourly change and six TR-ALL dots."""
+def format_asset_summary(
+    item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None,
+    include_level: bool = True,
+) -> str:
+    """Canonical row: direction, markers, symbol, score, fatigue, daily/hourly change and six TR-ALL dots."""
     direction = item.get("direction")
     circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
     priority_badges = (
@@ -96,9 +99,12 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     position_state = position_labels.get(position.get("state"))
     if not position_state:
         position_state = position_labels.get(swing.get("price_position"))
-    level_text = f" | موقعیت نسبت به سطح ۱H: {position_state}" if position_state else ""
+    level_text = f" | موقعیت نسبت به سطح ۱H: {position_state}" if include_level and position_state else ""
     extension = position.get("extension_atr", swing.get("distance_atr"))
-    extension_text = f" ({float(extension):.2f} ATR)" if isinstance(extension, (int, float)) and extension > 0 else ""
+    extension_text = (
+        f" ({float(extension):.2f} ATR)"
+        if include_level and isinstance(extension, (int, float)) and extension > 0 else ""
+    )
     return (f"{circle}{priority_badges} {symbol}{score_text}{fatigue_text}{level_text}{extension_text} | رشد روزانه: {pct(day_change)} | "
             f"رشد ساعتی: {pct(hour_change)} | Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
 
@@ -398,7 +404,7 @@ def build_entry_report(
             passed_5m = bool((plan.get("5m_alignment") or {}).get("confirmed", False))
             passed_1m = bool((plan.get("1m_macd_alignment") or {}).get("confirmed", False))
             passed_count = sum((passed_15m, passed_5m, passed_1m))
-            lines.append(f"{index}) {format_asset_summary(plan, six_tf)}")
+            lines.append(f"{index}) {format_asset_summary(plan, six_tf, include_level=not compact)}")
             lines.append(
                 f"فیلترها: ۱۵M {'✓' if passed_15m else '✗'}"
                 f" | ۵M {'✓' if passed_5m else '✗'}"
