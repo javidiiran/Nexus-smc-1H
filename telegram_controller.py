@@ -256,7 +256,7 @@ def send_market_report() -> None:
 
 
 def send_current_assets_report() -> None:
-    """Show the latest persisted BTC snapshot, SMC breakouts and six-frame indicators."""
+    """Show only the latest persisted BTC status; never trigger a scan."""
     try:
         context = _load_engine1_snapshot()
         generated_at = context.get("generated_at")
@@ -267,60 +267,21 @@ def send_current_assets_report() -> None:
             "نامشخص" if age_seconds is None
             else f"{max(0, int(age_seconds)) // 60} دقیقه و {max(0, int(age_seconds)) % 60} ثانیه"
         )
-        btc = context.get("btc") or {}
         lines = [
-            "₿ NEXUS SMC | گزارش وضعیت فعلی بیت‌کوین",
+            "₿ NEXUS FUTURES | گزارش وضعیت فعلی بیت‌کوین",
             f"زمان ثبت آخرین چرخه: {tehran_timestamp(generated_at)} (تهران)",
             f"سن snapshot: {age_text}",
             "منبع: آخرین خروجی ذخیره‌شده موتور اول؛ بدون اسکن جدید و بدون درخواست تازه از Kraken.",
         ]
         if age_seconds is None or age_seconds > 15 * 60 or age_seconds < -5 * 60:
             lines.append("⚠️ هشدار: snapshot قدیمی یا زمان آن نامعتبر است؛ فقط آخرین داده ذخیره‌شده نمایش داده می‌شود.")
-
-        def breakout_lines(title: str, payload: dict[str, Any]) -> list[str]:
-            event = payload.get("event") or {}
-            status = payload.get("status") or "unavailable"
-            status_fa = {"ok": "شکست معتبر ثبت شده", "no_valid_breakout": "شکست معتبر موجود نیست",
-                         "no_recent_breakout": "شکست تازه موجود نیست", "fetch_error": "خطای دریافت داده",
-                         "unavailable": "داده موجود نیست"}.get(status, status)
-            result = [f"{title}: {status_fa}"]
-            if event:
-                stamp = event.get("candle_time")
-                try:
-                    local = datetime.fromtimestamp(float(stamp) / 1000.0, tz=timezone.utc).astimezone(
-                        ZoneInfo("Asia/Tehran")
-                    ).strftime("%Y-%m-%d %H:%M:%S")
-                except (TypeError, ValueError, OverflowError, OSError):
-                    local = "نامشخص"
-                direction = "صعودی / BUY 🟢" if event.get("direction") == "bullish" else "نزولی / SELL 🔴"
-                result.extend([
-                    f"  جهت: {direction} | زمان کندل شکست: {local} (تهران)",
-                    f"  محدوده باکس: {event.get('low', 'نامشخص')} تا {event.get('high', 'نامشخص')} | بسته‌شدن: {event.get('close', 'نامشخص')}",
-                ])
-            return result
-
-        lines.extend(["", *breakout_lines("آخرین شکست SMC نیم‌ساعته (مبنای جهت مجاز بازار)", btc.get("smc_30m_latest_breakout") or {}),
-                      *breakout_lines("آخرین شکست SMC پانزده‌دقیقه‌ای BTC", btc.get("smc_15m_latest_breakout") or {})])
-
-        technical = btc.get("technical_rating") or {}
-        ratings = technical.get("ratings") or {}
-        macd = technical.get("macd") or {}
-        tf_order = ("5m", "15m", "30m", "1h", "4h", "1d")
-        rating_icon = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-        macd_icon = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-        lines.extend([
-            "",
-            "Technical Rating ALL [5m,15m,30m,1h,4h,1d]: " +
-            " | ".join(f"{tf}:{rating_icon.get(ratings.get(tf), '⚪')}" for tf in tf_order),
-            "MACD [5m,15m,30m,1h,4h,1d]: " +
-            " | ".join(f"{tf}:{macd_icon.get(macd.get(tf), '⚪')}" for tf in tf_order),
-            "",
-            format_market_asset_summary("PF_XBTUSD", btc),
-        ])
+        six_tf = context.get("six_timeframe_ratings") or context.get("technical_ratings") or {}
+        btc = context.get("btc") or {}
+        lines.extend(["", format_market_asset_summary("PF_XBTUSD", btc, six_tf)])
         send_report("\n".join(lines))
     except Exception as exc:
         send_report(
-            "₿ NEXUS SMC | گزارش وضعیت فعلی بیت‌کوین\n"
+            "₿ NEXUS FUTURES | گزارش وضعیت فعلی بیت‌کوین\n"
             f"دریافت آخرین snapshot بیت‌کوین ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
 
