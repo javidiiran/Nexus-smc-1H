@@ -43,7 +43,11 @@ class EngineHandoffTests(unittest.TestCase):
              patch.object(runner, "_rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch.object(runner.TrendIntelligenceEngine, "_btc_gate",
                           return_value=raw_result["btc_gate"]), \
-             patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result):
+             patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result), \
+             patch.object(runner, "_btc_final_signal_gate", return_value={
+                 "allowed": True, "btc_direction": "bullish",
+             }), \
+             patch.object(runner, "_ensure_engine3_monitor", return_value=True):
             runner.run_engine2_cycle("token", "owner/repo")
         return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
 
