@@ -136,158 +136,93 @@ def _macd_color_transition_filter(
     candles: list[dict], direction: str, timeframe: str, lookback_bars: int = 5,
     require_latest_dark: bool = False,
 ) -> dict[str, Any]:
-    """Detect the ordered MACD histogram color transition on closed candles.
+    """Confirm a dark latest bar plus at least one matching light bar in the lookback.
 
-    On every entry timeframe (15M, 5M and 1M), the light -> dark pair may
-    occur anywhere in the last five closed candles, but the newest closed bar
-    must also remain dark and on the correct side of zero.
+    BUY: latest closed histogram bar is dark red (below zero and falling),
+    and at least one of the last N closed bars is light red (below zero and
+    rising). SELL is the inverse. The light bar may appear anywhere in the
+    lookback; it does not need to be adjacent to the latest bar.
     """
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
+    count = max(1, int(lookback_bars))
     empty = {
         "confirmed": False, "timeframe": timeframe, "direction": direction,
-        "lookback_closed_candles": lookback_bars, "color_transition": None, "score": 0,
-        "trigger_candle_time_ms": None, "histogram": None,
-        "histogram_previous": None, "checks": {},
+        "lookback_closed_candles": count, "color_transition": None, "score": 0,
+        "trigger_candle_time_ms": None, "light_bar_time_ms": None,
+        "histogram": None, "histogram_previous": None, "checks": {},
     }
     if side is None or len(candles) < 36:
         return {**empty, "reason": "insufficient_closed_candles_or_invalid_direction"}
     histogram = _macd_histogram_series(candles)
     if len(histogram) < 3:
         return {**empty, "reason": "macd_histogram_warmup_incomplete"}
+
     offset = len(candles) - len(histogram)
-    transition = "light_red_to_dark_red" if side == "long" else "light_green_to_dark_green"
-    if require_latest_dark:
-        # First find the light -> dark pair within the last N closed candles.
-        # The preceding candle is used only to classify the light bar.
-        first_pair_current = max(1, len(histogram) - max(1, int(lookback_bars)) + 1)
-        pair_found = False
-        for index in range(len(histogram) - 1, first_pair_current - 1, -1):
-            older, previous, current = (
-                float(histogram[index - 2]), float(histogram[index - 1]), float(histogram[index])
-            )
-            if side == "long":
-                pair_found = previous < 0 and previous > older and current < 0 and current < previous
-            else:
-                pair_found = previous > 0 and previous < older and current > 0 and current > previous
-            if pair_found:
-                break
-        if not pair_found:
-            return {
-                **empty,
-                "histogram_previous": float(histogram[-2]),
-                "histogram": float(histogram[-1]),
-                "checks": {
-                    "five_closed_candles_checked": True,
-                    "ordered_light_to_dark_pair_found": False,
-                    "latest_closed_bar_checked": False,
-                },
-                "reason": "required_light_to_dark_pair_not_found_in_last_five_closed_candles",
-            }
-
-        # Only after the pair is found, independently validate the newest closed bar.
-        latest_previous, latest = float(histogram[-2]), float(histogram[-1])
-        latest_is_dark = (
-            latest < 0 and latest < latest_previous
-            if side == "long" else latest > 0 and latest > latest_previous
+    latest_previous, latest = float(histogram[-2]), float(histogram[-1])
+    latest_is_dark = (
+        latest < 0 and latest < latest_previous
+        if side == "long" else latest > 0 and latest > latest_previous
+    )
+    latest_on_correct_side = latest < 0 if side == "long" else latest > 0
+    first_light_index = max(1, len(histogram) - count)
+    light_index = None
+    for index in range(len(histogram) - 1, first_light_index - 1, -1):
+        previous, current = float(histogram[index - 1]), float(histogram[index])
+        is_light = (
+            current < 0 and current > previous
+            if side == "long" else current > 0 and current < previous
         )
-        if not latest_is_dark:
-            return {
-                **empty,
-                "histogram_previous": latest_previous, "histogram": latest,
-                "checks": {
-                    "five_closed_candles_checked": True,
-                    "ordered_light_to_dark_pair_found": True,
-                    "latest_closed_bar_is_dark": False,
-                    "latest_closed_bar_correct_zero_line_side": bool(
-                        latest < 0 if side == "long" else latest > 0
-                    ),
-                },
-                "reason": "latest_closed_bar_is_not_dark_in_signal_direction",
-            }
+        if is_light:
+            light_index = index
+            break
 
-        candle_index = offset + len(histogram) - 1
+    checks = {
+        "last_closed_bar_is_dark_in_signal_direction": bool(latest_is_dark),
+        "last_closed_bar_on_correct_zero_line_side": bool(latest_on_correct_side),
+        "matching_light_bar_found_in_last_n_closed_candles": light_index is not None,
+        "lookback_closed_candles_checked": min(count, len(histogram) - 1),
+    }
+    if not latest_is_dark:
+        return {
+            **empty, "histogram_previous": latest_previous, "histogram": latest,
+            "checks": checks,
+            "reason": "latest_closed_bar_is_not_dark_in_signal_direction",
+        }
+    if light_index is None:
+        return {
+            **empty, "histogram_previous": latest_previous, "histogram": latest,
+            "checks": checks,
+            "reason": "no_matching_light_bar_in_last_n_closed_candles",
+        }
+
+    def _timestamp_ms(candle_index: int) -> int | None:
         raw_time = candles[candle_index].get("time")
         try:
             stamp = int(float(raw_time))
-            if stamp < 10_000_000_000:
-                stamp *= 1000
+            return stamp * 1000 if stamp < 10_000_000_000 else stamp
         except (TypeError, ValueError, OverflowError):
-            stamp = None
-        return {
-            "confirmed": True, "timeframe": timeframe, "direction": direction,
-            "lookback_closed_candles": lookback_bars,
-            "color_transition": transition,
-            "zero_line_side": "below_zero" if side == "long" else "above_zero",
-            "trigger_candle_time_ms": stamp,
-            "trigger_candle_close_time_ms": (
-                stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
-                if stamp is not None else None
-            ),
-            "histogram_previous": latest_previous, "histogram": latest, "score": 1,
-            "checks": {
-                "five_closed_candles_checked": True,
-                "ordered_light_to_dark_pair_found": True,
-                "latest_closed_bar_is_dark": True,
-                "latest_closed_bar_correct_zero_line_side": True,
-            },
-            "reason": "five_bar_transition_and_latest_closed_dark_bar_confirmed",
-        }
+            return None
 
-    first_current = max(2, len(histogram) - max(1, int(lookback_bars)))
-    for index in range(len(histogram) - 1, first_current - 1, -1):
-        older, previous, current = (
-            float(histogram[index - 2]), float(histogram[index - 1]), float(histogram[index])
-        )
-        if side == "long":
-            previous_color = previous < 0 and previous > older
-            current_color = current < 0 and current < previous
-            transition = "light_red_to_dark_red"
-        else:
-            previous_color = previous > 0 and previous < older
-            current_color = current > 0 and current > previous
-            transition = "light_green_to_dark_green"
-        if previous_color and current_color:
-            candle_index = offset + index
-            raw_time = candles[candle_index].get("time")
-            try:
-                stamp = int(float(raw_time))
-                if stamp < 10_000_000_000:
-                    stamp *= 1000
-            except (TypeError, ValueError, OverflowError):
-                stamp = None
-            return {
-                "confirmed": True, "timeframe": timeframe, "direction": direction,
-                "lookback_closed_candles": lookback_bars,
-                "color_transition": transition, "zero_line_side": "below_zero" if side == "long" else "above_zero",
-                "trigger_candle_time_ms": stamp,
-                "trigger_candle_close_time_ms": (
-                    stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
-                    if stamp is not None else None
-                ),
-                "histogram_previous": previous, "histogram": current, "score": 1,
-                "checks": {
-                    "previous_bar_correct_zero_line_side": True,
-                    "previous_bar_light_color": True,
-                    "current_bar_correct_zero_line_side": True,
-                    "current_bar_dark_color": True,
-                },
-                "reason": "ordered_macd_histogram_color_transition_confirmed",
-            }
+    latest_candle_index = offset + len(histogram) - 1
+    light_candle_index = offset + light_index
+    trigger_stamp = _timestamp_ms(latest_candle_index)
+    light_stamp = _timestamp_ms(light_candle_index)
     return {
-        **empty,
-        "histogram_previous": float(histogram[-2]),
-        "histogram": float(histogram[-1]),
-        "checks": {
-            "zero_line_side": all(
-                value < 0 for value in histogram[-lookback_bars:]
-            ) if side == "long" else all(
-                value > 0 for value in histogram[-lookback_bars:]
-            ),
-            "required_color_transition": False,
-        },
-        "reason": "required_macd_histogram_color_transition_not_found_in_last_five_closed_candles",
+        "confirmed": True, "timeframe": timeframe, "direction": direction,
+        "lookback_closed_candles": count,
+        "color_transition": "light_red_anywhere_plus_latest_dark_red" if side == "long"
+                            else "light_green_anywhere_plus_latest_dark_green",
+        "zero_line_side": "below_zero" if side == "long" else "above_zero",
+        "trigger_candle_time_ms": trigger_stamp,
+        "trigger_candle_close_time_ms": (
+            trigger_stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
+            if trigger_stamp is not None else None
+        ),
+        "light_bar_time_ms": light_stamp,
+        "histogram_previous": latest_previous, "histogram": latest, "score": 1,
+        "checks": checks,
+        "reason": "latest_dark_bar_and_matching_light_bar_in_lookback_confirmed",
     }
-
 def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
     """Detect counter-momentum followed by two closed bars turning toward the trade."""
     if len(values) < 5:
