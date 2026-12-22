@@ -1692,6 +1692,8 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         smc_candles = candles_from_rows(closed_30m, 30 * 60, now_ms)
         latest_breakout = latest_smc_breakout(smc_candles)
         live_direction = str((latest_breakout or {}).get("direction") or "").strip().lower()
+        live_color = str((latest_breakout or {}).get("color") or "").strip().lower()
+        expected_color = "green" if live_direction == "bullish" else "red" if live_direction == "bearish" else ""
         if live_direction not in ("bullish", "bearish"):
             return {
                 "allowed": False, "reason": "btc_30m_smc_breakout_unavailable",
@@ -1702,6 +1704,13 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
             return {
                 "allowed": False, "reason": "btc_30m_smc_direction_mismatch",
                 "btc_direction": live_direction, "handoff_direction": direction,
+                "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
+            }
+        if live_color != expected_color:
+            return {
+                "allowed": False, "reason": "btc_30m_smc_color_mismatch",
+                "btc_direction": live_direction, "breakout_color": live_color or "unknown",
+                "expected_breakout_color": expected_color,
                 "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
             }
 
