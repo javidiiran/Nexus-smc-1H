@@ -842,7 +842,6 @@ class MarketIntelligenceEngine:
                 regime_frame["direction_source"] = "SMC_30m_latest_breakout"
         btc_1h = btc_state["timeframes"]["1h"]
         btc_4h = btc_state["timeframes"]["4h"]
-        btc_state["smc_15m_latest_box"] = {"status": "unavailable", "side": None, "color_fa": "نامشخص"}
         if hasattr(self.client, "get_many_15m"):
             try:
                 raw_15m, failed_15m = self.client.get_many_15m([BTC_SYMBOL], lookback_hours=72)
@@ -858,21 +857,11 @@ class MarketIntelligenceEngine:
                         "status": "ok" if btc15_event else "no_valid_breakout",
                         "timeframe": "15m", "event": btc15_event,
                     }
-                from .chart_reports import find_15m_order_blocks
-                boxes = find_15m_order_blocks(btc15)
-                if BTC_SYMBOL in failed_15m:
-                    btc_state["smc_15m_latest_box"].update(status="fetch_error")
-                elif boxes:
-                    latest_box = max(boxes, key=lambda box: box.get("time") or 0)
-                    side = latest_box.get("side")
-                    btc_state["smc_15m_latest_box"] = {
-                        "status": "ok", "side": side,
-                        "color_fa": "سبز (صعودی)" if side == "bullish" else "قرمز (نزولی)",
-                        "time": latest_box.get("time"), "low": latest_box.get("low"), "high": latest_box.get("high")}
-                else:
-                    btc_state["smc_15m_latest_box"].update(status="no_box_found", color_fa="باکس معتبری یافت نشد")
-            except Exception:
-                btc_state["smc_15m_latest_box"].update(status="fetch_error")
+            except Exception as exc:
+                btc_state["smc_15m_latest_breakout"] = {
+                    "status": "fetch_error", "timeframe": "15m", "event": None,
+                    "error": str(exc)[:240],
+                }
         btc_1h = btc_state["timeframes"].get("1h", {})
         btc_4h = btc_state["timeframes"].get("4h", {})
         btc_adx = btc_1h.get("adx14") or 0.0
