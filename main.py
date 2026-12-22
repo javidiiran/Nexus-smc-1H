@@ -393,20 +393,17 @@ def build_entry_report(
             "📊 خلاصه عبور فیلترهای ورود هر ارز (۱۵M ← ۵M ← ۱M)",
             "هر مرحله یک فیلتر مستقل است؛ ✓ یعنی عبور کرده و ✗ یعنی هنوز عبور نکرده است.",
         ])
-        for plan in plans:
-            final_for_plan = (
-                plan.get("status") in ("setup_ready", "signal_issued")
-                or plan.get("signal_gate_status") == "signal_issued"
-            )
+        for index, plan in enumerate(plans, 1):
             passed_15m = bool((plan.get("15m_trigger") or {}).get("confirmed", False))
             passed_5m = bool((plan.get("5m_alignment") or {}).get("confirmed", False))
             passed_1m = bool((plan.get("1m_macd_alignment") or {}).get("confirmed", False))
             passed_count = sum((passed_15m, passed_5m, passed_1m))
+            lines.append(f"{index}) {format_asset_summary(plan, six_tf)}")
             lines.append(
-                f"{plan.get('symbol', 'نامشخص')}: عبور {passed_count}/3"
-                f" | ۱۵M {'✓' if passed_15m else '✗'}"
+                f"فیلترها: ۱۵M {'✓' if passed_15m else '✗'}"
                 f" | ۵M {'✓' if passed_5m else '✗'}"
                 f" | ۱M {'✓' if passed_1m else '✗'}"
+                f" | عبور {passed_count}/3"
             )
         lines.append("")
     if compact:
