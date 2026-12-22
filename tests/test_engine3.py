@@ -31,80 +31,39 @@ class EngineThreeTests(unittest.TestCase):
         })
         self.assertEqual(result["plans"][0]["technical_rating"], ratings)
 
-    def test_15m_macd_accepts_transition_earlier_in_five_bars_when_latest_is_dark(self):
-        bars = [candle(i * 900000, 100+i*0.1) for i in range(60)]
-        # Older light-red -> dark-red transition, with the newest closed bar still dark-red.
-        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.48]
-        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
-            result = _macd_color_transition_filter(
-                bars, "bullish", "15m", lookback_bars=5, require_latest_dark=True
-            )
-        self.assertTrue(result["confirmed"], result)
-        self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
-
-    def test_15m_macd_rejects_if_latest_closed_bar_is_not_dark(self):
-        bars = [candle(i * 900000, 100+i*0.1) for i in range(60)]
-        # A valid light-red -> dark-red pair exists, but the newest bar turns light again.
-        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.44]
-        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
-            result = _macd_color_transition_filter(
-                bars, "bullish", "15m", lookback_bars=5, require_latest_dark=True
-            )
-        self.assertFalse(result["confirmed"])
-
-    def test_15m_macd_sell_accepts_light_green_anywhere_plus_latest_dark_green_with_latest_dark(self):
-        bars = [candle(i * 900000, 100-i*0.1) for i in range(60)]
-        histogram = [0.0] * 55 + [0.50, 0.40, 0.45, 0.46, 0.48]
-        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
-            result = _macd_color_transition_filter(
-                bars, "bearish", "15m", lookback_bars=5, require_latest_dark=True
-            )
-        self.assertTrue(result["confirmed"], result)
-        self.assertEqual(result["color_transition"], "light_green_anywhere_plus_latest_dark_green")
-
-    def test_5m_macd_requires_transition_in_five_bars_and_latest_dark_bar(self):
-        bars = [candle(i * 300000, 100+i*0.1) for i in range(60)]
-        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.48]
-        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
-            result = _macd_color_transition_filter(
-                bars, "bullish", "5m", lookback_bars=5, require_latest_dark=True
-            )
-        self.assertTrue(result["confirmed"], result)
-        self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
-
-    def test_1m_macd_requires_transition_in_five_bars_and_latest_dark_bar(self):
-        bars = [candle(i * 60000, 100-i*0.1) for i in range(60)]
-        histogram = [0.0] * 55 + [0.50, 0.40, 0.45, 0.46, 0.48]
-        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
-            result = _macd_color_transition_filter(
-                bars, "bearish", "1m", lookback_bars=5, require_latest_dark=True
-            )
-        self.assertTrue(result["confirmed"], result)
-        self.assertEqual(result["color_transition"], "light_green_anywhere_plus_latest_dark_green")
-        self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
-
-
-    def test_latest_dark_bar_without_five_bar_transition_is_rejected_on_all_timeframes(self):
+    def test_three_timeframe_macd_requires_latest_light_and_dark_in_last_five(self):
         for timeframe, step in (("15m", 900000), ("5m", 300000), ("1m", 60000)):
-            with self.subTest(timeframe=timeframe, direction="bullish"):
-                bars = [candle(i * step, 100+i*0.1) for i in range(60)]
-                histogram = [0.0] * 55 + [-0.50, -0.60, -0.70, -0.80, -0.90]
-                with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
-                    result = _macd_color_transition_filter(
-                        bars, "bullish", timeframe, lookback_bars=5, require_latest_dark=True
-                    )
-                self.assertFalse(result["confirmed"])
-                self.assertFalse(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
+            for direction, tail in (
+                ("bullish", [-0.50, -0.60, -0.70, -0.80, -0.75]),
+                ("bearish", [0.50, 0.60, 0.70, 0.80, 0.75]),
+            ):
+                with self.subTest(timeframe=timeframe, direction=direction):
+                    bars = [candle(i * step, 100.0) for i in range(60)]
+                    with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 55 + tail):
+                        result = _macd_color_transition_filter(
+                            bars, direction, timeframe, lookback_bars=5, require_latest_dark=True
+                        )
+                    self.assertTrue(result["confirmed"], result)
+                    self.assertTrue(result["checks"]["last_closed_bar_is_light_in_signal_direction"])
+                    self.assertTrue(result["checks"]["matching_dark_bar_found_in_last_n_closed_candles"])
+                    self.assertEqual(result["trigger_candle_time_ms"], bars[-1]["time"] * 1000)
+                    self.assertIsNotNone(result["dark_bar_time_ms"])
 
-            with self.subTest(timeframe=timeframe, direction="bearish"):
-                bars = [candle(i * step, 100-i*0.1) for i in range(60)]
-                histogram = [0.0] * 55 + [0.50, 0.60, 0.70, 0.80, 0.90]
-                with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+    def test_three_timeframe_macd_rejects_latest_dark_or_missing_dark_history(self):
+        bars = [candle(i * 60000, 100.0) for i in range(60)]
+        cases = (
+            ("bullish", [-0.50, -0.60, -0.70, -0.80, -0.90], "latest dark"),
+            ("bullish", [-0.50, -0.40, -0.30, -0.20, -0.10], "no dark"),
+            ("bearish", [0.50, 0.60, 0.70, 0.80, 0.90], "latest dark"),
+            ("bearish", [0.50, 0.40, 0.30, 0.20, 0.10], "no dark"),
+        )
+        for direction, tail, label in cases:
+            with self.subTest(direction=direction, case=label):
+                with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 55 + tail):
                     result = _macd_color_transition_filter(
-                        bars, "bearish", timeframe, lookback_bars=5, require_latest_dark=True
+                        bars, direction, "1m", lookback_bars=5, require_latest_dark=True
                     )
                 self.assertFalse(result["confirmed"])
-                self.assertFalse(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
 
     def setUp(self):
         self.now = 2_000_000_000_000
@@ -790,44 +749,27 @@ class EngineThreeTests(unittest.TestCase):
             self.assertFalse(_macd_color_transition_filter(candles, "bullish", "1m", 5)["confirmed"])
 
 
-    def test_staged_macd_rule_accepts_light_bar_anywhere_in_last_five_on_all_timeframes(self):
+    def test_staged_macd_latest_light_and_dark_bar_in_last_five_on_all_timeframes(self):
         for timeframe, step in (("15m", 900000), ("5m", 300000), ("1m", 60000)):
-            for direction, values in (
-                ("bullish", [-0.40, -0.50, -0.60, -0.70, -0.80]),
-                ("bearish", [0.40, 0.50, 0.60, 0.70, 0.80]),
+            for direction, tail in (
+                ("bullish", [-0.50, -0.60, -0.70, -0.80, -0.75]),
+                ("bearish", [0.50, 0.60, 0.70, 0.80, 0.75]),
             ):
                 with self.subTest(timeframe=timeframe, direction=direction):
                     bars = [candle(i * step, 100.0) for i in range(60)]
-                    histogram = [0.0] * 54 + ([-0.50] if direction == "bullish" else [0.50]) + values
-                    with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+                    with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 55 + tail):
                         result = _macd_color_transition_filter(
                             bars, direction, timeframe, lookback_bars=5, require_latest_dark=True
                         )
                     self.assertTrue(result["confirmed"], result)
-                    self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
-                    self.assertTrue(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
-                    self.assertEqual(result["light_bar_time_ms"], bars[55]["time"] * 1000)
-                    self.assertEqual(result["trigger_candle_time_ms"], bars[-1]["time"] * 1000)
+                    self.assertTrue(result["checks"]["last_closed_bar_is_light_in_signal_direction"])
+                    self.assertTrue(result["checks"]["matching_dark_bar_found_in_last_n_closed_candles"])
 
-    def test_staged_macd_rule_rejects_when_no_light_bar_exists_in_last_five(self):
-        bars = [candle(i * 60000, 100.0) for i in range(60)]
-        for direction, tail in (
-            ("bullish", [-0.50, -0.60, -0.70, -0.80, -0.90]),
-            ("bearish", [0.50, 0.60, 0.70, 0.80, 0.90]),
-        ):
-            with self.subTest(direction=direction):
-                with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 55 + tail):
-                    result = _macd_color_transition_filter(
-                        bars, direction, "1m", lookback_bars=5, require_latest_dark=True
-                    )
-                self.assertFalse(result["confirmed"])
-                self.assertFalse(result["checks"]["matching_light_bar_found_in_last_n_closed_candles"])
-
-    def test_staged_macd_rule_rejects_latest_bar_not_dark_even_if_light_bar_exists(self):
+    def test_staged_macd_rejects_when_latest_bar_is_not_light(self):
         bars = [candle(i * 300000, 100.0) for i in range(60)]
         cases = (
-            ("bullish", [-0.50, -0.60, -0.70, -0.80, -0.75]),
-            ("bearish", [0.50, 0.60, 0.70, 0.80, 0.75]),
+            ("bullish", [-0.50, -0.60, -0.70, -0.80, -0.90]),
+            ("bearish", [0.50, 0.60, 0.70, 0.80, 0.90]),
         )
         for direction, tail in cases:
             with self.subTest(direction=direction):
@@ -836,7 +778,22 @@ class EngineThreeTests(unittest.TestCase):
                         bars, direction, "5m", lookback_bars=5, require_latest_dark=True
                     )
                 self.assertFalse(result["confirmed"])
-                self.assertFalse(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
+                self.assertFalse(result["checks"]["last_closed_bar_is_light_in_signal_direction"])
+
+    def test_staged_macd_rejects_when_no_dark_bar_exists_in_last_five(self):
+        bars = [candle(i * 60000, 100.0) for i in range(60)]
+        cases = (
+            ("bullish", [-0.50, -0.40, -0.30, -0.20, -0.10]),
+            ("bearish", [0.50, 0.40, 0.30, 0.20, 0.10]),
+        )
+        for direction, tail in cases:
+            with self.subTest(direction=direction):
+                with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 55 + tail):
+                    result = _macd_color_transition_filter(
+                        bars, direction, "1m", lookback_bars=5, require_latest_dark=True
+                    )
+                self.assertFalse(result["confirmed"])
+                self.assertFalse(result["checks"]["matching_dark_bar_found_in_last_n_closed_candles"])
 
 if __name__ == "__main__":
     unittest.main()
