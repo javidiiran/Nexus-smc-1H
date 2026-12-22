@@ -153,8 +153,17 @@ def render_asset_chart(
     # across internal and swing structures from the full fetched 72h history.
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     smc_candles = candles_from_rows(m15_history, 15 * 60, now_ms)
+    active_blocks = []
+    historical_blocks = []
+    active_blocks = build_all_smc_boxes(
+        smc_candles, history_blocks=historical_blocks,
+    )
+    # Charts show the five most recently CREATED SMC boxes, not only boxes
+    # that remain active today. A later mitigation must not make BTC's chart
+    # appear to have no SMC history.
+    source_blocks = historical_blocks or active_blocks
     blocks = []
-    for kind, block in build_all_smc_boxes(smc_candles):
+    for kind, block in source_blocks:
         low, high = ob_price_bounds(block)
         source_time = smc_candles[block.source_index].time
         creation_time = smc_candles[block.created_index].time
@@ -319,8 +328,9 @@ def fetch_asset_chart(
     from .engine1 import _closed_candles
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     h1 = _closed_candles(client.get_candles(symbol, "1h", 72), 3600, now_ms)
-    # Closed candles only; 72h of 15m history also feeds the five newest SMC boxes.
-    m15 = _closed_candles(client.get_candles(symbol, "15m", 72), 900, now_ms)
+    # Seven days of closed 15m candles provide enough ATR warm-up and
+    # structure history to select the five newest SMC boxes consistently.
+    m15 = _closed_candles(client.get_candles(symbol, "15m", 168), 900, now_ms)
     m5 = _closed_candles(client.get_candles(symbol, "5m", 36), 300, now_ms)
     m1 = _closed_candles(client.get_candles(symbol, "1m", 12), 60, now_ms)
     return render_asset_chart(symbol, h1, m15, m5, m1)
