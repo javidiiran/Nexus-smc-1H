@@ -45,6 +45,9 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
         fatigue_patcher = patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False})
         fatigue_patcher.start()
         self.addCleanup(fatigue_patcher.stop)
+        rsi_patcher = patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0))
+        rsi_patcher.start()
+        self.addCleanup(rsi_patcher.stop)
         self.now = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
         self.now_ms = int(self.now.timestamp() * 1000)
         self.event_time = self.now_ms - 45 * 60 * 1000
@@ -60,6 +63,11 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
             "symbol": "PF_KEEPUSD",
             "daily_trend": {"return_24h_pct": 2.0},
             "timeframes": {"1h": {"momentum_pct": {"6bar": 1.0}}},
+            "discovery_1h_candles": [
+                {"time": i * 3600000, "open": 100.0, "high": 100.2,
+                 "low": 99.8, "close": 100.1, "volume": 1000.0}
+                for i in range(90)
+            ],
             "smc_15m_box_touch_events": [],
         }}}
 
@@ -93,15 +101,30 @@ class SMCOneHourCandidateRetentionTests(unittest.TestCase):
         self.assertTrue(selected[0]["retained"])
         self.assertEqual(selected[0]["technical_rating"], current_rating)
 
-    def test_candidate_is_not_removed_by_hourly_fatigue_before_engine3(self):
+    def test_retained_candidate_is_removed_when_current_hourly_fatigue_blocks(self):
         with patch.object(runner, "utc_now", return_value=self.now), \
              patch("nexus.independent_runner.evaluate_hourly_fatigue",
-                   return_value={"status": "blocked", "blocked": True, "score": 90}) as fatigue:
+                   return_value={"status": "blocked", "blocked": True, "score": 90}):
             selected = _merge_smc_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
-        self.assertEqual(len(selected), 1)
-        fatigue.assert_not_called()
+        self.assertEqual(selected, [])
+
+    def test_retained_candidate_is_removed_when_current_hourly_rsi_is_misaligned(self):
+        with patch.object(runner, "utc_now", return_value=self.now), \
+             patch("nexus.independent_runner._rsi_signal_pair", return_value=(45.0, 55.0)):
+            selected = _merge_smc_candidate_retention(
+                [], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(selected, [])
+
+    def test_retained_candidate_is_removed_when_current_hourly_rsi_is_unavailable(self):
+        with patch.object(runner, "utc_now", return_value=self.now), \
+             patch("nexus.independent_runner._rsi_signal_pair", return_value=(None, None)):
+            selected = _merge_smc_candidate_retention(
+                [], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(selected, [])
 
     def test_candidate_expires_one_hour_after_breakout_close(self):
         expired = copy.deepcopy(self.candidate)
