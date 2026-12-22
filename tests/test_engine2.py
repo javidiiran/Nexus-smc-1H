@@ -179,6 +179,23 @@ class Engine2SMCSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_BUY"])
         self.assertEqual(result["eligible_count"], 1)
 
+    def test_asset_smc_direction_and_color_must_match_btc_permission(self):
+        wrong_direction = asset("PF_WRONG_DIRECTION", 1.0, 0.5, "bearish")
+        wrong_color = asset("PF_WRONG_COLOR", 1.0, 0.5, "bullish")
+        wrong_color["smc_15m_breakout"]["event"]["color"] = "red"
+        data = context("bullish", {
+            "PF_WRONG_DIRECTION": wrong_direction,
+            "PF_WRONG_COLOR": wrong_color,
+        })
+        with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \
+             patch("nexus.engine2.evaluate_hourly_fatigue", return_value={
+                 "status": "clear", "blocked": False, "score": 0,
+             }):
+            result = TrendIntelligenceEngine().run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertTrue(all(not row["asset_gate"]["smc_15m"]
+                            for row in result["all_asset_evaluations"]))
+
     def test_asset_requires_own_hourly_rsi_and_fatigue_after_15m_smc(self):
         data = context("bullish", {"PF_TEST": asset("PF_TEST", 1.0, 0.5)})
         # Keep the asset's SMC valid while independently failing each mandatory 1H gate.
