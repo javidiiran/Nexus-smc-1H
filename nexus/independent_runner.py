@@ -2096,7 +2096,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     now_ts = now.timestamp()
     # Engine 3 is strictly scoped to the current Engine 2 handoff.
     # Removed assets are pruned immediately; still-listed candidates retain
-    # only their two-hour 15M breakout state.
+    # only their two-hour list-entry window.
     merged_candidates = []
     for incoming in candidates:
         candidate = dict(incoming)
