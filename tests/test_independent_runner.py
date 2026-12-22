@@ -1621,6 +1621,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"active_candidates": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3_state"),
         ]):
             with patch("nexus.independent_runner.EntryTradePlanner") as planner:
                 run_engine3_cycle("token", "owner/repo")
@@ -2066,7 +2067,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_not_called()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["signal_gate_status"], "waiting_for_15m_macd_two_tip_slope")
+        self.assertEqual(plan["signal_gate_status"], "waiting_for_simultaneous_macd_slope")
         self.assertEqual(plan["trigger_window_policy"]["sequence"], ["15m", "5m", "1m"])
         self.assertTrue(plan["trigger_window_policy"]["no_backtracking"])
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
@@ -2455,8 +2456,10 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
             run_engine2_cycle("token", "owner/repo")
         scan.assert_not_called()
         retain.assert_not_called()
-        self.assertEqual(save.call_count, 2)
-        published = save.call_args.args[1]
+        engine2_saves = [call.args[1] for call in save.call_args_list
+                         if call.args[0] == runner.ENGINE2_PATH]
+        self.assertEqual(len(engine2_saves), 1)
+        published = engine2_saves[0]
         self.assertEqual(published["selected_top_20"], [])
         self.assertEqual(published["active_candidates"], [])
         self.assertFalse(published["btc_gate"]["active"])
