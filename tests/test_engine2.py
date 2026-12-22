@@ -77,6 +77,15 @@ class Engine2SMCSelectionTests(unittest.TestCase):
             self.assertEqual(gate["timeframe"], "30m")
             self.assertEqual(gate["breakout_color"], color)
 
+    def test_btc_smc_color_must_match_breakout_direction(self):
+        data = context("bullish")
+        data["btc"]["smc_30m_latest_breakout"]["color"] = "red"
+        data["btc"]["smc_30m_latest_breakout"]["event"]["color"] = "red"
+        gate = TrendIntelligenceEngine._btc_gate(data)
+        self.assertFalse(gate["active"])
+        self.assertIsNone(gate["direction"])
+        self.assertIn("btc_30m_smc_breakout_unavailable", gate["rejection_reasons"])
+
     def test_btc_rsi_signal_line_is_a_directional_market_gate(self):
         for direction, pair, expected in (
             ("bullish", (60.0, 50.0), True),
