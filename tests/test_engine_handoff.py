@@ -5,11 +5,14 @@ from unittest.mock import patch
 from nexus import independent_runner as runner
 
 
+FIXED_EVENT_TIME_MS = int(datetime.now(timezone.utc).timestamp() * 1000) // 900_000 * 900_000 - 900_000
+
+
 def candidate(symbol="PF_TESTUSD", direction="bullish", event_id="evt-1"):
     return {
         "symbol": symbol, "direction": direction, "score": 5.0,
         "eligible": True, "smc_15m_breakout": {
-            "event_id": event_id, "candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 15 * 60 * 1000,
+            "event_id": event_id, "candle_time": FIXED_EVENT_TIME_MS,
             "direction": direction, "color": "green" if direction == "bullish" else "red",
         },
     }
@@ -30,6 +33,7 @@ class EngineHandoffTests(unittest.TestCase):
             return default, None
         with patch.object(runner, "load_json", side_effect=fake_load), \
              patch.object(runner, "save_json", side_effect=lambda *a, **k: saved.append(a)), \
+             patch.object(runner, "evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False}), \
              patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result):
             runner.run_engine2_cycle("token", "owner/repo")
         return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
