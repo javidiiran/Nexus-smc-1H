@@ -40,7 +40,7 @@ ENGINE3_PENDING_DELIVERY_PATH = "data/engine3_pending_signal_deliveries.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
 SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60, "engine3": 340 * 60}
-INTERVALS = {"engine1": 10 * 60, "engine2": 10 * 60, "engine3": 30}
+INTERVALS = {"engine1": 10 * 60, "engine2": 30, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
 MAX_ACTIVE_CANDIDATES = 20
@@ -2896,9 +2896,26 @@ def main() -> int:
             latest_snapshot, _ = load_json(ENGINE1_PATH, token, repository, default=None)
             if isinstance(latest_snapshot, dict):
                 observed_generation = str(latest_snapshot.get("generated_at") or "") or None
-            if observed_generation is None or observed_generation == last_engine2_source_generation:
-                should_run = False
-                print("engine2: waiting for a new Engine 1 snapshot; no stale/repeated selection cycle.", flush=True)
+            snapshot_time = parse_time(observed_generation)
+            snapshot_age = (
+                (utc_now() - snapshot_time).total_seconds()
+                if snapshot_time is not None else None
+            )
+            snapshot_stale = (
+                snapshot_age is None
+                or snapshot_age < -5 * 60
+                or snapshot_age > MAX_ENGINE1_AGE_SECONDS
+            )
+            has_new_snapshot = (
+                observed_generation is not None
+                and observed_generation != last_engine2_source_generation
+            )
+            # New snapshots trigger full selection immediately. If Engine 1
+            # stops publishing, re-check the last snapshot every 30 seconds so
+            # the BTC window and Telegram button fail closed as soon as stale.
+            should_run = has_new_snapshot or snapshot_stale
+            if not should_run:
+                print("engine2: latest Engine 1 snapshot is unchanged and fresh; skipping duplicate market scan.", flush=True)
         try:
             if should_run and args.engine == "engine3" and not args.once:
                 engine2_snapshot, _ = load_json(ENGINE2_PATH, token, repository, default={})
