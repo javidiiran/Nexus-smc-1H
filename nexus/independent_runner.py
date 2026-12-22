@@ -114,7 +114,8 @@ def _refresh_telegram_market_window_button(
     document: dict[str, Any], token: str, repository: str
 ) -> None:
     """Edit the last report's inline keyboard in place with this Engine 3 cycle's gate."""
-    if not token or not repository:
+    telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    if not token or not repository or not telegram_token:
         return
     try:
         menu_state, _ = load_json(
@@ -125,7 +126,7 @@ def _refresh_telegram_market_window_button(
         if not message_id or not chat_id:
             return
         response = requests.post(
-            f"{API}/bot{os.environ.get('TELEGRAM_BOT_TOKEN', '')}/editMessageReplyMarkup",
+            f"{API}/bot{telegram_token}/editMessageReplyMarkup",
             json={
                 "chat_id": chat_id, "message_id": message_id,
                 "reply_markup": _telegram_inline_keyboard(document),
@@ -422,10 +423,23 @@ def send_telegram(text: str, include_menu: bool = True) -> bool:
     payload = response.json()
     if not payload.get("ok"):
         raise RuntimeError(f"Telegram rejected NEXUS message: {payload}")
+    telegram_result = payload.get("result") or {}
     archive_telegram_delivery(
-        kind="text", text=text, telegram_result=payload.get("result") or {},
+        kind="text", text=text, telegram_result=telegram_result,
         source="independent_runner",
     )
+    if include_menu and telegram_result.get("message_id"):
+        try:
+            save_json(
+                "data/telegram_menu_state.json",
+                {"chat_id": chat_id, "message_id": telegram_result["message_id"],
+                 "updated_at": utc_now().isoformat()},
+                os.environ.get("GITHUB_TOKEN", ""),
+                os.environ.get("GITHUB_REPOSITORY", ""),
+                "Remember latest NEXUS automatic report menu message",
+            )
+        except Exception as exc:
+            print(f"Could not persist automatic Telegram menu message id: {type(exc).__name__}: {exc}", flush=True)
     return True
 
 def _dispatch_engine2_refill(
@@ -1512,12 +1526,25 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
             result = response.json()
             if not result.get("ok"):
                 raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
+            telegram_result = result.get("result") or {}
             archive_telegram_delivery(
                 kind="photo", caption=str(data.get("caption") or ""),
-                telegram_result=result.get("result") or {},
+                telegram_result=telegram_result,
                 image_bytes=payload, image_name=f"{symbol}.png",
                 source="independent_runner",
             )
+            if data.get("reply_markup") and telegram_result.get("message_id"):
+                try:
+                    save_json(
+                        "data/telegram_menu_state.json",
+                        {"chat_id": chat_id, "message_id": telegram_result["message_id"],
+                         "updated_at": utc_now().isoformat()},
+                        os.environ.get("GITHUB_TOKEN", ""),
+                        os.environ.get("GITHUB_REPOSITORY", ""),
+                        "Remember latest NEXUS signal chart menu message",
+                    )
+                except Exception as exc:
+                    print(f"Could not persist signal chart menu message id: {type(exc).__name__}: {exc}", flush=True)
             delivered.add(symbol)
             event["chart_delivered_symbols"] = [item for item in symbols if item in delivered]
         except Exception as exc:
