@@ -1855,8 +1855,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "paused_candidates": len(candidates),
         }, ensure_ascii=False), flush=True)
         return
-    handoff_btc_direction = str(document.get("btc_hourly_direction") or
-                                (document.get("btc_gate") or {}).get("direction") or "").lower()
+    handoff_btc_direction = str((document.get("btc_gate") or {}).get("direction") or
+                                document.get("btc_hourly_direction") or "").lower()
     handoff_candidate_count = len(candidates)
     signalled_ids = {str(x.get("candidate_id")) for x in [*archive_events, *events] if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
@@ -1924,8 +1924,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         candidate.pop("expires_at", None)
         active_for_entry.append(candidate)
-    # A non-neutral, confirmed BTC 1H direction is the sole market-level
-    # prerequisite for list planning and final signal direction.
+    # The latest BTC 30m SMC breakout in the current Engine 2 handoff is the
+    # sole market-level prerequisite for list planning and final signal direction.
     btc_direction = str(
         document.get("btc_hourly_direction") or btc_gate.get("direction") or ""
     ).strip().lower()
@@ -1954,7 +1954,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")),
             "plans": [],
-            "reason": ("no_active_engine2_candidates" if not candidates else "btc_1h_direction_neutral_or_unconfirmed"),
+            "reason": ("no_active_engine2_candidates" if not candidates else "btc_30m_smc_direction_unavailable"),
         }
         _save_engine3_status_if_due(
             empty_status, token, repository,
@@ -2167,20 +2167,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "live_price": live_price, "swing_setup": dict(candidate.get("swing_setup") or {}),
             }
             continue
-        if plan.get("asset_1h_trend_aligned") is False:
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
-                "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
-            })
-            continue
-        if plan.get("asset_4h_trend_aligned") is False:
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
-                "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
-            })
-            continue
         # The ordered MACD sequence is already latched above; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto it.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
@@ -2217,27 +2203,21 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "تا پایان مهلت یک‌ساعته از صدور تکراری جلوگیری شد."
             )
             continue
-        # The three technical confirmations are complete. BTC 1H direction
-        # is the sole final gate. A mismatch waits within the one-hour basket.
-        if direction != handoff_btc_direction:
+        # The current Engine 2 handoff is authoritative: its latest BTC
+        # 30m SMC breakout defines the permitted direction for this list.
+        if not bool(btc_gate.get("active")) or direction != handoff_btc_direction:
             plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "btc_1h_direction_mismatch"
-            plan["plan_status"] = "waiting_for_btc_1h_direction_alignment"
+            plan["signal_gate_status"] = "btc_30m_smc_direction_mismatch"
+            plan["plan_status"] = "waiting_for_latest_btc_30m_smc_permission"
             plan["entry_setup_confirmed"] = False
-            plan["reason"] = "جهت نامزد با روند معتبر یک‌ساعته BTC هم‌جهت نیست؛ صدور سیگنال متوقف شد."
+            plan["reason"] = "جهت نامزد با آخرین شکست SMC نیم‌ساعته BTC در فهرست فعلی هم‌جهت نیست."
             continue
-        btc_check = _btc_final_signal_gate(planner.client, direction)
-        plan["btc_final_check"] = btc_check
-        if not btc_check.get("allowed"):
-            plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "waiting_for_btc_1h_direction"
-            plan["plan_status"] = "technical_conditions_confirmed_waiting_btc_1h_alignment"
-            plan["entry_setup_confirmed"] = True
-            plan["reason"] = (
-                "سه تأیید تکنیکال کامل است؛ منتظر هم‌جهتی روند یک‌ساعته BTC هستیم: "
-                + str(btc_check.get("reason") or "داده روزانه تأیید نشد")
-            )
-            continue
+        plan["btc_final_check"] = {
+            "allowed": True,
+            "reason": "latest_BTC_30m_SMC_breakout_permission",
+            "btc_direction": handoff_btc_direction,
+            "source_engine2_generated_at": document.get("generated_at"),
+        }
         # Entry geometry is diagnostic only: a formed setup with all technical
         # confirmations and both asset/BTC fatigue plus direction gates passed must issue a signal even
         # when a protective stop or structural target cannot be calculated.
