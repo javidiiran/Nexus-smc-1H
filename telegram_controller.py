@@ -13,6 +13,7 @@ from typing import Any
 import requests
 
 from nexus.telegram_archive import archive_telegram_delivery
+from nexus.pipeline_store import save_json
 
 API = "https://api.telegram.org"
 GITHUB_API = "https://api.github.com"
@@ -36,6 +37,20 @@ class TelegramAPIError(RuntimeError):
         super().__init__(f"Telegram {method} failed ({error_code}): {description}")
 
 
+def _remember_telegram_menu_message(result: dict[str, Any]) -> None:
+    if not result.get("message_id") or not GITHUB_TOKEN or not REPO:
+        return
+    try:
+        save_json(
+            "data/telegram_menu_state.json",
+            {"chat_id": CHAT_ID, "message_id": result["message_id"],
+             "updated_at": datetime.now(timezone.utc).isoformat()},
+            GITHUB_TOKEN, REPO, "Remember latest NEXUS Telegram menu message",
+        )
+    except Exception as exc:
+        print(f"Could not persist Telegram menu message id: {type(exc).__name__}: {exc}", flush=True)
+
+
 def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
     last_error: Exception | None = None
     for attempt in range(3):
@@ -55,6 +70,8 @@ def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
                     str(data.get("description") or data),
                 )
             result = data["result"]
+            if method == "sendMessage" and payload.get("reply_markup"):
+                _remember_telegram_menu_message(result)
             if method == "sendMessage":
                 archive_telegram_delivery(
                     kind="text", text=str(payload.get("text") or ""),
@@ -136,12 +153,15 @@ def send_asset_chart_photos(
             result = response.json()
             if not result.get("ok"):
                 raise RuntimeError(f"Telegram sendPhoto failed: {result}")
+            telegram_result = result.get("result") or {}
             archive_telegram_delivery(
                 kind="photo", caption=str(data.get("caption") or ""),
-                telegram_result=result.get("result") or {},
+                telegram_result=telegram_result,
                 image_bytes=payload, image_name=f"{symbol}.png",
                 source="telegram_controller",
             )
+            if data.get("reply_markup"):
+                _remember_telegram_menu_message(telegram_result)
         except Exception as exc:
             upload_failures[symbol] = f"{type(exc).__name__}: {exc}"
     all_failures = {**failures, **upload_failures}
