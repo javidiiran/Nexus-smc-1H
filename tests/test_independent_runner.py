@@ -1972,6 +1972,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
     def test_latest_btc_smc_permission_is_preserved_with_btc_fatigue_gate(self, planner_class, confirmed, send):
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         candidate = {"candidate_id": "candidate-btc-mismatch", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
@@ -1980,9 +1981,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_status": "entry_zone_reached_waiting_live_confirmation", "side": "long",
             "entry": 100.0, "entry_zone": {"low": 99.5, "high": 100.5},
             "stop_loss": 98.0, "targets": {"tp1": 102.0},
-            "15m_trigger": {"confirmed": True},
-            "5m_alignment": {"confirmed": True},
-            "1m_macd_alignment": {"confirmed": True},
+            "15m_trigger": {"confirmed": True, "trigger_candle_time_ms": now_ms - 15 * 60 * 1000},
+            "5m_alignment": {"confirmed": True, "trigger_candle_time_ms": now_ms - 5 * 60 * 1000},
+            "1m_macd_alignment": {"confirmed": True, "trigger_candle_time_ms": now_ms - 60 * 1000},
             "legacy_setup_ready": True,
         }]}
         planner.client.get_perpetual_tickers.return_value = [{"symbol": "PF_TESTUSD", "last": 100.0}]
