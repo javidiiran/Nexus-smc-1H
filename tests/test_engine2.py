@@ -80,6 +80,24 @@ class Engine2SMCSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_BUY"])
         self.assertEqual(result["eligible_count"], 1)
 
+    def test_selected_candidates_preserve_all_six_timeframe_technical_ratings(self):
+        ratings = {
+            "ratings": {
+                "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
+            },
+            "status": "ok", "source": "TradingView Recommend.All",
+        }
+        candidate = asset("PF_RATED", 2.0, 1.0, "bullish")
+        candidate["technical_rating"] = ratings
+        result = TrendIntelligenceEngine().run(context("bullish", {"PF_RATED": candidate}))
+        selected = result["selected_top_20"][0]
+        self.assertEqual(selected["technical_rating"], ratings)
+
+        from main import format_asset_summary
+        line = format_asset_summary(selected)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🔴🟢", line)
+
     def test_daily_top_ten_then_six_hour_top_ten_are_selected(self):
         assets = {}
         for i in range(25):
