@@ -783,6 +783,12 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     gate_info = (((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     if gate_info.get("direction") in ("bullish", "bearish", "neutral"):
         state["btc_direction_gate_accepted"] = gate_info["direction"]
+        # Keep the 1H lifecycle checkpoint current without publishing an
+        # automatic 1H transition alert. Only BTC 30m SMC breaks and final
+        # Engine 3 signals are allowed to generate automatic Telegram reports.
+        lifecycle_stage = gate_info.get("stage") or gate_info.get("trend_stage") or "unknown"
+        state["btc_lifecycle_1h_direction"] = gate_info["direction"]
+        state["btc_lifecycle_1h_stage_key"] = f"{gate_info['direction']}:{lifecycle_stage}"
     state.update({
         "last_btc_summary": summary,
         "automatic_signal_reports_unchanged": True,
