@@ -29,9 +29,9 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Run independent BTC-gated candidate engine
+      - name: Run continuous BTC permission monitor and candidate selector
         id: engine2_run
-        run: python -m nexus.independent_runner --engine engine2 --once
+        run: python -m nexus.independent_runner --engine engine2
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
