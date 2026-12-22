@@ -2456,10 +2456,10 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "selected_top_20": [{"symbol": "PF_STALEUSD"}],
             "active_candidates": [{"symbol": "PF_STALEUSD"}],
         }
-        with patch.object(runner, "load_json", return_value=(document, None)), \\
-             patch.object(runner, "KrakenPublicClient") as market, \\
-             patch.object(runner, "save_json") as save, \\
-             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \\
+        with patch.object(runner, "load_json", return_value=(document, None)), \
+             patch.object(runner, "KrakenPublicClient") as market, \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
              patch.object(runner, "_set_engine2_workflow_output") as output:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
         market.assert_not_called()
