@@ -93,8 +93,8 @@ class TelegramControllerTests(unittest.TestCase):
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive"])
-
+                         ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"])
+        self.assertIn("پنجره بسته", rows[-1][0]["text"])
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.clear_final_signal_archive")
     def test_clear_archive_button_requires_explicit_confirmation(self, clear_archive, tg):
@@ -204,6 +204,14 @@ class TelegramControllerTests(unittest.TestCase):
         tg.assert_called_once()
         self.assertEqual(tg.call_args.args[0], "sendMessage")
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
+
+    @patch("telegram_controller.send_market_window_status")
+    def test_market_window_button_opens_saved_status_report_without_scanning(self, report):
+        update = {"callback_query": {"id": "q-window", "data": "market_window_status",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        report.assert_called_once_with()
 
     @patch("telegram_controller.send_current_assets_report")
     def test_current_assets_button_reads_cached_engine1_status_without_scanning(self, report):
