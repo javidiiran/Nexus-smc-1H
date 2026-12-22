@@ -766,11 +766,8 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     summary = _btc_summary(context)
     # Reporting runs within the existing Engine 1 cycle; scan cadence and dispatch are unchanged.
     _queue_and_deliver_btc_30m_breakouts(context, state)
-    try:
-        _publish_btc_lifecycle_transition(context, state, token, repository)
-    except Exception as exc:
-        # Display-only BTC reporting must never interrupt Engine 1 publication or Engine 2 dispatch.
-        print(f"BTC lifecycle reporting isolated: {type(exc).__name__}: {exc}", flush=True)
+    # Automatic Telegram reporting is intentionally limited to BTC 30m SMC
+    # breakouts and final Engine 3 signals. BTC 1H lifecycle transitions stay silent.
     gate_info = (((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     if gate_info.get("direction") in ("bullish", "bearish", "neutral"):
         state["btc_direction_gate_accepted"] = gate_info["direction"]
