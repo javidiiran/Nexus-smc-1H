@@ -1122,7 +1122,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
                     return _btc_final_signal_gate(client, direction)
 
-    def test_btc_final_gate_revalidates_only_live_30m_smc_direction(self):
+    def test_btc_final_gate_revalidates_live_30m_smc_and_1h_fatigue(self):
         result = self._run_btc_final_gate(direction="bullish", smc_direction="bullish")
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
@@ -1147,7 +1147,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
 
-    def test_btc_final_gate_ignores_btc_fatigue_and_stale_1h_data(self):
+    def test_btc_final_gate_rejects_blocked_unknown_and_stale_1h_fatigue(self):
         blocked = self._run_btc_final_gate(fatigue_result={
             "status": "blocked", "score": 70, "blocked": True,
             "evidence_group_count": 3,
@@ -1156,10 +1156,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "status": "unknown", "score": None, "blocked": False,
         })
         stale = self._run_btc_final_gate(stale_hours=72)
-        self.assertTrue(blocked["allowed"])
-        self.assertTrue(unknown["allowed"])
-        self.assertTrue(stale["allowed"])
-        self.assertEqual(blocked["reason"], "btc_30m_smc_permission_confirmed")
+        self.assertFalse(blocked["allowed"])
+        self.assertEqual(blocked["reason"], "btc_hourly_fatigue_blocked")
+        self.assertFalse(unknown["allowed"])
+        self.assertEqual(unknown["reason"], "btc_hourly_fatigue_data_unavailable")
+        self.assertFalse(stale["allowed"])
+        self.assertEqual(stale["reason"], "btc_hourly_fatigue_data_stale")
 
 
     @patch("nexus.independent_runner.EntryTradePlanner")
@@ -1916,7 +1918,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_latest_btc_smc_permission_is_preserved_without_btc_fatigue_gate(self, planner_class, confirmed, send):
+    def test_latest_btc_smc_permission_is_preserved_with_btc_fatigue_gate(self, planner_class, confirmed, send):
         candidate = {"candidate_id": "candidate-btc-mismatch", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
@@ -1934,7 +1936,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "reason": "btc_30m_smc_permission_confirmed"}) as btc_permission_check:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "reason": "btc_30m_smc_and_1h_fatigue_confirmed"}) as btc_permission_check:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
