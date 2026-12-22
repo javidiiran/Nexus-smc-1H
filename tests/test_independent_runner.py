@@ -189,6 +189,7 @@ class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
                 [repeated], [self.candidate], self.context, "bullish", later_ms
             )
         self.assertEqual(len(selected), 1)
+        self.assertTrue(selected[0]["retained"])
         self.assertEqual(
             selected[0]["list_entered_at_ms"],
             self.candidate["list_entered_at_ms"],
