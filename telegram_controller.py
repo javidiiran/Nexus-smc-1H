@@ -99,6 +99,16 @@ def github_read_json(path: str) -> Any:
     return stored
 
 
+def asset_buttons(symbols: list[str]) -> dict[str, Any]:
+    """One inline button per listed asset; details and chart are lazy-loaded on click."""
+    rows = []
+    for symbol in dict.fromkeys(str(value).upper() for value in symbols if value):
+        callback_data = f"asset_detail|{symbol}"
+        if len(callback_data.encode("utf-8")) <= 64:
+            rows.append([{"text": symbol, "callback_data": callback_data}])
+    return {"inline_keyboard": rows}
+
+
 def send_asset_chart_photos(
     symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True,
 ) -> None:
@@ -141,8 +151,8 @@ def send_asset_chart_photos(
     elif not available and unique:
         send_report("⚠️ برای ارزهای گزارش تصویری قابل ارسال ساخته نشد.")
 
-def send_report(text: str, include_menu: bool = True) -> None:
-    """Send a complete report in Telegram-safe chunks, keeping the menu on its final part."""
+def send_report(text: str, include_menu: bool = True, reply_markup: dict[str, Any] | None = None) -> None:
+    """Send a complete report in Telegram-safe chunks, attaching controls to its final part."""
     chunks = []
     remaining = text
     while len(remaining) > 3800:
@@ -157,8 +167,11 @@ def send_report(text: str, include_menu: bool = True) -> None:
         chunks.append(remaining)
     for index, chunk in enumerate(chunks):
         payload = {"chat_id": CHAT_ID, "text": chunk, "disable_web_page_preview": True}
-        if include_menu and index == len(chunks) - 1:
-            payload["reply_markup"] = keyboard()
+        if index == len(chunks) - 1:
+            if reply_markup is not None:
+                payload["reply_markup"] = reply_markup
+            elif include_menu:
+                payload["reply_markup"] = keyboard()
         telegram("sendMessage", payload)
 
 
@@ -450,17 +463,10 @@ def send_top20_candidates() -> None:
     from main import format_asset_summary
     for item in candidates:
         lines.append(format_asset_summary(item))
-    send_report("\n".join(lines), include_menu=False)
-    # Asset images retain the Nexus 1H chart layout; the only price overlays
-    # are the five newest confirmed 15m SMC order blocks drawn by the chart renderer.
-    chart_symbols = [
-        str(item.get("symbol") or "").upper()
-        for item in candidates if item.get("symbol")
-    ]
-    send_asset_chart_photos(
-        chart_symbols,
-        "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و پنج باکس آخر SMC پانزده‌دقیقه‌ای",
-    )
+    chart_symbols = [str(item.get("symbol") or "").upper() for item in candidates if item.get("symbol")]
+    send_report("\n".join(lines), include_menu=False, reply_markup=asset_buttons(chart_symbols))
+    # BTC stays visible in every list; other charts are fetched only after a coin button is pressed.
+    send_asset_chart_photos(["PF_XBTUSD"], "لیست ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر SMC پانزده‌دقیقه‌ای", include_menu=False)
 
 
 def _tehran_report_time(value: Any) -> str:
@@ -471,6 +477,35 @@ def _tehran_report_time(value: Any) -> str:
         return stamp.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
     except (TypeError, ValueError):
         return "نامشخص"
+
+
+def send_asset_detail(symbol: str) -> None:
+    """Send one asset's full saved entry plan and chart after an explicit button click."""
+    symbol = str(symbol or "").strip().upper()
+    if not symbol or len(symbol) > 32:
+        raise ValueError("شناسه ارز برای نمایش جزئیات معتبر نیست.")
+    status = github_read_json("data/engine3_status.json")
+    plan = next((p for p in (status.get("plans") or []) if str(p.get("symbol") or "").upper() == symbol), None)
+    if plan is None:
+        document = github_read_json("data/engine2_candidates.json")
+        plan = next((p for p in (document.get("selected_top_20") or []) if str(p.get("symbol") or "").upper() == symbol), None)
+        if plan is None:
+            raise ValueError(f"ارز {symbol} در snapshot فعلی پیدا نشد.")
+        from main import format_asset_summary
+        send_report(f"📊 جزئیات {symbol}\n{format_asset_summary(plan)}\n\nبرای این ارز هنوز برنامهٔ ورود ذخیره‌شده‌ای در موتور سوم وجود ندارد.")
+    else:
+        from main import build_entry_report
+        context = status.get("market_context") or {}
+        result = {
+            "plans": [plan], "candidate_count": 1,
+            "setup_ready_count": int(plan.get("status") in ("setup_ready", "signal_issued")),
+            "planned_level_count": int(isinstance(plan.get("planned_entry", plan.get("entry")), (int, float)) and isinstance(plan.get("stop_loss"), (int, float))),
+            "structural_target_count": int(bool(plan.get("targets"))),
+            "fully_planned_count": int(isinstance(plan.get("planned_entry", plan.get("entry")), (int, float)) and isinstance(plan.get("stop_loss"), (int, float)) and bool(plan.get("targets"))),
+            "btc_gate": status.get("btc_gate"), "checked_at": status.get("checked_at"),
+        }
+        send_report(build_entry_report(result, market_context=context))
+    send_asset_chart_photos([symbol], f"جزئیات {symbol} | پنج باکس آخر SMC پانزده‌دقیقه‌ای", include_menu=True)
 
 
 def send_entry_points_report() -> None:
@@ -659,7 +694,7 @@ def send_entry_points_report() -> None:
         "plans": plans,
         "btc_gate": gate,
     }
-    report = build_entry_report(result, six_tf=None, market_context=market_context)
+    report = build_entry_report(result, six_tf=None, market_context=market_context, compact=True)
     prefix = (
         "این برنامه‌ها بر پایه همان خروجی ۲۰تایی موتور دوم در snapshot موتور سوم محاسبه شده‌اند؛ هشدارهای همگام‌سازی نسخه در ادامه آمده‌اند.\n"
         f"زمان تهیه اطلاعات ستاپ و آخرین محاسبه موتور سوم: {_tehran_report_time(checked_at)} (وقت تهران)\n"
@@ -672,7 +707,10 @@ def send_entry_points_report() -> None:
     )
     if warnings:
         prefix += "\n".join(warnings) + "\n"
-    send_report(prefix + "\n" + report)
+    symbols = [str(p.get("symbol") or "").upper() for p in plans if p.get("symbol")]
+    send_report(prefix + "\n" + report, include_menu=False, reply_markup=asset_buttons(symbols))
+    send_asset_chart_photos(["PF_XBTUSD"], "نقطه ورود ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر SMC پانزده‌دقیقه‌ای", include_menu=False)
+
 
 def send_signal_archive_report() -> None:
     try:
@@ -857,14 +895,18 @@ def handle_update(update: dict[str, Any]) -> bool:
     # Report buttons only read the latest persisted engine snapshots. They never
     # start a scan or emit a misleading "processing" chat message.
     report_actions = {"show_top20", "entry_points", "signal_archive", "market_report", "current_assets"}
+    is_asset_detail = isinstance(action, str) and action.startswith("asset_detail|")
     _answer_callback(
         callback,
         "گزارش ذخیره‌شده در حال ارسال است." if action in report_actions
         else "درخواست بازانتخاب کامل به موتور دوم ارسال می‌شود." if action == "full_scan"
+        else "تصویر و جزئیات ارز در حال ارسال است." if is_asset_detail
         else "درخواست دریافت شد.",
     )
     try:
-        if action == "show_top20":
+        if is_asset_detail:
+            send_asset_detail(action.split("|", 1)[1])
+        elif action == "show_top20":
             send_top20_candidates()
         elif action == "market_report":
             send_market_report()
