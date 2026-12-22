@@ -805,6 +805,10 @@ class MarketIntelligenceEngine:
             # exclusively the asset's confirmed 15m SMC breakout in BTC's direction.
             for frame in ("1h", "4h"):
                 asset.setdefault("timeframes", {}).setdefault(frame, {})["direction"] = btc_scan_direction if btc_smc.get("direction") else "unknown"
+                asset["timeframes"][frame]["direction_fa"] = (
+                    "صعودی" if btc_scan_direction == "bullish" else
+                    "نزولی" if btc_scan_direction == "bearish" else "نامشخص"
+                )
                 asset["timeframes"][frame]["direction_source"] = "BTC_SMC_30m_permission"
         # Model B is the sole BTC direction and lifecycle source on both BTC timeframes.
         # Replace the legacy _snapshot direction outputs rather than mixing two classifiers.
@@ -818,12 +822,16 @@ class MarketIntelligenceEngine:
         if btc_smc.get("direction") in ("bullish", "bearish"):
             btc_scan_direction = btc_smc["direction"]
             btc_state["direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
+            direction_fa = "صعودی" if btc_scan_direction == "bullish" else "نزولی"
             for frame in ("1h", "4h"):
                 btc_state["timeframes"][frame]["direction"] = btc_scan_direction
+                btc_state["timeframes"][frame]["direction_fa"] = direction_fa
                 btc_state["timeframes"][frame]["direction_source"] = "SMC_30m_latest_breakout"
-            btc_state["regime_analysis"]["timeframes"]["1h"]["direction"] = btc_scan_direction
-            btc_state["regime_analysis"]["timeframes"]["1h"]["status"] = "ok"
-            btc_state["regime_analysis"]["timeframes"]["1h"]["direction_source"] = "SMC_30m_latest_breakout"
+                regime_frame = btc_state["regime_analysis"]["timeframes"].setdefault(frame, {})
+                regime_frame["direction"] = btc_scan_direction
+                regime_frame["direction_fa"] = direction_fa
+                regime_frame["status"] = "ok"
+                regime_frame["direction_source"] = "SMC_30m_latest_breakout"
         btc_1h = btc_state["timeframes"]["1h"]
         btc_4h = btc_state["timeframes"]["4h"]
         btc_state["smc_15m_latest_box"] = {"status": "unavailable", "side": None, "color_fa": "نامشخص"}
