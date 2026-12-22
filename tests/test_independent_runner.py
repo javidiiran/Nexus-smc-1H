@@ -2023,7 +2023,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_old_expired_trigger_latch_does_not_override_rolling_seven_bar_gate(
+    def test_old_expired_trigger_latch_does_not_override_simultaneous_macd_gate(
         self, planner_class, prices, send, save
     ):
         now = datetime.now(timezone.utc)
@@ -2068,8 +2068,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = status_docs[-1]["plans"][0]
         self.assertEqual(plan["signal_gate_status"], "waiting_for_simultaneous_macd_slope")
-        self.assertEqual(plan["trigger_window_policy"]["sequence"], ["15m", "5m", "1m"])
-        self.assertTrue(plan["trigger_window_policy"]["no_backtracking"])
+        self.assertTrue(plan["trigger_window_policy"]["simultaneous"])
+        self.assertTrue(plan["trigger_window_policy"]["no_lookback_pair_search"])
+        self.assertTrue(plan["trigger_window_policy"]["no_zero_line_condition"])
+        self.assertEqual(
+            plan["trigger_window_policy"]["policy_version"],
+            "macd_latest_two_tips_slope_simultaneous_v3",
+        )
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertNotIn("pending_15m_trigger",
                          state_docs[-1]["candidate_windows"]["rolling-seven-bars"])
