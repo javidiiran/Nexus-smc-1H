@@ -56,7 +56,7 @@ class TelegramChartTests(unittest.TestCase):
         image_bytes = render_asset_chart(
             "PF_TESTUSD", candles(60), candles(60, 99.0), candles(320, 98.0)
         )
-        self.assertTrue(image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        self.assertTrue(image_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
         detector.assert_called_once()
         args, kwargs = detector.call_args
         self.assertEqual(len(args[0]), 320)
