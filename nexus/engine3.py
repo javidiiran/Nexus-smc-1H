@@ -135,9 +135,9 @@ def _macd_histogram_series(candles: list[dict]) -> list[float]:
 def _macd_two_tip_slope_filter(
     candles: list[dict], direction: str, timeframe: str,
 ) -> dict[str, Any]:
-    """BUY: rising line between the last two closed MACD histogram tips.
-    SELL: falling line between the last two closed MACD histogram tips.
-    The zero-line position and histogram colors are ignored.
+    """BUY: rising last-two-tip MACD histogram slope with both tips below zero.
+    SELL: falling last-two-tip MACD histogram slope with both tips above zero.
+    Histogram colors are ignored; all calculations use closed candles.
     """
     empty = {
         "confirmed": False, "timeframe": timeframe, "direction": direction,
@@ -154,7 +154,12 @@ def _macd_two_tip_slope_filter(
     previous, latest = float(histogram[-2]), float(histogram[-1])
     slope = latest - previous
     rising, falling = slope > 0, slope < 0
-    confirmed = rising if direction == "bullish" else falling
+    zero_side_ok = (
+        previous < 0 and latest < 0 if direction == "bullish"
+        else previous > 0 and latest > 0
+    )
+    slope_ok = rising if direction == "bullish" else falling
+    confirmed = slope_ok and zero_side_ok
     raw_time = candles[-1].get("time")
     try:
         stamp = int(float(raw_time))
@@ -176,8 +181,9 @@ def _macd_two_tip_slope_filter(
             "last_two_closed_histogram_tips_available": True,
             "line_between_last_two_tips_rises": rising,
             "line_between_last_two_tips_falls": falling,
-            "correct_slope": confirmed,
-            "zero_line_position_ignored": True,
+            "correct_slope": slope_ok,
+            "both_last_tips_on_correct_zero_line_side": zero_side_ok,
+            "zero_line_side_required": True,
             "histogram_color_ignored": True,
         },
         "reason": "last_two_histogram_tips_slope_confirmed" if confirmed
@@ -1326,7 +1332,7 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "No legacy market or asset trend-definition filters in Engine 3; only the BTC 30m SMC breakout permission is retained.",
-                "reversal_confirmation": "strict_ordered_MACD_two_tip_slope_only: BUY_latest_two_closed_histogram_tips_rising; SELL_latest_two_closed_histogram_tips_falling; zero_line_position_and_histogram_colors_ignored; applied_independently_on_15M_then_5M_then_1M; 60_minute_deadline_from_15M_SMC_breakout_close",
+                "reversal_confirmation": "strict_ordered_MACD_two_tip_slope_only: BUY_latest_two_closed_histogram_tips_rising_and_both_below_zero; SELL_latest_two_closed_histogram_tips_falling_and_both_above_zero; zero_line_side_required_histogram_colors_ignored; applied_independently_on_15M_then_5M_then_1M; 60_minute_deadline_from_15M_SMC_breakout_close",
                 "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
                 "entry_setups": ["15m_MACD_two_tip_slope", "5m_MACD_two_tip_slope", "1m_MACD_two_tip_slope"],
                 "entry_confluence_minimum": "Only ordered 15M then 5M then 1M MACD two-tip slopes, followed by the asset 1H fatigue guard; BTC 30m SMC breakout is the sole market-direction permission.",
