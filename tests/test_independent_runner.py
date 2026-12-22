@@ -2014,6 +2014,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(live_entry_confirmed(plan, 99.0))
         self.assertTrue(live_entry_confirmed(plan, 110.0))
         self.assertFalse(live_entry_confirmed(plan, None))
+        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
+            plan[key]["sequence_passed"] = False
+        self.assertFalse(live_entry_confirmed(plan, 99.0))
+        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
+            plan[key]["sequence_passed"] = True
+        self.assertTrue(live_entry_confirmed(plan, 99.0))
         self.assertIn("entry_zone", plan)
         self.assertEqual(plan["planned_entry"], 99.0)
 
