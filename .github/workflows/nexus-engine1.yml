@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "nexus/engine1.py"
+      - "nexus/smc_breakout.py"
       - "nexus/market_data.py"
       - "nexus/engine2.py"
       - "nexus/independent_runner.py"
