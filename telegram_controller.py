@@ -974,6 +974,14 @@ def main() -> None:
     # GitHub Actions uses Telegram long polling; remove any stale webhook registration
     # without discarding pending button clicks.
     telegram("deleteWebhook", {"drop_pending_updates": False})
+    # Publish the controls as soon as the listener starts. Inline keyboards only
+    # appear on messages that carry reply_markup; they are not a persistent bot menu.
+    telegram("sendMessage", {
+        "chat_id": CHAT_ID,
+        "text": "NEXUS SMC | منوی کنترل ربات\\nبرای گزارش وضعیت فعلی بیت‌کوین، دکمه اول را انتخاب کنید:",
+        "reply_markup": keyboard(),
+        "disable_web_page_preview": True,
+    })
     offset = 0
     deadline = time.monotonic() + POLL_WINDOW_SECONDS
     print("Telegram long-poll listener started; live button validation enabled", flush=True)
