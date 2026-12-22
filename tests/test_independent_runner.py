@@ -2465,12 +2465,12 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "active_candidates": [candidate],
         }
         live = {"allowed": True, "btc_direction": "bullish"}
-        with patch.object(runner, "load_json", return_value=(document, None)), \\
-             patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \\
-             patch.object(runner, "KrakenPublicClient"), \\
-             patch.object(runner, "_btc_final_signal_gate", return_value=live), \\
-             patch.object(runner, "save_json") as save, \\
-             patch.object(runner, "_set_engine2_workflow_output") as output, \\
+        with patch.object(runner, "load_json", return_value=(document, None)), \
+             patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
+             patch.object(runner, "KrakenPublicClient"), \
+             patch.object(runner, "_btc_final_signal_gate", return_value=live), \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_set_engine2_workflow_output") as output, \
              patch.object(runner, "_ensure_engine3_monitor") as ensure:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
         updated = save.call_args.args[1]
