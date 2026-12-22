@@ -920,6 +920,14 @@ def _merge_smc_candidate_retention(
             return None
 
         asset = assets_by_symbol.get(symbol) or {}
+        # A retained candidate must refresh its six-timeframe Technical Rating
+        # from the newest Engine 1 snapshot instead of carrying an old empty field.
+        current_rating = asset.get("technical_rating")
+        current_values = (current_rating.get("ratings") or {}) if isinstance(current_rating, dict) else {}
+        if isinstance(current_values, dict) and any(value is not None for value in current_values.values()):
+            candidate["technical_rating"] = current_rating
+        elif not candidate.get("technical_rating") and isinstance(current_rating, dict):
+            candidate["technical_rating"] = current_rating
         asset_fatigue = evaluate_hourly_fatigue(_hourly_candles(asset), direction)
         if asset_fatigue.get("status") == "unknown" or asset_fatigue.get("blocked"):
             return None
