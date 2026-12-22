@@ -1036,10 +1036,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "live_price": 100.0, "entry_price": 99.0, "entry_zone": {"low": 98.8, "high": 99.2},
             "stop_loss": 97.0, "targets": {"tp1": 102.0}, "risk_pct_price": 2.0,
             "recommended_leverage": 10.0, "margin_loss_pct_at_recommended_leverage": 20.0,
-            "trigger": "15m_macd_histogram_color_transition", "entry_confluence_score": 4,
-            "15m_trigger": {"color_transition": "light_red_to_dark_red"},
-            "5m_alignment": {"color_transition": "light_red_to_dark_red"},
-            "1m_macd_alignment": {"color_transition": "light_red_to_dark_red"},
+            "trigger": "15m_macd_histogram_two_tip_slope", "entry_confluence_score": 4,
+            "15m_trigger": {"slope_pattern": "two_bar_tip_slope_up"},
+            "5m_alignment": {"slope_pattern": "two_bar_tip_slope_up"},
+            "1m_macd_alignment": {"slope_pattern": "two_bar_tip_slope_up"},
             "entry_setup_confirmed": True,
             "volume_ratio_5m": 1.35, "volume_confirmation_floor": 0.75,
             "volume_ratio_15m": 1.60, "volume_participation_15m_confirmed": True,
@@ -1067,9 +1067,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
         self.assertIn("مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: تأیید شد", message)
-        self.assertIn("تغییر رنگ MACD 15M: light_red_to_dark_red", message)
-        self.assertIn("تغییر رنگ MACD 5M: light_red_to_dark_red", message)
-        self.assertIn("تغییر رنگ MACD 1M: light_red_to_dark_red", message)
+        self.assertIn("شیب دو نوک هیستوگرام MACD 15M: two_bar_tip_slope_up", message)
+        self.assertIn("شیب دو نوک هیستوگرام MACD 5M: two_bar_tip_slope_up", message)
+        self.assertIn("شیب دو نوک هیستوگرام MACD 1M: two_bar_tip_slope_up", message)
         self.assertNotIn("حجم تریگر 15M:", message)
         self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
         self.assertIn("محدوده مرجع اولیه: 98.8 تا 99.2", message)
@@ -1900,7 +1900,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_not_called()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["signal_gate_status"], "waiting_for_15m_macd_color_transition")
+        self.assertEqual(plan["signal_gate_status"], "waiting_for_15m_macd_two_tip_slope")
         self.assertEqual(plan["trigger_window_policy"]["sequence"], ["15m", "5m", "1m"])
         self.assertTrue(plan["trigger_window_policy"]["no_backtracking"])
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
