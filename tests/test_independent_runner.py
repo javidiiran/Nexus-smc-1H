@@ -1214,7 +1214,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "color": "green" if live_direction == "bullish" else "red",
             "event_id": "btc-live-breakout",
         } if smc_event else None)
-        rsi_pair = (60.0, 50.0) if rsi_aligned else (40.0, 50.0)
+        if rsi_aligned:
+            rsi_pair = (60.0, 50.0) if direction == "bullish" else (40.0, 50.0)
+        else:
+            rsi_pair = (40.0, 50.0) if direction == "bullish" else (60.0, 50.0)
         with patch("nexus.independent_runner._closed_candles", side_effect=lambda raw, interval, now: raw):
             with patch("nexus.smc_breakout.latest_smc_breakout", return_value=breakout):
                 with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
