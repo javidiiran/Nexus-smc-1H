@@ -118,6 +118,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
         fatigue_patcher.start()
         self.addCleanup(fatigue_patcher.stop)
 
+    def test_new_btc_30m_breakout_report_is_queued_until_telegram_delivery_succeeds(self):
+        stamp = int(datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        event = {
+            "event_id": "breakout-new", "direction": "bearish",
+            "candle_time": stamp, "low": 91000, "high": 92000, "close": 90900,
+        }
+        context = {"btc": {"smc_30m_latest_breakout": {"status": "ok", "event": event}}}
+        state = {"last_btc_30m_breakout_event_id": "breakout-old"}
+        with patch.object(runner, "send_telegram", return_value=False) as send:
+            runner._queue_and_deliver_btc_30m_breakouts(context, state)
+        self.assertEqual(len(state["pending_btc_30m_breakout_reports"]), 1)
+        self.assertEqual(state["last_btc_30m_breakout_event_id"], "breakout-old")
+        with patch.object(runner, "send_telegram", return_value=True) as send:
+            runner._queue_and_deliver_btc_30m_breakouts(context, state)
+        self.assertEqual(state["pending_btc_30m_breakout_reports"], [])
+        self.assertEqual(state["last_btc_30m_breakout_event_id"], "breakout-new")
+        self.assertEqual(send.call_count, 1)
+
     def test_btc_30m_breakout_notification_contains_breakout_and_six_tf_indicators(self):
         stamp = int(datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
         context = {"btc": {
