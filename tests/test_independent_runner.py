@@ -118,6 +118,30 @@ class AutomaticSignalGateTests(unittest.TestCase):
         fatigue_patcher.start()
         self.addCleanup(fatigue_patcher.stop)
 
+    def test_btc_30m_breakout_notification_contains_breakout_and_six_tf_indicators(self):
+        stamp = int(datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        context = {"btc": {
+            "smc_30m_latest_breakout": {"status": "ok", "event": {
+                "event_id": "breakout-1", "direction": "bullish",
+                "candle_time": stamp, "low": 90000, "high": 91000, "close": 91200,
+            }},
+            "technical_rating": {"ratings": {
+                "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
+            }},
+            "technical_macd": {"timeframes": {
+                tf: {"direction": "BULLISH", "macd": 2.0, "signal": 1.0}
+                for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+            }},
+        }}
+        report = runner._btc_30m_breakout_notification(context)
+        self.assertIn("شکست جدید بیت‌کوین در ۳۰ دقیقه", report)
+        self.assertIn("جهت شکست و جهت مجاز بازار: صعودی / BUY", report)
+        self.assertIn("زمان کندل شکست:", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]", report)
+        self.assertIn("MACD [5m,15m,30m,1h,4h,1d]", report)
+        self.assertIn("90000 تا 91000", report)
+
     def test_btc_summary_uses_the_same_authoritative_regime_as_the_scan_gate(self):
         context = {"btc": {
             "daily_trend": {"trend_stage": "developing"},
