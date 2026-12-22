@@ -52,7 +52,7 @@ class EngineThreeTests(unittest.TestCase):
             )
         self.assertFalse(result["confirmed"])
 
-    def test_15m_macd_sell_accepts_light_green_to_dark_green_with_latest_dark(self):
+    def test_15m_macd_sell_accepts_light_green_anywhere_plus_latest_dark_green_with_latest_dark(self):
         bars = [candle(i * 900000, 100-i*0.1) for i in range(60)]
         histogram = [0.0] * 55 + [0.50, 0.40, 0.45, 0.46, 0.48]
         with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
@@ -60,7 +60,7 @@ class EngineThreeTests(unittest.TestCase):
                 bars, "bearish", "15m", lookback_bars=5, require_latest_dark=True
             )
         self.assertTrue(result["confirmed"], result)
-        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
+        self.assertEqual(result["color_transition"], "light_green_anywhere_plus_latest_dark_green")
 
     def test_5m_macd_requires_transition_in_five_bars_and_latest_dark_bar(self):
         bars = [candle(i * 300000, 100+i*0.1) for i in range(60)]
@@ -70,7 +70,7 @@ class EngineThreeTests(unittest.TestCase):
                 bars, "bullish", "5m", lookback_bars=5, require_latest_dark=True
             )
         self.assertTrue(result["confirmed"], result)
-        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
+        self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
 
     def test_1m_macd_requires_transition_in_five_bars_and_latest_dark_bar(self):
         bars = [candle(i * 60000, 100-i*0.1) for i in range(60)]
@@ -80,8 +80,8 @@ class EngineThreeTests(unittest.TestCase):
                 bars, "bearish", "1m", lookback_bars=5, require_latest_dark=True
             )
         self.assertTrue(result["confirmed"], result)
-        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
-        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
+        self.assertEqual(result["color_transition"], "light_green_anywhere_plus_latest_dark_green")
+        self.assertTrue(result["checks"]["last_closed_bar_is_dark_in_signal_direction"])
 
 
     def test_latest_dark_bar_without_five_bar_transition_is_rejected_on_all_timeframes(self):
@@ -549,7 +549,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
              patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
              patch("nexus.engine3._macd_directional_cross", return_value=False), \
-             patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: ({"confirmed": True, "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_to_dark_green", "trigger_candle_time_ms": 1000} if require_latest_dark else {"confirmed": False, "timeframe": timeframe})), \
+             patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: ({"confirmed": True, "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_anywhere_plus_latest_dark_green", "trigger_candle_time_ms": 1000} if require_latest_dark else {"confirmed": False, "timeframe": timeframe})), \
              patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True}), \
              patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "entry_basis": "calculated_structural_pullback_limit", "reason": "legacy setup ready"}):
             result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
@@ -575,7 +575,7 @@ class EngineThreeTests(unittest.TestCase):
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
         with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
-             patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: {"confirmed": timeframe == "15m", "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_to_dark_green", "trigger_candle_time_ms": 1000}), \
+             patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: {"confirmed": timeframe == "15m", "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_anywhere_plus_latest_dark_green", "trigger_candle_time_ms": 1000}), \
              patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": False, "line": None, "signal": None, "histogram": None}), \
              patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, [], [], self.now)
@@ -594,7 +594,7 @@ class EngineThreeTests(unittest.TestCase):
         m1 = [candle(self.now - (90-i)*60000, 100+i*0.01, 1200) for i in range(80)]
         with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
-             patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: {"confirmed": timeframe != "5m", "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_to_dark_green", "trigger_candle_time_ms": 1000}), \
+             patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: {"confirmed": timeframe != "5m", "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_anywhere_plus_latest_dark_green", "trigger_candle_time_ms": 1000}), \
              patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True, "line": 1.0, "signal": 0.5, "histogram": 0.5}), \
              patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
@@ -625,7 +625,7 @@ class EngineThreeTests(unittest.TestCase):
             patch("nexus.engine3._limit_entry_zone", return_value=None),
             patch("nexus.engine3._hourly_swing_levels", return_value=(None, {})),
             patch("nexus.engine3._directional_momentum_state", return_value=confirmed),
-            patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: {"confirmed": True, "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_to_dark_green", "trigger_candle_time_ms": 1000}),
+            patch("nexus.engine3._macd_color_transition_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: {"confirmed": True, "timeframe": timeframe, "color_transition": "light_red_to_dark_red" if direction == "bullish" else "light_green_anywhere_plus_latest_dark_green", "trigger_candle_time_ms": 1000}),
             patch("nexus.engine3._timeframe_support", return_value={
                 "score": 1, "checks": {"rsi_recovery": True, "ema9_direction": False,
                                        "dmi_adx_direction": False},
@@ -757,14 +757,14 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["zero_line_side"], "below_zero")
         self.assertEqual(result["color_transition"], "light_red_to_dark_red")
 
-    def test_bearish_macd_transition_requires_above_zero_light_green_to_dark_green(self):
+    def test_bearish_macd_transition_requires_above_zero_light_green_anywhere_plus_latest_dark_green(self):
         candles = [candle(self.now - (40-i)*300000, 100.0) for i in range(40)]
         histogram = [3.0] * 35 + [3.0, 3.0, 2.0, 2.5, 2.7]
         with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
             result = _macd_color_transition_filter(candles, "bearish", "5m", 5)
         self.assertTrue(result["confirmed"])
         self.assertEqual(result["zero_line_side"], "above_zero")
-        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
+        self.assertEqual(result["color_transition"], "light_green_anywhere_plus_latest_dark_green")
 
     def test_macd_transition_accepts_directional_color_changes_below_and_above_zero(self):
         candles = [candle(self.now - (40-i)*60000, 100.0) for i in range(40)]
@@ -779,7 +779,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(bullish["color_transition"], "light_red_to_dark_red")
         self.assertTrue(bearish["confirmed"])
         self.assertEqual(bearish["zero_line_side"], "above_zero")
-        self.assertEqual(bearish["color_transition"], "light_green_to_dark_green")
+        self.assertEqual(bearish["color_transition"], "light_green_anywhere_plus_latest_dark_green")
 
     def test_macd_transition_rejects_wrong_zero_line_side_and_reverse_color(self):
         candles = [candle(self.now - (40-i)*60000, 100.0) for i in range(40)]
