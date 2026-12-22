@@ -1122,45 +1122,28 @@ class AutomaticSignalGateTests(unittest.TestCase):
              "volume": 1000.0}
             for i in range(90)
         ]
-        closed_4h = [
-            {"time": now_ms - 4 * 3600 * 1000 - (89-i) * 4 * 3600 * 1000,
-             "close": 100.0, "high": 101.0, "low": 99.0}
-            for i in range(90)
-        ]
-        client.get_candles.side_effect = [closed_1h, closed_4h]
-        profile = profile or {"status": "ok", "direction": "bullish", "stage": "middle"}
-        regime = {"status": "ok", "timeframes": {"1h": profile, "4h": {"status": "ok"}}}
+        client.get_candles.return_value = closed_1h
         fatigue_result = fatigue_result or {
             "status": "healthy", "score": 0, "blocked": False,
             "evidence_group_count": 0,
         }
-        with patch("nexus.independent_runner._closed_candles", side_effect=[closed_1h, closed_4h]):
+        with patch("nexus.independent_runner._closed_candles", return_value=closed_1h):
             with patch("nexus.fatigue_guard.evaluate_hourly_fatigue", return_value=fatigue_result):
-                with patch("nexus.btc_regime.analyze_btc_market_regime", return_value=regime):
-                    return _btc_final_signal_gate(client, direction)
+                return _btc_final_signal_gate(client, direction)
 
-    def test_btc_final_gate_uses_1h_direction_only_even_in_late_or_range_phase(self):
+    def test_btc_final_gate_uses_smc_direction_and_only_rechecks_hourly_fatigue(self):
         result = self._run_btc_final_gate(direction="bullish")
         self.assertTrue(result["allowed"])
-        self.assertEqual(result["btc_1h_direction"], "bullish")
-        self.assertEqual(result["btc_1h_stage"], "middle")
+        self.assertEqual(result["btc_direction"], "bullish")
+        self.assertEqual(result["direction_source"], "latest_BTC_30m_SMC_breakout")
 
-    def test_btc_final_gate_rejects_1h_direction_change(self):
+    def test_btc_final_gate_does_not_replace_smc_direction_with_hourly_classifier(self):
         result = self._run_btc_final_gate(
-            profile={"status": "ok", "direction": "bearish", "stage": "middle"}, direction="bullish")
-        self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_1h_direction_changed_or_unconfirmed")
-
-    def test_btc_final_gate_ignores_stage_but_requires_1h_direction_match(self):
-        for stage in ("late", "range", "transition", "unknown"):
-            result = self._run_btc_final_gate(profile={
-                "status": "ok", "direction": "bullish", "stage": stage,
-            })
-            self.assertTrue(result["allowed"], stage)
-        neutral = self._run_btc_final_gate(profile={
-            "status": "ok", "direction": "neutral", "stage": "range",
-        })
-        self.assertFalse(neutral["allowed"])
+            profile={"status": "ok", "direction": "bearish", "stage": "middle"},
+            direction="bullish",
+        )
+        self.assertTrue(result["allowed"])
+        self.assertEqual(result["btc_direction"], "bullish")
 
     def test_btc_final_gate_rejects_directional_fatigue(self):
         result = self._run_btc_final_gate(fatigue_result={
@@ -1168,7 +1151,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "evidence_group_count": 3,
         })
         self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_1h_directional_fatigue_blocked")
+        self.assertEqual(result["reason"], "btc_hourly_fatigue_blocked")
         self.assertTrue(result["hourly_fatigue_guard"]["blocked"])
 
     def test_btc_final_gate_fails_closed_when_fatigue_data_is_unknown(self):
@@ -1176,12 +1159,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "status": "unknown", "score": None, "blocked": False,
         })
         self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_1h_directional_fatigue_data_unavailable")
+        self.assertEqual(result["reason"], "btc_hourly_fatigue_data_unavailable")
 
     def test_btc_final_gate_rejects_stale_1h_data(self):
         result = self._run_btc_final_gate(stale_hours=72)
         self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_1h_data_stale")
+        self.assertEqual(result["reason"], "btc_hourly_fatigue_data_stale")
 
 
     @patch("nexus.independent_runner.EntryTradePlanner")
@@ -1905,7 +1888,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_latest_btc_smc_permission_replaces_live_hourly_btc_recheck(self, planner_class, confirmed, send):
+    def test_latest_btc_smc_permission_is_preserved_and_live_btc_fatigue_is_checked(self, planner_class, confirmed, send):
         candidate = {"candidate_id": "candidate-btc-mismatch", "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
@@ -1922,7 +1905,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate") as btc_hourly_check:
+        planner.rebuild_final_signal_setup.return_value = {"status": "setup_ready", "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 102.0}, "final_setup_rebuilt_at": datetime.now(timezone.utc).isoformat(), "final_setup_rebuild_source": "test"}
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": False, "reason": "btc_hourly_fatigue_blocked"}) as btc_hourly_check:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
@@ -1935,8 +1919,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
-        btc_hourly_check.assert_not_called()
-        send.assert_called_once()
+        btc_hourly_check.assert_called_once()
+        send.assert_not_called()
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertEqual(final_states[-1]["resolved_candidates"]["candidate-btc-mismatch"]["reason"],
                          "signal_issued")
