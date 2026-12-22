@@ -1,5 +1,5 @@
 import unittest
-from nexus.engine1 import (_closed_candles,_correlation,_rsi,_macd,_dmi_adx,
+from nexus.engine1 import (_closed_candles,_correlation,_rsi,_rsi_signal_pair,_macd,_dmi_adx,
                            _bollinger,_snapshot,_structure,_efficiency_ratio,_daily_trend_profile,
                            _classify_market_state,_sqzmom,_swing_trigger_15m)
 
@@ -37,6 +37,14 @@ class EngineOneTests(unittest.TestCase):
     def test_rsi_bounds(self):
         self.assertEqual(_rsi([float(x) for x in range(30)]),100.0)
         self.assertEqual(_rsi([float(30-x) for x in range(30)]),0.0)
+
+    def test_rsi_signal_pair_matches_chart_smma14_and_sma9(self):
+        rising = [{"close": float(i)} for i in range(30)]
+        falling = [{"close": float(30-i)} for i in range(30)]
+        rsi_up, signal_up = _rsi_signal_pair(rising)
+        rsi_down, signal_down = _rsi_signal_pair(falling)
+        self.assertGreater(rsi_up, signal_up)
+        self.assertLess(rsi_down, signal_down)
 
     def test_macd_available_after_warmup(self):
         m=_macd([100+i for i in range(80)])
