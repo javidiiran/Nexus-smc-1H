@@ -647,7 +647,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         eligible_again = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
-            "eligible": True, "score": 90.0, "swing_setup": dict(original_box),
+            "eligible": True, "score": 90.0, "swing_setup": dict(original_box), "smc_15m_breakout": {"event_id": "test-breakout", "candle_time": int(now.timestamp() * 1000) - 15 * 60 * 1000, "direction": "bullish", "color": "green"},
         }
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
@@ -688,7 +688,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         candidate = {
             "candidate_id": "exit-from-engine3", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
-            "swing_setup": dict(old_box),
+            "swing_setup": dict(old_box), "smc_15m_breakout": {"event_id": "test-breakout", "candle_time": int(now.timestamp() * 1000) - 15 * 60 * 1000, "direction": "bullish", "color": "green"},
         }
         context = {
             "generated_at": now.isoformat(),
@@ -751,7 +751,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         new_box = dict(old_box, pivot_age_bars=2)
         evaluation = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
-            "eligible": True, "score": 90.0, "swing_setup": new_box,
+            "eligible": True, "score": 90.0, "swing_setup": new_box, "smc_15m_breakout": {"event_id": "test-breakout", "candle_time": int(now.timestamp() * 1000) - 15 * 60 * 1000, "direction": "bullish", "color": "green"},
         }
         context = {
             "generated_at": now.isoformat(),
