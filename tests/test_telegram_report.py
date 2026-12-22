@@ -227,6 +227,10 @@ class TelegramReportTests(unittest.TestCase):
         }, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("PF_FIRSTUSD: عبور 2/3 | ۱۵M ✓ | ۵M ✗ | ۱M ✓", report)
         self.assertIn("PF_SECONDUSD: عبور 0/3 | ۱۵M ✗ | ۵M ✗ | ۱M ✗", report)
+        self.assertLess(report.index("🎯 NEXUS FUTURES | موتور سوم"),
+                        report.index("خلاصه عبور فیلترهای ورود هر ارز"))
+        self.assertLess(report.index("خلاصه عبور فیلترهای ورود هر ارز"),
+                        report.index("نامزدهای بررسی‌شده"))
         self.assertLess(report.index("خلاصه عبور فیلترهای ورود هر ارز"),
                         report.index("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز"))
 
