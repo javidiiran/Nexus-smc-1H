@@ -68,6 +68,8 @@ class TrendIntelligenceEngine:
         smc = btc.get("smc_30m_latest_breakout") or {}
         event = smc.get("event") or {}
         direction = str(smc.get("direction") or event.get("direction") or "").lower()
+        breakout_color = str(smc.get("color") or event.get("color") or "").lower()
+        expected_color = "green" if direction == "bullish" else "red" if direction == "bearish" else ""
         candles_1h = _hourly_candles(btc)
         fatigue = evaluate_hourly_fatigue(candles_1h, direction)
         fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
@@ -79,7 +81,10 @@ class TrendIntelligenceEngine:
                 rsi_signal > rsi_value if direction == "bearish" else False
             )
         )
-        smc_ok = smc.get("status") == "ok" and direction in ("bullish", "bearish")
+        smc_ok = (
+            smc.get("status") == "ok" and direction in ("bullish", "bearish")
+            and breakout_color == expected_color
+        )
         valid = smc_ok and fatigue_ok and rsi_aligned
         return {
             "active": valid, "direction": direction if smc_ok else None,
@@ -92,7 +97,7 @@ class TrendIntelligenceEngine:
             "stage": "smc_breakout" if valid else "unknown",
             "stage_fa": "شکست SMC نیم‌ساعته" if valid else "نامشخص",
             "timeframe": "30m", "source": "Scanner-1 LuxAlgo SMC latest BTC breakout",
-            "breakout_color": smc.get("color") or event.get("color"),
+            "breakout_color": breakout_color,
             "event": event if valid else None,
             "last_closed_candle_time": event.get("candle_time"),
             "rejection_reasons": [] if valid else (
