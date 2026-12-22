@@ -928,10 +928,8 @@ def _merge_smc_candidate_retention(
             candidate["technical_rating"] = current_rating
         elif not candidate.get("technical_rating") and isinstance(current_rating, dict):
             candidate["technical_rating"] = current_rating
-        asset_fatigue = evaluate_hourly_fatigue(_hourly_candles(asset), direction)
-        if asset_fatigue.get("status") == "unknown" or asset_fatigue.get("blocked"):
-            return None
-        candidate["hourly_fatigue_guard"] = asset_fatigue
+        # Do not fatigue-filter candidates before Engine 3. The asset 1H
+        # fatigue guard is applied only after all three ordered MACD filters.
         touch_status = str(asset.get("smc_15m_box_touch_events_status") or "ok").lower()
         if retained and touch_status != "ok":
             return None
@@ -1653,25 +1651,13 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
                 "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
             }
 
-        # BTC fatigue remains a separate 1H directional-exhaustion check.
-        raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
-        closed_1h = _closed_candles(raw_1h, 3600, now_ms)
-        if len(closed_1h) < 80:
-            return {"allowed": False, "reason": "btc_hourly_fatigue_data_unavailable", "checked_at": checked_at}
-        if now_ms - int(closed_1h[-1].get("time") or 0) > 2 * 3600 * 1000:
-            return {"allowed": False, "reason": "btc_hourly_fatigue_data_stale", "checked_at": checked_at}
-        fatigue = evaluate_hourly_fatigue(closed_1h, direction)
-        allowed = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
-        reason = (
-            "btc_hourly_fatigue_data_unavailable" if fatigue.get("status") == "unknown"
-            else "btc_hourly_fatigue_blocked" if fatigue.get("blocked")
-            else "btc_hourly_fatigue_clear"
-        )
+        # BTC 30m SMC breakout is the only BTC permission check in Engine 3.
+        # BTC hourly fatigue and all legacy BTC trend definitions are excluded.
         return {
-            "allowed": allowed, "reason": reason, "btc_direction": direction,
+            "allowed": True, "reason": "btc_30m_smc_permission_confirmed",
+            "btc_direction": direction,
             "direction_source": "latest_BTC_30m_SMC_breakout",
-            "latest_smc_breakout": latest_breakout,
-            "hourly_fatigue_guard": fatigue, "checked_at": checked_at,
+            "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
         }
     except Exception as exc:
         return {"allowed": False, "reason": f"btc_final_gate_failed:{type(exc).__name__}", "checked_at": checked_at}
@@ -1954,9 +1940,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                                  "1m_event_candle_time_ms": event1_ms, "completed_at": now.isoformat()})
                 stage = "complete"
 
-        trigger15["confirmed"] = stage in ("waiting_5m", "waiting_1m", "complete")
-        trigger5["confirmed"] = stage in ("waiting_1m", "complete")
-        trigger1["confirmed"] = stage == "complete"
+        # Preserve the actual current MACD result separately from the latched
+        # ordered-sequence state. Reporting must never overwrite raw filter data.
+        trigger15["raw_confirmed"] = bool(trigger15.get("confirmed"))
+        trigger5["raw_confirmed"] = bool(trigger5.get("confirmed"))
+        trigger1["raw_confirmed"] = bool(trigger1.get("confirmed"))
+        trigger15["sequence_passed"] = stage in ("waiting_5m", "waiting_1m", "complete")
+        trigger5["sequence_passed"] = stage in ("waiting_1m", "complete")
+        trigger1["sequence_passed"] = stage == "complete"
         plan["15m_trigger"], plan["5m_alignment"] = trigger15, trigger5
         plan["1m_macd_alignment"] = trigger1
         plan["1m_trend_alignment"] = trigger1
@@ -2016,16 +2007,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         candidate_window = candidate_windows.get(candidate_id) or {}
         if plan.get("direction") != candidate.get("direction"):
-            continue
-        fatigue_guard = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {}
-        fatigue_status = str(fatigue_guard.get("status") or "missing").lower()
-        if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
-            plan.update({
-                "status": "blocked_fatigue",
-                "signal_gate_status": "hourly_fatigue_guard_blocked_or_unknown",
-                "plan_status": "hourly_fatigue_or_reversal_detected",
-                "reason": "محافظ خستگی یک‌ساعته در جهت سیگنال مسدود یا داده آن نامعتبر است؛ صدور سیگنال ممنوع شد.",
-            })
             continue
         if plan.get("status") == "invalidated":
             resolved[candidate_id] = {
@@ -2095,6 +2076,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "سه فیلتر MACD کامل شده؛ قیمت زنده معتبر برای محاسبه ستاپ نهایی موجود نیست."
             continue
+        # The asset's own 1H fatigue guard is the final asset-level check,
+        # and runs only after the ordered 15M -> 5M -> 1M MACD chain passes.
+        fatigue_guard = plan.get("hourly_fatigue_guard") or {}
+        fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
+        if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
+            plan.update({
+                "status": "blocked_fatigue",
+                "signal_gate_status": "asset_1h_fatigue_guard_blocked_or_unknown",
+                "plan_status": "asset_1h_fatigue_guard_blocked_or_unknown",
+                "reason": "سه فیلتر MACD عبور کرده‌اند، اما خستگی یک‌ساعته همین ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد.",
+            })
+            continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
         # the permanent archive, independent of candidate ID or source row.
         if _signal_cooldown_active(archive_events, symbol, direction):
@@ -2107,7 +2100,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             )
             continue
         # The current Engine 2 handoff is authoritative: latest BTC 30m SMC
-        # sets direction; a fresh BTC 1H fatigue check is an independent hard gate.
+        # breakout sets direction. No BTC 1H fatigue or legacy trend gate applies.
         if not bool(btc_gate.get("active")) or direction != handoff_btc_direction:
             plan["status"] = "waiting_confirmation"
             plan["signal_gate_status"] = "btc_30m_smc_direction_mismatch"
@@ -2155,7 +2148,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if not geometry.get("valid"):
             plan["entry_geometry_note"] = geometry.get("reason") or "سطوح ساختاری معتبر نسبت به قیمت لحظه صدور کامل نبودند."
         plan["status"] = "setup_ready"
-        plan["signal_gate_status"] = "three_ordered_macd_filters_and_btc_30m_smc_permission_plus_fatigue_clear"
+        plan["signal_gate_status"] = "three_ordered_macd_filters_asset_1h_fatigue_and_btc_30m_smc_permission"
         plan["plan_status"] = "three_ordered_macd_filters_and_btc_30m_smc_permission_plus_fatigue_clear"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
