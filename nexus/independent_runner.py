@@ -1055,6 +1055,10 @@ def _merge_smc_candidate_retention(
             return None
 
         asset = assets_by_symbol.get(symbol) or {}
+        asset_fatigue = evaluate_hourly_fatigue(_hourly_candles(asset), direction)
+        if asset_fatigue.get("status") == "unknown" or asset_fatigue.get("blocked"):
+            return None
+        candidate["hourly_fatigue_guard"] = asset_fatigue
         touch_status = str(asset.get("smc_15m_box_touch_events_status") or "ok").lower()
         if retained and touch_status != "ok":
             return None
