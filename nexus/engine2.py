@@ -7,6 +7,7 @@ must then have a same-direction 15m SMC breakout.
 from __future__ import annotations
 
 from typing import Any
+from datetime import datetime, timezone
 
 from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
@@ -15,6 +16,7 @@ from .engine1 import _rsi_signal_pair
 SCHEMA_VERSION = "nexus.engine2.smc-selection.v7"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
+MAX_HOURLY_CANDLE_AGE_MS = 3 * ONE_HOUR_MS
 
 
 def _number(value: Any) -> float | None:
@@ -25,6 +27,17 @@ def _number(value: Any) -> float | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return result if result == result and abs(result) != float("inf") else None
+
+
+def _hourly_candles_fresh(candles: list[dict[str, Any]], now_ms: int) -> bool:
+    """Reject missing, future-dated or stale 1H data; last closed candle may be up to 3h old."""
+    if not candles:
+        return False
+    try:
+        age_ms = now_ms - int(candles[-1].get("time") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return -5 * 60 * 1000 <= age_ms <= MAX_HOURLY_CANDLE_AGE_MS
 
 
 def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
@@ -71,8 +84,12 @@ class TrendIntelligenceEngine:
         breakout_color = str(smc.get("color") or event.get("color") or "").lower()
         expected_color = "green" if direction == "bullish" else "red" if direction == "bearish" else ""
         candles_1h = _hourly_candles(btc)
-        fatigue = evaluate_hourly_fatigue(candles_1h, direction)
-        fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        hourly_data_fresh = _hourly_candles_fresh(candles_1h, now_ms)
+        fatigue = evaluate_hourly_fatigue(candles_1h, direction) if hourly_data_fresh else {
+            "status": "unknown", "blocked": False, "reason": "stale_or_missing_1h_candles"
+        }
+        fatigue_ok = hourly_data_fresh and fatigue.get("status") != "unknown" and not fatigue.get("blocked")
         rsi_value, rsi_signal = _rsi_signal_pair(candles_1h)
         rsi_available = rsi_value is not None and rsi_signal is not None
         rsi_aligned = bool(
@@ -88,7 +105,7 @@ class TrendIntelligenceEngine:
         valid = smc_ok and fatigue_ok and rsi_aligned
         return {
             "active": valid, "direction": direction if smc_ok else None,
-            "hourly_fatigue_guard": fatigue, "fatigue_allowed": fatigue_ok,
+            "hourly_fatigue_guard": fatigue, "fatigue_allowed": fatigue_ok, "hourly_data_fresh": hourly_data_fresh,
             "rsi_1h": {"status": "ok" if rsi_available else "unknown",
                        "value": round(rsi_value, 4) if rsi_value is not None else None,
                        "signal": round(rsi_signal, 4) if rsi_signal is not None else None,
@@ -137,9 +154,14 @@ class TrendIntelligenceEngine:
                 and event_color == expected_color
             )
             candles_1h = _hourly_candles(asset)
-            asset_fatigue = evaluate_hourly_fatigue(candles_1h, direction)
+            hourly_data_fresh = _hourly_candles_fresh(
+                candles_1h, int(datetime.now(timezone.utc).timestamp() * 1000)
+            )
+            asset_fatigue = evaluate_hourly_fatigue(candles_1h, direction) if hourly_data_fresh else {
+                "status": "unknown", "blocked": False, "reason": "stale_or_missing_1h_candles"
+            }
             asset_fatigue_ok = (
-                direction in ("bullish", "bearish")
+                direction in ("bullish", "bearish") and hourly_data_fresh
                 and asset_fatigue.get("status") != "unknown"
                 and not asset_fatigue.get("blocked")
             )
@@ -178,7 +200,7 @@ class TrendIntelligenceEngine:
                 "asset_1h_fatigue_guard": asset_fatigue,
                 "asset_1h_fatigue_allowed": asset_fatigue_ok,
                 "asset_gate": {"smc_15m": smc_asset_ok, "rsi_1h": asset_rsi_ok,
-                               "fatigue_1h": asset_fatigue_ok, "passed": is_eligible},
+                               "fatigue_1h": asset_fatigue_ok, "hourly_data_fresh": hourly_data_fresh, "passed": is_eligible},
                 "daily_return_24h_pct": daily,
                 "change_6h_pct": six_hour, "last_price": _number(asset.get("last_price")),
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
@@ -261,7 +283,7 @@ class TrendIntelligenceEngine:
                 "asset_breakout_timeframe": "15m SMC",
                 "asset_breakout_window_closed_candles": 3,
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
-                "asset_hourly_fatigue_rule": "Reject when directional 1H fatigue is blocked or unknown",
+                "asset_hourly_fatigue_rule": "Reject when directional 1H fatigue is blocked or unknown; reject missing or stale 1H candles older than 3 hours",
                 "candidate_retention_minutes": 60,
                 "retention_invalidation": "opposite_direction_15m_SMC_box_touch",
                 "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
