@@ -256,33 +256,99 @@ def send_market_report() -> None:
 
 
 def send_current_assets_report() -> None:
-    """Show only the latest persisted BTC status; never trigger a scan."""
+    """Read the latest persisted BTC snapshot; never trigger or wait for a scan."""
     try:
         context = _load_engine1_snapshot()
         generated_at = context.get("generated_at")
         age_seconds = _timestamp_age_seconds(generated_at)
         from main import format_market_asset_summary, tehran_timestamp
 
+        def breakout_lines(title: str, payload: dict[str, Any]) -> list[str]:
+            payload = payload if isinstance(payload, dict) else {}
+            event = payload.get("event") or {}
+            status = payload.get("status") or "unavailable"
+            status_fa = {
+                "ok": "شکست معتبر ثبت شده",
+                "no_valid_breakout": "شکست معتبر ثبت نشده",
+                "no_recent_breakout": "شکست تازه‌ای ثبت نشده",
+                "fetch_error": "خطا در دریافت داده",
+                "unavailable": "داده موجود نیست",
+            }.get(status, status)
+            lines = [f"{title}: {status_fa}"]
+            if event:
+                try:
+                    stamp = float(event.get("candle_time"))
+                    if stamp < 100000000000:
+                        stamp *= 1000
+                    local_time = datetime.fromtimestamp(
+                        stamp / 1000.0, tz=timezone.utc
+                    ).astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+                except (TypeError, ValueError, OverflowError, OSError):
+                    local_time = "نامشخص"
+                direction = "صعودی / BUY 🟢" if event.get("direction") == "bullish" else "نزولی / SELL 🔴"
+                lines.extend([
+                    f"  جهت شکست: {direction} | زمان کندل: {local_time} (تهران)",
+                    f"  باکس SMC: {event.get('low', 'نامشخص')} تا {event.get('high', 'نامشخص')} | قیمت بسته‌شدن: {event.get('close', 'نامشخص')}",
+                    f"  شناسه شکست: {event.get('event_id', 'نامشخص')}",
+                ])
+            return lines
+
         age_text = (
             "نامشخص" if age_seconds is None
             else f"{max(0, int(age_seconds)) // 60} دقیقه و {max(0, int(age_seconds)) % 60} ثانیه"
         )
+        btc = context.get("btc") or {}
         lines = [
-            "₿ NEXUS FUTURES | گزارش وضعیت فعلی بیت‌کوین",
+            "₿ NEXUS SMC | گزارش وضعیت فعلی بیت‌کوین",
             f"زمان ثبت آخرین چرخه: {tehran_timestamp(generated_at)} (تهران)",
             f"سن snapshot: {age_text}",
-            "منبع: آخرین خروجی ذخیره‌شده موتور اول؛ بدون اسکن جدید و بدون درخواست تازه از Kraken.",
+            "منبع: آخرین خروجی ذخیره‌شده موتور اول؛ بدون اجرای اسکن جدید.",
         ]
         if age_seconds is None or age_seconds > 15 * 60 or age_seconds < -5 * 60:
-            lines.append("⚠️ هشدار: snapshot قدیمی یا زمان آن نامعتبر است؛ فقط آخرین داده ذخیره‌شده نمایش داده می‌شود.")
-        six_tf = context.get("six_timeframe_ratings") or context.get("technical_ratings") or {}
-        btc = context.get("btc") or {}
-        lines.extend(["", format_market_asset_summary("PF_XBTUSD", btc, six_tf)])
+            lines.append("⚠️ هشدار: snapshot قدیمی یا زمان آن نامعتبر است.")
+        lines.extend([
+            "",
+            *breakout_lines(
+                "آخرین شکست SMC نیم‌ساعته (مبنای جهت مجاز اسکن و سیگنال بازار)",
+                btc.get("smc_30m_latest_breakout") or {},
+            ),
+            *breakout_lines(
+                "آخرین شکست SMC پانزده‌دقیقه‌ای بیت‌کوین",
+                btc.get("smc_15m_latest_breakout") or {},
+            ),
+        ])
+
+        technical = btc.get("technical_rating") or {}
+        ratings = technical.get("ratings") or {}
+        frames = ("5m", "15m", "30m", "1h", "4h", "1d")
+        icons = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+        lines.extend([
+            "",
+            "Technical Rating ALL [5m,15m,30m,1h,4h,1d]: " +
+            " | ".join(f"{tf}:{icons.get(str(ratings.get(tf) or '').upper(), '⚪')}" for tf in frames),
+        ])
+
+        macd = btc.get("technical_macd") or {}
+        macd_frames = macd.get("timeframes") or {}
+        macd_parts = []
+        for tf in frames:
+            item = macd_frames.get(tf) or {}
+            direction = icons.get(str(item.get("direction") or "").upper(), "⚪")
+            line_value, signal_value = item.get("macd"), item.get("signal")
+            if isinstance(line_value, (int, float)) and isinstance(signal_value, (int, float)):
+                macd_parts.append(f"{tf}:{direction} ({line_value:.4g}/{signal_value:.4g})")
+            else:
+                macd_parts.append(f"{tf}:{direction}")
+        lines.append(
+            "MACD [5m,15m,30m,1h,4h,1d] (MACD/Signal): " +
+            (" | ".join(macd_parts) if macd_frames else "داده موجود نیست")
+        )
+        lines.extend(["", format_market_asset_summary("PF_XBTUSD", btc)])
         send_report("\n".join(lines))
     except Exception as exc:
         send_report(
-            "₿ NEXUS FUTURES | گزارش وضعیت فعلی بیت‌کوین\n"
-            f"دریافت آخرین snapshot بیت‌کوین ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
+            "₿ NEXUS SMC | گزارش وضعیت فعلی بیت‌کوین\n"
+            f"دریافت snapshot بیت‌کوین ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
 
 def _safe_float(value: Any) -> float | None:
