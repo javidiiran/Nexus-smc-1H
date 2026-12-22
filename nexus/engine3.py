@@ -1306,7 +1306,7 @@ class EntryTradePlanner:
             plan["candidate_score"] = candidate.get("score")
             plan["candidate_phase"] = candidate.get("phase")
             plan["daily_mover_top10_aligned"] = candidate.get("daily_mover_top10_aligned", False)
-            plan["daily_adx_er_top10"] = candidate.get("daily_adx_er_top10", False)
+            plan["six_hour_mover_top10_aligned"] = candidate.get("six_hour_mover_top10_aligned", False)
             plan["priority_bonus"] = candidate.get("priority_bonus", 0)
             plan["technical_rating"] = candidate.get("technical_rating")
             plan["hourly"] = candidate.get("hourly") or {}
