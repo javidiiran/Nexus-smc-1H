@@ -1937,8 +1937,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         candidate.pop("expires_at", None)
         active_for_entry.append(candidate)
-    # The latest BTC 30m SMC breakout in the current Engine 2 handoff is the
-    # sole market-level prerequisite for list planning and final signal direction.
+    # The complete BTC market window (30m SMC direction, directional 1H fatigue,
+    # and aligned 1H RSI/signal) is required for list planning and final signals.
     btc_direction = str(
         document.get("btc_hourly_direction") or btc_gate.get("direction") or ""
     ).strip().lower()
