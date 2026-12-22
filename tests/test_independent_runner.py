@@ -1102,7 +1102,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         closed_1h = []
         previous_close = 100.0
         for i in range(90):
-            close = 100.0 if i <= 70 else 100.0 + (i - 70) * (0.1 if aligned_direction == "bullish" else -0.1)
+            close = 100.0 if i <= 84 else 100.0 + (i - 84) * (0.1 if aligned_direction == "bullish" else -0.1)
             closed_1h.append({
                 "time": now_ms - int(stale_hours * 3600 * 1000) - (89-i) * 3600 * 1000,
                 "open": previous_close, "close": close,
