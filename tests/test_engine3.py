@@ -500,7 +500,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
              patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
              patch("nexus.engine3._macd_directional_cross", return_value=False), \
-             patch("nexus.engine3._macd_two_tip_slope_filter", side_effect=lambda candles, direction, timeframe, lookback_bars=5, require_latest_dark=False: ({"confirmed": True, "timeframe": timeframe, "slope_pattern": "two_bar_tip_slope_up" if direction == "bullish" else "two_bar_tip_slope_down_green", "trigger_candle_time_ms": 1000} if require_latest_dark else {"confirmed": False, "timeframe": timeframe})), \
+             patch("nexus.engine3._macd_two_tip_slope_filter", side_effect=lambda candles, direction, timeframe: {"confirmed": True, "timeframe": timeframe, "slope_pattern": "two_bar_tip_slope_up" if direction == "bullish" else "two_bar_tip_slope_down", "trigger_candle_time_ms": 1000}), \
              patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True}), \
              patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "entry_basis": "calculated_structural_pullback_limit", "reason": "legacy setup ready"}):
             result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
@@ -531,7 +531,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, [], [], self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
-        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_macd_slope_pattern")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_macd_two_tip_slope")
         self.assertGreater(result["planned_entry"], 0)
         self.assertIsNotNone(result["stop_loss"])
         self.assertIn("tp1", result["targets"])
@@ -550,7 +550,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
-        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_macd_slope_pattern")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_macd_two_tip_slope")
 
 
 
