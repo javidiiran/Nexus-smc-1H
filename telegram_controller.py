@@ -345,15 +345,17 @@ def send_current_assets_report() -> None:
 def _btc_fatigue_status_line(gate: dict[str, Any]) -> str:
     fatigue = gate.get("hourly_fatigue_guard") or {}
     status = str(fatigue.get("status") or "unknown").lower()
+    direction = str(gate.get("direction") or "").lower()
+    direction_text = "BUY/صعودی" if direction == "bullish" else "SELL/نزولی" if direction == "bearish" else "جهت نامشخص"
     score = fatigue.get("score")
     score_text = f" | امتیاز: {score}/100" if score is not None else ""
     if status == "blocked" or fatigue.get("blocked"):
-        return "⛔ خستگی یک‌ساعته بیت‌کوین مانع تشکیل فهرست جدید و صدور سیگنال است." + score_text
+        return f"⛔ خستگی یک‌ساعته بیت‌کوین در جهت مجاز {direction_text}؛ پنجره بازار بسته است." + score_text
     if status == "unknown":
-        return "⚠️ وضعیت خستگی یک‌ساعته بیت‌کوین نامشخص است؛ تا دریافت داده معتبر، تشکیل فهرست و صدور سیگنال مجاز نیست." + score_text
+        return f"⚠️ خستگی یک‌ساعته بیت‌کوین در جهت {direction_text} نامشخص است؛ پنجره بازار بسته است." + score_text
     if status == "healthy":
-        return "✅ خستگی یک‌ساعته بیت‌کوین مانع تشکیل فهرست یا صدور سیگنال نیست." + score_text
-    return "⚠️ خستگی یک‌ساعته بیت‌کوین در وضعیت احتیاط است، اما به‌تنهایی مانع فهرست/سیگنال نیست." + score_text
+        return f"✅ بیت‌کوین در جهت مجاز {direction_text} خسته نیست؛ شرط خستگی تأیید شد." + score_text
+    return f"⚠️ خستگی بیت‌کوین در جهت {direction_text} در وضعیت احتیاط است؛ این وضعیت به‌تنهایی مانع نیست." + score_text
 
 
 def _btc_rsi_status_line(gate: dict[str, Any]) -> str:
