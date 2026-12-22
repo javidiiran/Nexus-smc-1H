@@ -1035,7 +1035,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("محرک ورود:", message)
 
     def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=1,
-                            fatigue_result=None):
+                            fatigue_result=None, smc_direction=None, smc_event=True):
         from unittest.mock import Mock
         client = Mock()
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
@@ -1050,20 +1050,34 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "status": "healthy", "score": 0, "blocked": False,
             "evidence_group_count": 0,
         }
+        breakout = ({"direction": smc_direction or direction, "event_id": "btc-live-breakout"}
+                    if smc_event else None)
         with patch("nexus.independent_runner._closed_candles", return_value=closed_1h):
-            with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
-                return _btc_final_signal_gate(client, direction)
+            with patch("nexus.smc_breakout.latest_smc_breakout", return_value=breakout):
+                with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
+                    return _btc_final_signal_gate(client, direction)
 
-    def test_btc_final_gate_uses_smc_direction_and_only_rechecks_hourly_fatigue(self):
-        result = self._run_btc_final_gate(direction="bullish")
+    def test_btc_final_gate_revalidates_live_30m_smc_direction_and_hourly_fatigue(self):
+        result = self._run_btc_final_gate(direction="bullish", smc_direction="bullish")
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
         self.assertEqual(result["direction_source"], "latest_BTC_30m_SMC_breakout")
 
-    def test_btc_final_gate_does_not_replace_smc_direction_with_hourly_classifier(self):
+    def test_btc_final_gate_rejects_new_opposite_30m_smc_breakout(self):
+        result = self._run_btc_final_gate(direction="bullish", smc_direction="bearish")
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_30m_smc_direction_mismatch")
+        self.assertEqual(result["btc_direction"], "bearish")
+
+    def test_btc_final_gate_fails_closed_without_a_live_30m_smc_breakout(self):
+        result = self._run_btc_final_gate(direction="bullish", smc_event=False)
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_30m_smc_breakout_unavailable")
+
+    def test_btc_final_gate_uses_live_smc_direction_not_hourly_classifier(self):
         result = self._run_btc_final_gate(
             profile={"status": "ok", "direction": "bearish", "stage": "middle"},
-            direction="bullish",
+            direction="bullish", smc_direction="bullish",
         )
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
