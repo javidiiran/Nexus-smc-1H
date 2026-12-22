@@ -9,6 +9,28 @@ def candle(ts, value, volume=1000):
 
 
 class EngineThreeTests(unittest.TestCase):
+    def test_entry_planner_preserves_technical_rating_when_structural_fetch_fails(self):
+        symbol = "PF_RATINGUSD"
+        ratings = {"ratings": {
+            "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+            "1h": "BULLISH", "4h": "BEARISH", "1d": "NEUTRAL",
+        }, "status": "ok"}
+
+        class FailedCandleClient:
+            def get_many_sequential(self, symbols, lookbacks, spacing_seconds):
+                return (
+                    {"1h": {}, "15m": {}, "5m": {}, "1m": {}},
+                    {"1h": [symbol], "15m": [symbol], "5m": [symbol], "1m": [symbol]},
+                )
+
+        result = EntryTradePlanner(FailedCandleClient()).run({
+            "selected_top_20": [{
+                "symbol": symbol, "direction": "bullish",
+                "technical_rating": ratings,
+            }]
+        })
+        self.assertEqual(result["plans"][0]["technical_rating"], ratings)
+
     def test_15m_macd_accepts_transition_earlier_in_five_bars_when_latest_is_dark(self):
         bars = [candle(i * 900000, 100+i*0.1) for i in range(60)]
         # Older light-red -> dark-red transition, with the newest closed bar still dark-red.
