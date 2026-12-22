@@ -43,6 +43,9 @@ from nexus.independent_runner import (
 
 class SMCOneHourCandidateRetentionTests(unittest.TestCase):
     def setUp(self):
+        fatigue_patcher = patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False})
+        fatigue_patcher.start()
+        self.addCleanup(fatigue_patcher.stop)
         self.now = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
         self.now_ms = int(self.now.timestamp() * 1000)
         self.event_time = self.now_ms - 45 * 60 * 1000
@@ -1216,7 +1219,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_immediately_invalidates_candidate_when_live_price_exits_1h_swing_box(
+    def test_engine3_does_not_invalidate_candidate_only_for_leaving_1h_swing_box(
         self, send, save, planner_class, prices
     ):
         now = datetime.now(timezone.utc).isoformat()
@@ -1261,13 +1264,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         status_docs = [call.args[1] for call in save.call_args_list
                        if call.args[0] == "data/engine3_status.json"]
         self.assertTrue(state_docs)
-        self.assertEqual(state_docs[-1]["candidate_windows"], {})
-        resolved = state_docs[-1]["resolved_candidates"]["exit-live-1"]
-        self.assertEqual(resolved["reason"], "level_departure_invalid")
-        self.assertEqual(resolved["swing_setup"], candidate["swing_setup"])
+        self.assertIn("exit-live-1", state_docs[-1]["candidate_windows"])
+        self.assertNotIn("exit-live-1", state_docs[-1]["resolved_candidates"])
         self.assertTrue(status_docs)
-        self.assertEqual(status_docs[-1]["plans"][0]["status"], "invalidated")
-        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "invalidated")
+        self.assertNotEqual(status_docs[-1]["plans"][0]["status"], "invalidated")
         send.assert_not_called()
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
@@ -1968,7 +1968,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(save.call_args.kwargs["compress"])
 
 
-    def test_signal_gate_requires_preserved_setup_and_live_entry_zone(self):
+    def test_signal_gate_requires_all_three_filters_and_live_price_not_entry_zone_touch(self):
         plan = {
             "status": "setup_ready",
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
@@ -1985,6 +1985,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "legacy_setup_ready": True,
         }
         self.assertTrue(live_entry_confirmed(plan, 99.0))
+        self.assertTrue(live_entry_confirmed(plan, 110.0))
         self.assertFalse(live_entry_confirmed(plan, None))
         self.assertIn("entry_zone", plan)
         self.assertEqual(plan["planned_entry"], 99.0)
