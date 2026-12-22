@@ -2261,6 +2261,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         from nexus.independent_runner import _signal_message
         message = _signal_message({
             "symbol": "PF_ETCUSD", "direction": "bullish",
+            "daily_mover_top10_aligned": True,
+            "six_hour_mover_top10_aligned": True,
             "signal_at": datetime.now(timezone.utc).isoformat(),
             "asset_market": {"timeframes": {"1h": {"rsi14": 64.25}}},
             "btc_market": {"timeframes": {"1h": {"rsi14": 72.0}}},
@@ -2269,6 +2271,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         })
         self.assertIn("RSI(14) یک‌ساعته ارز PF_ETCUSD: 64.2", message)
         self.assertIn("RSI(14) یک‌ساعته بیت‌کوین: 72.0 (اشباع خرید)", message)
+        self.assertIn("🟢🟡🟣 PF_ETCUSD", message)
 
 if __name__ == "__main__":
     unittest.main()
