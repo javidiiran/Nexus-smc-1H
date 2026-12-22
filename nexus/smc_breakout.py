@@ -387,3 +387,48 @@ def latest_smc_breakout(candles: list[Candle], lookback: int | None = None) -> d
         return None
     return max(events, key=lambda item: (item["candle_time"], item["creation_time"]))
 
+def scan_smc_symbol(
+    candles: list[Candle],
+    lookback: int = 1,
+    required_direction: str | None = None,
+) -> dict | None:
+    """Scanner-1 per-symbol selector: recent first-close breakouts, nearest boundary first."""
+    if len(candles) < SMC_OB_ATR_LENGTH + 2:
+        return None
+    boxes = build_all_smc_boxes(candles)
+    latest_index = len(candles) - 1
+    first_eligible = max(0, latest_index - max(1, int(lookback)) + 1)
+    candidates = []
+    for kind, block in boxes:
+        breakout = first_post_creation_breakout(block, candles)
+        if breakout is None:
+            continue
+        breakout_index, raw_direction = breakout
+        if breakout_index < first_eligible:
+            continue
+        if required_direction and raw_direction != required_direction.upper():
+            continue
+        breakout_candle = candles[breakout_index]
+        low, high = ob_price_bounds(block)
+        distance = (
+            breakout_candle.close - high
+            if raw_direction == "BUY"
+            else low - breakout_candle.close
+        )
+        creation_time = candles[block.created_index].time
+        source_time = candles[block.source_index].time
+        candidates.append({
+            "direction": "bullish" if raw_direction == "BUY" else "bearish",
+            "direction_raw": raw_direction,
+            "color": "green" if raw_direction == "BUY" else "red",
+            "kind": kind, "bias": block.bias, "low": low, "high": high,
+            "close": breakout_candle.close,
+            "candle_time": breakout_candle.time,
+            "creation_time": creation_time, "source_time": source_time,
+            "distance": distance,
+            "event_id": f"{kind}:{block.bias}:{source_time}:{creation_time}:{breakout_candle.time}",
+        })
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item["distance"], -item["creation_time"]))
+    return candidates[0]
