@@ -2086,7 +2086,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if plan.get("direction") != candidate.get("direction"):
             continue
         fatigue_guard = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {}
-        fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
+        fatigue_status = str(fatigue_guard.get("status") or "missing").lower()
         if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
             plan.update({
                 "status": "blocked_fatigue",
