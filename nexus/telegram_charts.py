@@ -113,21 +113,32 @@ def render_asset_chart(
     level_range: dict[str, Any] | None = None,
 ) -> bytes:
     """Render 50 hourly candles and 1h/30m/15m indicator panels into one PNG."""
-    h1, m30, m15 = _valid(candles_1h)[-50:], _valid(candles_30m)[-50:], _valid(candles_15m)[-50:]
+    h1 = _valid(candles_1h)[-50:]
+    m30 = _valid(candles_30m)[-50:]
+    m15_history = _valid(candles_15m)
+    m15 = m15_history[-50:]
     if len(h1) < 20 or len(m30) < 15 or len(m15) < 15:
         raise ValueError(f"کندل کافی برای نمودار {symbol} موجود نیست")
+    # Keep the five most recent confirmed 15m SMC boxes from the full fetched
+    # 72h history; indicator panels still use only the latest 50 candles.
+    blocks = find_15m_order_blocks(
+        m15_history, limit=5, lookback_bars=max(12, len(m15_history))
+    )
     image = Image.new("RGB", (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "50 closed 1H candles  •  SMC 15M box  •  Impulse MACD / RSI", font=small_font, fill=MUTED)
+    draw.text((44, 72), "50 closed 1H candles  •  latest 5 SMC 15M boxes  •  Impulse MACD / RSI", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
     draw.rounded_rectangle((28, 108, WIDTH - 24, 620), radius=18, fill=PANEL)
     highs = [float(_num(c, "high")) for c in h1]
     lows = [float(_num(c, "low")) for c in h1]
-    pmin, pmax = min(lows), max(highs)
+    box_lows = [float(block["low"]) for block in blocks]
+    box_highs = [float(block["high"]) for block in blocks]
+    pmin = min(lows + box_lows) if box_lows else min(lows)
+    pmax = max(highs + box_highs) if box_highs else max(highs)
     range_low = _num(level_range or {}, "low")
     range_high = _num(level_range or {}, "high")
     has_level_range = (
@@ -174,15 +185,43 @@ def render_asset_chart(
         draw.text((x0 + 8, min(y1 - 20, range_bottom + 4)),
                   f"LOW {range_low:.8g}", font=small_font, fill=LEVEL_RANGE)
 
-    # Most recent valid 15m SMC order block overlaid on the 1h price pane.
-    blocks = find_15m_order_blocks(m15)
-    if blocks:
-        block = blocks[0]
+    # Overlay the five newest confirmed 15m SMC order blocks on the 1h price pane.
+    first_time = _num(h1[0], "time")
+    last_time = _num(h1[-1], "time")
+    if first_time is not None and last_time is not None:
+        if first_time > 100_000_000_000:
+            first_time /= 1000.0
+        if last_time > 100_000_000_000:
+            last_time /= 1000.0
+    else:
+        first_time = last_time = None
+    for rank, block in enumerate(blocks, 1):
         lo, hi = float(block["low"]), float(block["high"])
-        if hi >= pmin and lo <= pmax:
-            by1, by2 = py(min(hi, pmax)), py(max(lo, pmin))
-            draw.rectangle((x0, by1, x1, by2), outline=YELLOW, width=3)
-            draw.text((x0 + 8, max(y0, by1 - 24)), f"SMC 15M {block['side'].upper()} BOX", font=small_font, fill=YELLOW)
+        if hi < pmin or lo > pmax:
+            continue
+        source_time = _num(block.get("source_time") or block.get("time"))
+        if source_time is not None and source_time > 100_000_000_000:
+            source_time /= 1000.0
+        if source_time is not None and first_time is not None and last_time is not None and last_time > first_time:
+            start_x = int(x0 + max(0.0, min(1.0, (source_time - first_time) / (last_time - first_time + 3600.0))) * (x1 - x0))
+        else:
+            start_x = x0
+        box_top, box_bottom = py(min(hi, pmax)), py(max(lo, pmin))
+        bullish = str(block.get("side") or "").lower() == "bullish"
+        box_color = GREEN if bullish else RED
+        shade = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        shade_draw = ImageDraw.Draw(shade)
+        shade_draw.rectangle((start_x, box_top, x1, box_bottom),
+                             fill=(*box_color, 24), outline=(*box_color, 175), width=2)
+        image = Image.alpha_composite(image.convert("RGBA"), shade).convert("RGB")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((start_x, box_top, x1, box_bottom), outline=box_color, width=2)
+        label_y = min(y1 - 20, max(y0, box_top - 21 + (rank - 1) * 18))
+        label_x = min(x1 - 210, max(x0 + 4, start_x + 5))
+        side_label = "BUY" if bullish else "SELL"
+        draw.text((label_x, label_y),
+                  f"SMC 15M #{rank} {side_label}  {lo:.6g}-{hi:.6g}",
+                  font=small_font, fill=box_color)
     last = float(_num(h1[-1], "close"))
     draw.text((x0, 575), f"Last 1H close: {last:.8g}   |   candles: {len(h1)}", font=small_font, fill=MUTED)
 
@@ -241,7 +280,7 @@ def fetch_asset_chart(
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     h1 = _closed_candles(client.get_candles(symbol, "1h", 72), 3600, now_ms)
     m30 = _closed_candles(client.get_candles(symbol, "30m", 36), 1800, now_ms)
-    m15 = _closed_candles(client.get_candles(symbol, "15m", 18), 900, now_ms)
+    m15 = _closed_candles(client.get_candles(symbol, "15m", 72), 900, now_ms)
     return render_asset_chart(symbol, h1, m30, m15, level_range=level_range)
 
 
