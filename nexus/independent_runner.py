@@ -1350,7 +1350,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')}",
+        f"مجوز نهایی BTC (شکست SMC نیم‌ساعته + خستگی ۱H): {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی: {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('status', 'نامشخص')} {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('score', '')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
@@ -2134,8 +2134,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "reason": "سه فیلتر MACD عبور کرده‌اند، اما خستگی یک‌ساعته همین ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد.",
             })
             continue
-        # The current Engine 2 handoff is authoritative: latest BTC 30m SMC
-        # breakout sets direction. No BTC 1H fatigue or legacy trend gate applies.
+        # The current Engine 2 handoff is authoritative for direction; the live
+        # final gate rechecks BTC 30m SMC and BTC directional 1H fatigue.
         if not bool(btc_gate.get("active")) or direction != handoff_btc_direction:
             plan["status"] = "waiting_confirmation"
             plan["signal_gate_status"] = "btc_30m_smc_direction_mismatch"
