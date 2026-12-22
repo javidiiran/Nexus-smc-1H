@@ -66,9 +66,11 @@ def format_asset_summary(
     """Canonical row: direction, markers, symbol, score, fatigue, daily/hourly change and six TR-ALL dots."""
     direction = item.get("direction")
     circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+    # Gold = top 10 direction-aligned 24H movers; purple = top 10
+    # direction-aligned 6H movers. Both may appear beside the direction circle.
     priority_badges = (
         ("🟡" if item.get("daily_mover_top10_aligned") else "")
-        + ("🟣" if item.get("daily_adx_er_top10") else "")
+        + ("🟣" if item.get("six_hour_mover_top10_aligned") else "")
     )
     symbol = item.get("symbol", "نامشخص")
     hourly = item.get("hourly") or {}
