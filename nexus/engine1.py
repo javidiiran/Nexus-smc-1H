@@ -796,7 +796,6 @@ class MarketIntelligenceEngine:
                        "event": None, "error": str(exc)}
         btc_state["smc_30m_latest_breakout"] = btc_smc
         # Re-evaluate BTC fatigue in the SMC-permitted direction, not the legacy 1H classifier direction.
-        btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(btc1, btc_scan_direction)
         if btc_smc.get("direction") in ("bullish", "bearish"):
             btc_scan_direction = btc_smc["direction"]
             btc_state["direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
@@ -807,6 +806,8 @@ class MarketIntelligenceEngine:
             btc_state.setdefault("regime_analysis", {}).setdefault("timeframes", {}).setdefault("1h", {})["direction"] = btc_scan_direction
             btc_state["regime_analysis"]["timeframes"]["1h"]["status"] = "ok"
             btc_state["regime_analysis"]["timeframes"]["1h"]["direction_source"] = "SMC_30m_latest_breakout"
+        # Re-evaluate BTC fatigue only after the latest SMC 30m direction is known.
+        btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(btc1, btc_scan_direction)
         for sym, asset in assets.items():
             # Asset direction field is compatibility metadata only; admission is
             # exclusively the asset's confirmed 15m SMC breakout in BTC's direction.
