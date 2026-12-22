@@ -534,7 +534,7 @@ class TelegramControllerTests(unittest.TestCase):
              patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 351]):
             poller_main()
-        self.assertEqual(tg.call_count, 4)
+        self.assertEqual(tg.call_count, 5)
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
         self.assertEqual(tg.call_args_list[1].args[0], "sendMessage")
         self.assertEqual(tg.call_args_list[1].args[1]["reply_markup"], keyboard())
@@ -609,7 +609,7 @@ class TelegramControllerTests(unittest.TestCase):
              patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 0, 351]):
             poller_main()
-        self.assertEqual(tg.call_count, 4)
+        self.assertEqual(tg.call_count, 5)
         self.assertEqual(tg.call_args_list[1].args[0], "sendMessage")
         self.assertEqual(tg.call_args_list[2].args[0], "getUpdates")
         sleep.assert_called_once_with(5)
