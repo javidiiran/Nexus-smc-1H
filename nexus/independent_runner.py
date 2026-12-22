@@ -44,6 +44,7 @@ INTERVALS = {"engine1": 10 * 60, "engine2": 10 * 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
 MAX_ACTIVE_CANDIDATES = 20
+MAX_SIGNAL_LEVEL_EXTENSION_ATR = 0.75
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
@@ -825,7 +826,7 @@ def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> b
     position = setup.get("level_position") or {}
     if position.get("state") in ("counter_correction", "overextended", "wrong_side", "weak_departure"):
         return False
-    if extension > MAX_FAVORABLE_LEVEL_EXTENSION_ATR:
+    if extension > MAX_SIGNAL_LEVEL_EXTENSION_ATR:
         return False
     if extension > 0:
         return bool(position.get("moving_toward_signal") is True)
@@ -1032,88 +1033,6 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         lines.append(format_asset_summary(item))
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز یک‌ساعته BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     return "\n".join(lines)
-
-
-def _swing_persistence_setup(
-    asset: dict[str, Any] | None,
-    direction: str,
-    stored_setup: dict[str, Any] | None = None,
-) -> dict[str, Any] | None:
-    """Retain an admitted candidate only while price stays in its immutable multi-day 1h S/R box."""
-    if direction not in ("bullish", "bearish"):
-        return None
-    # Missing per-coin data is not proof that price left the box. Preserve an
-    # incumbent with a valid stored 1H box until a fresh quote can be checked.
-    asset = asset if isinstance(asset, dict) else {}
-    stored = dict(stored_setup) if isinstance(stored_setup, dict) else {}
-    stored_low, stored_high = stored.get("allowed_price_box_low"), stored.get("allowed_price_box_high")
-    # Engine 2 defers pivot confirmation to Engine 3, so its original
-    # discovery box may carry pivot_timeframe="engine3". The 1H box itself
-    # is still authoritative and must be frozen at first admission.
-    has_box = (
-        stored.get("price_box_atr_timeframe") == "1h"
-        and isinstance(stored_low, (int, float)) and not isinstance(stored_low, bool)
-        and isinstance(stored_high, (int, float)) and not isinstance(stored_high, bool)
-        and float(stored_high) > float(stored_low)
-    )
-    price = asset.get("last_price") or asset.get("last_closed_price")
-    if not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0:
-        if has_box:
-            stored["price_check_status"] = "unavailable_preserved"
-            return stored
-        return None
-    if not has_box:
-        # Legacy 15m/30m boxes are not carried forward. Rebuild the incumbent's
-        # admission box from the current multi-day 1h support/resistance zone.
-        zone = _hourly_swing_zone(asset, direction)
-        if not zone.get("qualified"):
-            return None
-        zone_low, zone_high = zone.get("zone_low"), zone.get("zone_high")
-        if not all(isinstance(value, (int, float)) and not isinstance(value, bool)
-                   for value in (zone_low, zone_high)):
-            return None
-        stored_low, stored_high = float(zone_low), float(zone_high)
-        stored.update({
-            "required_location": zone.get("location"),
-            "pivot_timeframe": "1h",
-            "price_box_atr_timeframe": "1h",
-            "price_box_rule": "fixed_admission_multi_day_1h_swing_box_until_live_price_exit",
-            "allowed_price_box_low": round(stored_low, 10),
-            "allowed_price_box_high": round(stored_high, 10),
-            "supply_demand_zone_low": zone_low,
-            "supply_demand_zone_high": zone_high,
-            "pivot_price": zone.get("pivot_price"),
-            "pivot_age_bars": zone.get("age_bars"),
-            "pivot_age_minutes": zone.get("age_minutes"),
-            "distance_atr": zone.get("distance_atr"),
-            "pivot_shape": zone.get("pivot_shape"),
-            "touch_count": zone.get("touch_count"),
-            "average_rejection_atr": zone.get("average_rejection_atr"),
-            "market_indicators": zone.get("market_indicators"),
-        })
-    candles = _hourly_candles(asset)
-    atr = _e2_atr(candles, 14) if len(candles) >= 80 else _number(stored.get("atr"))
-    if atr is None or atr <= 0:
-        if float(stored_low) <= float(price) <= float(stored_high):
-            stored.update({"qualified": True, "current_price": float(price),
-                           "price_check_status": "inside_original_1h_level",
-                           "level_position": {"state": "inside_box_range", "eligible": True}})
-            return stored
-        return None
-    position = _classify_level_position(
-        candles, float(price), direction, float(stored_low), float(stored_high), float(atr)
-    )
-    if not position.get("eligible"):
-        return None
-    stored.update({
-        "qualified": True, "current_price": float(price), "atr": float(atr),
-        "distance_atr": position.get("distance_atr"),
-        "price_position": position.get("state"), "level_position": position,
-        "max_favorable_extension_atr": MAX_FAVORABLE_LEVEL_EXTENSION_ATR,
-        "price_box_rule": "immutable_1h_level_with_early_directional_departure_window",
-        "price_check_status": position.get("state"),
-    })
-    return stored
 
 
 def _merge_smc_candidate_retention(
