@@ -2212,34 +2212,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "reason": "محافظ خستگی یک‌ساعته BTC در جهت سیگنال عبور را تأیید نکرد؛ سیگنال صادر نشد.",
             })
             continue
-        # Once the three ordered MACD filters pass, rebuild the complete
-        # structural setup from fresh candles with the current live price as entry.
-        fresh_setup = planner.rebuild_final_signal_setup(candidate, live_price)
-        if fresh_setup.get("status") in ("blocked_fatigue", "blocked_fatigue_data", "insufficient_data", "data_fetch_failed", "live_price_unavailable"):
-            plan.update({
-                "status": "blocked_fatigue" if "fatigue" in str(fresh_setup.get("status")) else "waiting_confirmation",
-                "signal_gate_status": "final_live_setup_rebuild_failed",
-                "plan_status": "final_live_setup_rebuild_failed",
-                "reason": fresh_setup.get("reason") or "بازسازی تازه ستاپ در قیمت فعلی کامل نشد.",
-            })
-            continue
-        for key in (
-            "entry", "planned_entry", "entry_zone", "planned_entry_zone",
-            "current_reference_price", "stop_loss", "stop_structure_timeframe",
-            "stop_structure_level_15m", "stop_atr_buffer_15m", "stop_atr_15m",
-            "swing_low_15m", "swing_high_15m", "targets", "target_timeframe",
-            "risk_distance", "risk_pct_price", "risk_reward",
-            "final_setup_rebuilt_at", "final_setup_rebuild_source",
-        ):
-            if key in fresh_setup:
-                plan[key] = fresh_setup[key]
-        plan["final_setup_rebuild"] = {
-            "status": fresh_setup.get("status"),
-            "entry_price": fresh_setup.get("entry"),
-            "rebuilt_at": fresh_setup.get("final_setup_rebuilt_at"),
-            "source": fresh_setup.get("final_setup_rebuild_source"),
-        }
-        plan["hourly_fatigue_guard"] = fresh_setup.get("hourly_fatigue_guard") or plan.get("hourly_fatigue_guard") or {}
         # Entry geometry is diagnostic only: a formed setup with all technical
         # confirmations and both asset/BTC fatigue plus direction gates passed must issue a signal even
         # when a protective stop or structural target cannot be calculated.
@@ -2327,9 +2299,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             ),
             "entry_setup_confirmed": True,
             "entry_basis": plan.get("entry_basis"),
-            "final_setup_rebuild": plan.get("final_setup_rebuild") or {},
-            "final_setup_rebuilt_at": plan.get("final_setup_rebuilt_at"),
-            "final_setup_rebuild_source": plan.get("final_setup_rebuild_source"),
             "source_engine2_generated_at": document.get("generated_at"),
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "btc_gate": document.get("btc_gate") or {},
