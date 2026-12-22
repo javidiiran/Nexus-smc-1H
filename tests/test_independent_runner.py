@@ -977,7 +977,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         run_engine1_cycle("token", "owner/repo")
         send.assert_called_once()
         self.assertIn("تغییر جهت", send.call_args.args[0])
-        self.assertFalse(send.call_args.kwargs["include_menu"])
+        self.assertTrue(send.call_args.kwargs["include_menu"])
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
         self.assertEqual(state_writes[-1]["btc_lifecycle_1h_direction"], "bearish")
@@ -997,7 +997,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(payload["reply_markup"], _telegram_inline_keyboard())
         self.assertEqual(
             [row[0]["callback_data"] for row in payload["reply_markup"]["inline_keyboard"]],
-            ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive"],
+            ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive"],
         )
         post.reset_mock()
         with patch.dict("os.environ", {
