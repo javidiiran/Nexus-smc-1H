@@ -37,6 +37,7 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual(len(rsi), 60)
         self.assertEqual(len(rsi_signal), 60)
 
+    @patch("nexus.telegram_charts.find_15m_order_blocks")
     def test_renders_five_latest_15m_smc_boxes_from_full_history(self, detector):
         detector.return_value = [
             {"time": i * 900, "source_time": i * 900, "side": "bullish" if i % 2 else "bearish",
