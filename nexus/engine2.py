@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .fatigue_guard import evaluate_hourly_fatigue
+
 
 SCHEMA_VERSION = "nexus.engine2.smc-selection.v4"
 MAX_CANDIDATES = 20
@@ -57,7 +59,7 @@ def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: BTC SMC 30m permission and same-direction asset SMC 15m selection."""
+    """Engine 2: BTC 30m SMC + BTC 1H fatigue permission and asset 15m SMC selection."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -65,16 +67,23 @@ class TrendIntelligenceEngine:
         smc = btc.get("smc_30m_latest_breakout") or {}
         event = smc.get("event") or {}
         direction = str(smc.get("direction") or event.get("direction") or "").lower()
-        valid = smc.get("status") == "ok" and direction in ("bullish", "bearish")
+        fatigue = evaluate_hourly_fatigue(_hourly_candles(btc), direction)
+        fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
+        smc_ok = smc.get("status") == "ok" and direction in ("bullish", "bearish")
+        valid = smc_ok and fatigue_ok
         return {
             "active": valid, "direction": direction if valid else None,
+            "hourly_fatigue_guard": fatigue, "fatigue_allowed": fatigue_ok,
             "stage": "smc_breakout" if valid else "unknown",
             "stage_fa": "شکست SMC نیم‌ساعته" if valid else "نامشخص",
             "timeframe": "30m", "source": "Scanner-1 LuxAlgo SMC latest BTC breakout",
             "breakout_color": smc.get("color") or event.get("color"),
             "event": event if valid else None,
             "last_closed_candle_time": event.get("candle_time"),
-            "rejection_reasons": [] if valid else ["btc_30m_smc_breakout_unavailable"],
+            "rejection_reasons": [] if valid else (
+                ["btc_30m_smc_breakout_unavailable"] if not smc_ok else
+                ["btc_hourly_fatigue_blocked_or_unknown"]
+            ),
             "confidence": None,
         }
 
@@ -172,7 +181,7 @@ class TrendIntelligenceEngine:
                 "active": gate_active,
                 "dominant_direction": direction if gate_active else None,
                 "timeframe": "30m", "source": "latest BTC SMC breakout",
-                "policy": "The latest valid BTC 30m SMC breakout sets direction; each asset must have a same-direction 15m SMC breakout. Engine 3 applies the asset 1H fatigue guard only after all three ordered MACD filters pass.",
+                "policy": "The latest valid BTC 30m SMC breakout and healthy, available BTC 1H fatigue guard set direction permission; each asset must have a same-direction 15m SMC breakout. Engine 3 applies asset 1H fatigue only after all three ordered MACD filters pass and rechecks BTC 30m SMC plus BTC 1H fatigue before issuing a signal.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "permission_timeframe": "30m SMC",
@@ -181,7 +190,7 @@ class TrendIntelligenceEngine:
                 "candidate_retention_minutes": 60,
                 "retention_invalidation": "opposite_direction_15m_SMC_box_touch",
                 "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
-                "note": "A coin enters only after a confirmed same-direction 15m SMC breakout within the latest three closed candles and an active BTC 30m SMC direction permission. Hourly asset fatigue is checked later in Engine 3, after the three ordered MACD filters. Select the ten highest direction-aligned 24h changes first, then ten additional highest direction-aligned 6h changes; remaining same-direction SMC breakouts fill open slots.",
+                "note": "A coin enters only after a confirmed same-direction 15m SMC breakout within the latest three closed candles, active BTC 30m SMC permission and a healthy, available BTC 1H fatigue guard. Hourly asset fatigue is checked later in Engine 3, after the three ordered MACD filters; BTC 1H fatigue is rechecked immediately before signal issuance. Select the ten highest direction-aligned 24h changes first, then ten additional highest direction-aligned 6h changes; remaining same-direction SMC breakouts fill open slots.",
             },
             "universe_count": len(assets), "scored_count": len(eligible),
             "eligible_count": len(eligible), "selected_count": len(selected),
