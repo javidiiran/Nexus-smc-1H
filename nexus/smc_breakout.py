@@ -381,11 +381,14 @@ def latest_smc_breakout(candles: list[Candle], lookback: int | None = None) -> d
             "close": candle.close, "candle_time": candle.time,
             "creation_time": candles[block.created_index].time,
             "source_time": candles[block.source_index].time,
+            "distance": (candle.close - high) if direction == "BUY" else (low - candle.close),
             "event_id": f"{kind}:{block.bias}:{candles[block.source_index].time}:{candles[block.created_index].time}:{candle.time}",
         })
     if not events:
         return None
-    return max(events, key=lambda item: (item["candle_time"], item["creation_time"]))
+    # Prefer the newest breakout candle; on the same candle use Scanner-1's
+    # nearest-boundary-first ordering, then the newest-created box.
+    return min(events, key=lambda item: (-item["candle_time"], item["distance"], -item["creation_time"]))
 
 def scan_smc_symbol(
     candles: list[Candle],
