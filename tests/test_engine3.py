@@ -76,7 +76,7 @@ class EngineThreeTests(unittest.TestCase):
         bars = [candle(i * 60000, 100.0) for i in range(60)]
         cases = (("bullish", [1.0, 0.0]), ("bullish", [2.0, 2.0]),
                  ("bearish", [-1.0, 0.0]), ("bearish", [2.0, 2.0]),
-                 ("bullish", [1.0, 2.0]), ("bearish", [-1.0, -2.0]))
+                 ("bullish", [2.0, 1.0]), ("bearish", [-2.0, -1.0]))
         for direction, tail in cases:
             with self.subTest(direction=direction, tail=tail):
                 with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 58 + tail):
