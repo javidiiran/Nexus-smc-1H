@@ -43,7 +43,7 @@ class EngineThreeTests(unittest.TestCase):
                 with self.subTest(timeframe=timeframe, direction=direction, tail=tail):
                     bars = [candle(i * step, 100.0) for i in range(60)]
                     with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 58 + tail):
-                        result = _macd_two_tip_slope_filter(bars, direction, timeframe, 5, True)
+                        result = _macd_two_tip_slope_filter(bars, direction, timeframe)
                     self.assertEqual(result["confirmed"], expected, result)
 
     def test_three_timeframe_macd_rejects_zero_cross_and_flat_slope(self):
@@ -54,7 +54,7 @@ class EngineThreeTests(unittest.TestCase):
         for direction, tail in cases:
             with self.subTest(direction=direction, tail=tail):
                 with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 58 + tail):
-                    result = _macd_two_tip_slope_filter(bars, direction, "1m", 5, True)
+                    result = _macd_two_tip_slope_filter(bars, direction, "1m")
                 self.assertFalse(result["confirmed"], result)
 
     def setUp(self):
@@ -397,7 +397,7 @@ class EngineThreeTests(unittest.TestCase):
             return {"confirmed": len(prefix) == 6, "score": 1, "checks": {}}
         result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
         self.assertTrue(result["confirmed"])
-        self.assertEqual(result["trigger_candle_index"], 5)
+        self.assertEqual(result["trigger_candle_index"])
         self.assertTrue(result["directional_followthrough"])
         self.assertEqual(result["trigger_lookback_bars"], 7)
 
@@ -706,13 +706,13 @@ class EngineThreeTests(unittest.TestCase):
         for direction, tail in cases:
             with self.subTest(direction=direction, tail=tail):
                 with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 38 + tail):
-                    result = _macd_two_tip_slope_filter(candles, direction, "1m", 5)
+                    result = _macd_two_tip_slope_filter(candles, direction, "1m")
                 self.assertFalse(result["confirmed"], result)
 
     def test_macd_tip_slope_reports_last_closed_trigger_candle(self):
         candles = [candle(self.now - (40-i)*900000, 100.0) for i in range(40)]
         with patch("nexus.engine3._macd_histogram_series", return_value=[0.0] * 38 + [-0.5, -0.25]):
-            result = _macd_two_tip_slope_filter(candles, "bullish", "15m", 5)
+            result = _macd_two_tip_slope_filter(candles, "bullish", "15m")
         self.assertTrue(result["confirmed"])
         self.assertEqual(result["slope"], 0.25)
         self.assertEqual(result["trigger_candle_time_ms"], candles[-1]["time"])
