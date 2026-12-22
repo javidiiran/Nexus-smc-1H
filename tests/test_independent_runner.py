@@ -1045,14 +1045,22 @@ class AutomaticSignalGateTests(unittest.TestCase):
              "volume": 1000.0}
             for i in range(90)
         ]
-        client.get_candles.return_value = closed_1h
+        closed_30m = [
+            {"time": now_ms - 30 * 60 * 1000 - (89-i) * 30 * 60 * 1000,
+             "open": 100.0, "close": 100.0, "high": 101.0, "low": 99.0,
+             "volume": 1000.0}
+            for i in range(90)
+        ]
+        client.get_candles.side_effect = lambda symbol, timeframe, lookback_hours: (
+            closed_30m if timeframe == "30m" else closed_1h
+        )
         fatigue_result = fatigue_result or {
             "status": "healthy", "score": 0, "blocked": False,
             "evidence_group_count": 0,
         }
         breakout = ({"direction": smc_direction or direction, "event_id": "btc-live-breakout"}
                     if smc_event else None)
-        with patch("nexus.independent_runner._closed_candles", return_value=closed_1h):
+        with patch("nexus.independent_runner._closed_candles", side_effect=lambda raw, interval, now: raw):
             with patch("nexus.smc_breakout.latest_smc_breakout", return_value=breakout):
                 with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
                     return _btc_final_signal_gate(client, direction)
