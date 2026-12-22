@@ -1,8 +1,8 @@
 """NEXUS FUTURES Engine 2 — BTC 30m SMC permission and asset 15m SMC selection.
 
-Only the BTC 30m SMC breakout and each asset's same-direction 15m SMC
-breakout determine admission. Engine 3 owns the three MACD filters and the
-asset's 1H fatigue check after those filters pass.
+The BTC 30m SMC breakout, directional BTC 1H fatigue guard and BTC 1H
+RSI(14)/SMA9 signal alignment jointly open the market window. Each asset
+must then have a same-direction 15m SMC breakout.
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: BTC 30m SMC + BTC 1H fatigue permission and asset 15m SMC selection."""
+    """Engine 2: three-part BTC market window and asset 15m SMC selection."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
