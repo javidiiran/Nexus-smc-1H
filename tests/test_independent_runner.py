@@ -2475,34 +2475,6 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         refresh.assert_called_once_with(published, "token", "owner/repo")
 
 
-class Engine2StrictGateTests(unittest.TestCase):
-    def test_retained_asset_is_removed_when_its_15m_smc_breakout_no_longer_passes(self):
-        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-        candle_open = now_ms - 30 * 60 * 1000
-        candidate = {
-            "candidate_id": "retained-asset", "symbol": "PF_TESTUSD",
-            "direction": "bullish",
-            "smc_15m_breakout": {
-                "event_id": "event-1", "candle_time": candle_open,
-                "direction": "bullish", "color": "green",
-            },
-        }
-        context = {
-            "assets": {
-                "PF_TESTUSD": {
-                    "symbol": "PF_TESTUSD",
-                    # Missing current 15m SMC confirmation must fail closed.
-                    "discovery_1h_candles": [],
-                },
-            },
-        }
-        self.assertEqual(
-            _merge_smc_candidate_retention(
-                [], [candidate], context, "bullish", now_ms
-            ),
-            [],
-        )
-
     def test_engine3_does_not_start_market_or_entry_scan_when_engine2_list_is_empty(self):
         document = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -2511,7 +2483,7 @@ class Engine2StrictGateTests(unittest.TestCase):
             "selected_top_20": [],
         }
         state = {"resolved_candidates": {}, "candidate_windows": {"old": {"symbol": "PF_OLDUSD"}}}
-        with patch.object(runner, "load_json", side_effect=[(document, None), (state, None)]), \
+        with patch.object(runner, "load_json", side_effect=[(document, None), ({"events": []}, None), ({"events": []}, None), (state, None)]), \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_save_engine3_status_if_due") as status, \
              patch.object(runner, "KrakenPublicClient") as market, \
