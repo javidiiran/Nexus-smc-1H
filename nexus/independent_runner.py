@@ -705,7 +705,7 @@ def _queue_and_deliver_btc_30m_breakouts(
             except (TypeError, ValueError, OverflowError):
                 age_seconds = float("inf")
             if -300 <= age_seconds <= 40 * 60:
-                pending.append(dict(breakout))
+                pending.append(dict(event))
             else:
                 # Seed old history without announcing it as a new event.
                 state["last_btc_30m_breakout_event_id"] = str(event_id)
