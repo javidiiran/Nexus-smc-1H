@@ -387,7 +387,7 @@ def _close_engine2_handoff(
     document: dict[str, Any], token: str, repository: str,
     reason: str, live_check: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Fail closed immediately when Engine 3 detects a stale or invalid live BTC window."""
+    """Fail closed immediately when a live BTC permission check detects closure."""
     closed = dict(document)
     now = utc_now().isoformat()
     gate = dict(closed.get("btc_gate") or {})
@@ -1339,7 +1339,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "remaining_smc_breakout_count": (raw_result.get("selection_diagnostics") or {}).get("remaining_smc_breakout_count", 0),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each admitted breakout remains on the latest list for two hours from its first list-entry timestamp, unless the BTC window closes, direction changes, or price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
+        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles, its own 1h RSI/signal alignment, and its own 1h directional-fatigue permission. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each admitted breakout remains on the latest list for two hours from its first list-entry timestamp, unless the BTC window closes, direction changes, or price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
         "automatic_telegram_report": "disabled",
     }
     save_json(
@@ -2071,7 +2071,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": 0, "plans": [],
             "reason": (
-                "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
+                "engine2_handoff_stale" if document.get("engine3_closed_reason") == "engine2_handoff_stale"
+                else "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
                 else "btc_market_window_closed" if btc_gate.get("active") is not True
                 else "engine2_handoff_stale"
             ),
