@@ -70,6 +70,7 @@ class Engine2SMCSelectionTests(unittest.TestCase):
                 gate = TrendIntelligenceEngine._btc_gate(data)
             self.assertEqual(gate["active"], expected)
             self.assertEqual(gate["rsi_1h"]["allowed"], expected)
+            self.assertEqual(gate["direction"], direction)
             if not expected:
                 self.assertIn("btc_hourly_rsi_signal_misaligned_or_unknown", gate["rejection_reasons"])
 
