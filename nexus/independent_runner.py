@@ -21,8 +21,7 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _hourly_candles, _number,
-                     _e2_atr, _classify_level_position, MAX_FAVORABLE_LEVEL_EXTENSION_ATR)
+from .engine2 import TrendIntelligenceEngine, _hourly_candles, _number
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
 from .pipeline_store import load_json, save_json
