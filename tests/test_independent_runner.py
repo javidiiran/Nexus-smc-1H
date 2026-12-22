@@ -169,6 +169,15 @@ class AutomaticSignalGateTests(unittest.TestCase):
         fatigue_patcher = patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False})
         fatigue_patcher.start()
         self.addCleanup(fatigue_patcher.stop)
+        live_gate_patcher = patch(
+            "nexus.independent_runner._btc_final_signal_gate",
+            side_effect=lambda client, direction: {
+                "allowed": True, "btc_direction": direction,
+                "reason": "test_live_btc_market_window_open",
+            },
+        )
+        live_gate_patcher.start()
+        self.addCleanup(live_gate_patcher.stop)
 
     def test_new_btc_30m_breakout_report_is_queued_until_telegram_delivery_succeeds(self):
         stamp = int(datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
