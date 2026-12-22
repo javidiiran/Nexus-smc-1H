@@ -37,22 +37,32 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
-          engine3_runs="$(curl --fail --silent --show-error \
+          engine2_file="$(curl --fail --silent --show-error \
             --header "Authorization: Bearer ${GITHUB_TOKEN}" \
             --header "Accept: application/vnd.github+json" \
-            --header "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/nexus-engine3.yml/runs?branch=main&per_page=20")"
-          engine3_active="$(echo "$engine3_runs" | jq --arg current "${GITHUB_RUN_ID}" '[.workflow_runs[] | select(.head_branch == "main" and (.status == "queued" or .status == "pending" or .status == "in_progress") and (.id | tostring) != $current)] | length')"
-          if [ "$engine3_active" -eq 0 ]; then
-            curl --fail --silent --show-error --request POST \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/data/engine2_candidates.json?ref=main")"
+          engine2_snapshot="$(echo "$engine2_file" | jq -r '.content' | base64 --decode)"
+          engine2_allowed="$(echo "$engine2_snapshot" | jq -r '(.btc_gate.active == true) and ((.selected_top_20 // []) | length > 0) and (.source_engine1_fresh == true)')"
+          if [ "$engine2_allowed" = "true" ]; then
+            engine3_runs="$(curl --fail --silent --show-error \
               --header "Authorization: Bearer ${GITHUB_TOKEN}" \
               --header "Accept: application/vnd.github+json" \
               --header "X-GitHub-Api-Version: 2022-11-28" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/nexus-engine3.yml/dispatches" \
-              --data '{"ref":"main"}'
-            echo "Queued the next continuous Engine 3 session."
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/nexus-engine3.yml/runs?branch=main&per_page=20")"
+            engine3_active="$(echo "$engine3_runs" | jq --arg current "${GITHUB_RUN_ID}" '[.workflow_runs[] | select(.head_branch == "main" and (.status == "queued" or .status == "pending" or .status == "in_progress") and (.id | tostring) != $current)] | length')"
+            if [ "$engine3_active" -eq 0 ]; then
+              curl --fail --silent --show-error --request POST \
+                --header "Authorization: Bearer ${GITHUB_TOKEN}" \
+                --header "Accept: application/vnd.github+json" \
+                --header "X-GitHub-Api-Version: 2022-11-28" \
+                "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/nexus-engine3.yml/dispatches" \
+                --data '{"ref":"main"}'
+              echo "Queued the next continuous Engine 3 session."
+            else
+              echo "Another Engine 3 session is already queued or running; no duplicate dispatch."
+            fi
           else
-            echo "Another Engine 3 session is already queued or running; no duplicate dispatch."
+            echo "Engine 2 handoff is empty, closed, or stale; Engine 3 remains stopped."
           fi
           engine1_runs="$(curl --fail --silent --show-error \
             --header "Authorization: Bearer ${GITHUB_TOKEN}" \
