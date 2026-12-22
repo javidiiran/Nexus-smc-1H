@@ -711,7 +711,7 @@ def _queue_and_deliver_btc_30m_breakouts(
                 # Seed old history without announcing it as a new event.
                 state["last_btc_30m_breakout_event_id"] = str(event_id)
         else:
-            pending.append(dict(breakout))
+            pending.append(dict(event))
 
     while pending:
         queued_event = pending[0]
