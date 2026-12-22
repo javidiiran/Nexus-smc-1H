@@ -2085,45 +2085,20 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     planner = EntryTradePlanner()
     ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
-    # Ordered MACD filter chain: 15M -> 5M -> 1M. Each pass is latched.
-    # The hard deadline is one hour after the 15M SMC breakout candle closes.
+    # MACD confirmation is simultaneous: only the latest two CLOSED
+    # histogram tips in each timeframe are checked on this cycle. No latches.
+    # The independent one-hour deadline from the 15M SMC breakout is retained.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
-        if not cid:
-            continue
-        window = candidate_windows.get(cid) or {}
-        if plan.get("status") == "invalidated":
+        if not cid or plan.get("status") == "invalidated":
             continue
         trigger15 = plan.get("15m_trigger") or {}
         trigger5 = plan.get("5m_alignment") or {}
         trigger1 = plan.get("1m_macd_alignment") or {}
-        window.pop("pending_15m_trigger", None)  # discard legacy pre-MACD trigger latch
-        sequence = dict(window.get("macd_sequence") or {})
-        # Drop persisted latches created by the obsolete histogram-color rule.
-        # A sequence is reusable only when it was created by this exact policy.
-        if sequence.get("policy_version") != "macd_two_tip_slope_zero_side_v2":
-            sequence = {"stage": "waiting_15m", "policy_version": "macd_two_tip_slope_zero_side_v2"}
-        stage = str(sequence.get("stage") or "waiting_15m")
         now = utc_now()
         now_ms = int(now.timestamp() * 1000)
         deadline_ms = _candidate_smc_deadline_ms(candidate)
-        if deadline_ms is None:
-            deadline_ms = _number(sequence.get("deadline_at_ms"))
-        if deadline_ms is None and stage in ("waiting_5m", "waiting_1m"):
-            started_at = parse_time(sequence.get("started_at"))
-            if started_at is not None:
-                deadline_ms = int((started_at.timestamp() + 3600) * 1000)
         if deadline_ms is not None and now_ms >= int(deadline_ms):
-            sequence.update({
-                "stage": "expired", "expired_at": now.isoformat(),
-                "deadline_at_ms": int(deadline_ms),
-                "deadline_at": datetime.fromtimestamp(
-                    int(deadline_ms) / 1000, tz=timezone.utc
-                ).isoformat(),
-                "reason": "one_hour_from_15m_smc_breakout_close_exceeded",
-            })
-            window["macd_sequence"] = sequence
-            plan["macd_sequence"] = sequence
             plan.update({
                 "status": "invalidated",
                 "signal_gate_status": "smc_breakout_one_hour_window_expired",
@@ -2137,85 +2112,63 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "direction": str(candidate.get("direction") or ""),
                 "reason": "smc_breakout_one_hour_window_expired",
                 "resolved_at": now.isoformat(),
-                "macd_sequence": dict(sequence),
             }
             continue
 
-        event15_ms = _trigger_event_time_ms(trigger15)
-        event5_ms = _trigger_event_time_ms(trigger5)
-        event1_ms = _trigger_event_time_ms(trigger1)
-        if stage == "waiting_15m" and trigger15.get("confirmed") and event15_ms is not None:
-            if deadline_ms is None:
-                deadline_ms = now_ms + 60 * 60 * 1000
-            sequence = {
-                "stage": "waiting_5m", "policy_version": "macd_two_tip_slope_zero_side_v2", "started_at": now.isoformat(),
-                "started_at_ms": now_ms,
-                "15m_passed_at": now.isoformat(), "15m_event_candle_time_ms": event15_ms,
-                "deadline_at_ms": int(deadline_ms),
-                "deadline_at": datetime.fromtimestamp(
-                    int(deadline_ms) / 1000, tz=timezone.utc
-                ).isoformat(),
-                "deadline_seconds": max(0, int((int(deadline_ms) - now_ms) / 1000)),
-                "policy": "macd_two_tip_slope_zero_side_v2: BUY_two_latest_tips_below_zero_rising; SELL_two_latest_tips_above_zero_falling; colors_ignored; 15m_then_5m_then_1m",
-            }
-            stage = "waiting_5m"
-        if stage == "waiting_5m" and trigger5.get("confirmed") and event5_ms is not None:
-            first_ms = sequence.get("15m_event_candle_time_ms")
-            if isinstance(first_ms, (int, float)) and event5_ms > int(first_ms):
-                sequence.update({"stage": "waiting_1m", "5m_passed_at": now.isoformat(),
-                                 "5m_event_candle_time_ms": event5_ms})
-                stage = "waiting_1m"
-        if stage == "waiting_1m" and trigger1.get("confirmed") and event1_ms is not None:
-            second_ms = sequence.get("5m_event_candle_time_ms")
-            if isinstance(second_ms, (int, float)) and event1_ms > int(second_ms):
-                sequence.update({"stage": "complete", "1m_passed_at": now.isoformat(),
-                                 "1m_event_candle_time_ms": event1_ms, "completed_at": now.isoformat()})
-                stage = "complete"
-
-        # Preserve the actual current MACD result separately from the latched
-        # ordered-sequence state. Reporting must never overwrite raw filter data.
-        trigger15["raw_confirmed"] = bool(trigger15.get("confirmed"))
-        trigger5["raw_confirmed"] = bool(trigger5.get("confirmed"))
-        trigger1["raw_confirmed"] = bool(trigger1.get("confirmed"))
-        trigger15["sequence_passed"] = stage in ("waiting_5m", "waiting_1m", "complete")
-        trigger5["sequence_passed"] = stage in ("waiting_1m", "complete")
-        trigger1["sequence_passed"] = stage == "complete"
+        # A previous sequential/zero-side latch must never authorize a signal.
+        window = candidate_windows.get(cid) or {}
+        window.pop("macd_sequence", None)
+        window.pop("pending_15m_trigger", None)
+        all_passed = all(x.get("confirmed") is True for x in (trigger15, trigger5, trigger1))
+        for item in (trigger15, trigger5, trigger1):
+            item["raw_confirmed"] = bool(item.get("confirmed"))
+            item["sequence_passed"] = bool(item.get("confirmed"))
         plan["15m_trigger"], plan["5m_alignment"] = trigger15, trigger5
         plan["1m_macd_alignment"] = trigger1
         plan["1m_trend_alignment"] = trigger1
-        plan["macd_sequence"] = sequence
-        plan["macd_sequence_stage"] = stage
-        plan["macd_sequence_deadline_at"] = sequence.get("deadline_at")
-        sequence_deadline_ms = _number(sequence.get("deadline_at_ms"))
-        if sequence_deadline_ms is None:
-            sequence_deadline_ms = deadline_ms
+        plan["macd_sequence"] = {
+            "stage": "complete" if all_passed else "waiting_simultaneous",
+            "policy_version": "macd_latest_two_tips_slope_simultaneous_v3",
+            "simultaneous": True,
+            "15m_passed": bool(trigger15.get("confirmed")),
+            "5m_passed": bool(trigger5.get("confirmed")),
+            "1m_passed": bool(trigger1.get("confirmed")),
+        }
+        plan["macd_sequence_stage"] = "complete" if all_passed else "waiting_simultaneous"
+        plan["macd_sequence_deadline_at"] = None
         plan["macd_sequence_remaining_seconds"] = (
-            max(0, int((int(sequence_deadline_ms) - now_ms) / 1000))
-            if sequence_deadline_ms is not None and stage != "complete"
-            else 0 if stage == "complete" else None
+            max(0, int((int(deadline_ms) - now_ms) / 1000))
+            if deadline_ms is not None and not all_passed else 0 if all_passed else None
         )
         plan["trigger_window_policy"] = {
-            "15m_filter": "BUY: both tips below zero and rising; SELL: both above zero and falling; qualifying pair must end within the latest 7 closed 15m candles",
-            "5m_filter": "same zero-side and slope rule; qualifying pair must end within the latest 7 closed 5m candles, after 15m pass",
-            "1m_filter": "current two-tip zero-side and slope alignment only, after 5m pass",
-            "sequence": ["15m", "5m", "1m"], "no_backtracking": True, "policy_version": "macd_two_tip_slope_zero_side_v2",
+            "15m_filter": "only the latest two closed histogram tips; BUY rising, SELL falling; zero-line position ignored",
+            "5m_filter": "only the latest two closed histogram tips; BUY rising, SELL falling; zero-line position ignored",
+            "1m_filter": "only the latest two closed histogram tips; BUY rising, SELL falling; zero-line position ignored",
+            "simultaneous": True,
+            "no_lookback_pair_search": True,
+            "no_zero_line_condition": True,
+            "policy_version": "macd_latest_two_tips_slope_simultaneous_v3",
             "deadline_seconds_from_15m_smc_breakout_close": 3600,
         }
-        plan["entry_setup_confirmed"] = stage == "complete"
-        if stage == "waiting_15m":            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_two_tip_slope",
-                         "reason": "در انتظار شیب دو نوک آخر هیستوگرام MACD در ۱۵ دقیقه؛ هر دو باید در سمت درست خط صفر باشند."})
-        elif stage == "waiting_5m":
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_two_tip_slope",
-                         "reason": "فیلتر ۱۵ دقیقه پاس و قفل شده است؛ شیب دو نوک آخر هیستوگرام ۵ دقیقه با شرط سمت خط صفر بررسی می‌شود."})
-        elif stage == "waiting_1m":
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_two_tip_slope",
-                         "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس و قفل شده‌اند؛ شیب دو نوک آخر هیستوگرام یک‌دقیقه با شرط سمت خط صفر بررسی می‌شود."})
-        elif stage == "complete":
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
-                         "plan_status": "ordered_macd_sequence_complete_waiting_btc",
-                         "entry_setup_confirmed": True,
-                         "reason": "زنجیره ترتیبی شیب دو نوک آخر هیستوگرام در ۱۵، ۵ و ۱ دقیقه کامل شده است؛ جهت مجاز از آخرین شکست SMC نیم‌ساعته BTC در فهرست فعلی گرفته می‌شود."})
-        window["macd_sequence"] = sequence
+        plan["entry_setup_confirmed"] = all_passed
+        if all_passed:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_final_btc_gate",
+                "plan_status": "simultaneous_macd_confirmed_waiting_btc",
+                "reason": "شیب دو نوک آخر هیستوگرام در هر سه تایم‌فریم ۱۵، ۵ و ۱ دقیقه هم‌زمان تأیید شده است؛ کنترل‌های نهایی باقی است.",
+            })
+        else:
+            missing = [
+                label for label, item in (("۱۵ دقیقه", trigger15), ("۵ دقیقه", trigger5), ("۱ دقیقه", trigger1))
+                if item.get("confirmed") is not True
+            ]
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_simultaneous_macd_slope",
+                "reason": "در انتظار تأیید هم‌زمان شیب دو نوک آخر هیستوگرام در: " + "، ".join(missing) + ".",
+            })
+        candidate_windows[cid] = window
 
     current_state_document = {
         "schema_version": "nexus.engine3.state.v1", "updated_at": utc_now().isoformat(),
