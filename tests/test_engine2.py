@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from nexus.engine2 import TrendIntelligenceEngine
@@ -7,6 +8,7 @@ from nexus.engine2 import TrendIntelligenceEngine
 def hourly_candles(direction):
     rows = []
     close = 100.0
+    start_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - 89 * 3600000
     for i in range(90):
         if i >= 81:
             change = 0.22 if direction == "bullish" else -0.22
@@ -17,7 +19,7 @@ def hourly_candles(direction):
         open_price = close
         close = close + change
         rows.append({
-            "time": i * 3600000, "open": open_price, "close": close,
+            "time": start_ms + i * 3600000, "open": open_price, "close": close,
             "high": max(open_price, close) + 0.05,
             "low": min(open_price, close) - 0.05, "volume": 1000.0,
         })
@@ -43,7 +45,7 @@ def asset(symbol, daily, six_hour, direction="bullish", event_time=1):
 
 def context(direction="bullish", assets=None):
     return {
-        "generated_at": "2026-12-22T10:00:00+00:00",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "btc": {
             "smc_30m_latest_breakout": {
                 "status": "ok", "timeframe": "30m", "direction": direction,
@@ -52,7 +54,7 @@ def context(direction="bullish", assets=None):
                           "event_id": "btc-latest", "candle_time": 1000},
             },
             "discovery_1h_candles": [
-                {"time": i * 3600000,
+                {"time": int(datetime.now(timezone.utc).timestamp() * 1000) - 89 * 3600000 + i * 3600000,
                  "open": 100.0 if i <= 84 else 100.0 + (i - 85) * (0.1 if direction == "bullish" else -0.1),
                  "close": 100.0 if i <= 84 else 100.0 + (i - 84) * (0.1 if direction == "bullish" else -0.1),
                  "high": max(100.0 if i <= 84 else 100.0 + (i - 84) * (0.1 if direction == "bullish" else -0.1),
@@ -141,6 +143,29 @@ class Engine2SMCSelectionTests(unittest.TestCase):
         gate = TrendIntelligenceEngine._btc_gate(data)
         self.assertFalse(gate["active"])
         self.assertEqual(gate["hourly_fatigue_guard"]["status"], "unknown")
+
+    def test_stale_btc_hourly_candles_close_market_window(self):
+        data = context()
+        stale = int(datetime.now(timezone.utc).timestamp() * 1000) - 5 * 3600000
+        data["btc"]["discovery_1h_candles"] = [
+            {**row, "time": stale - (89-i) * 3600000}
+            for i, row in enumerate(data["btc"]["discovery_1h_candles"])
+        ]
+        gate = TrendIntelligenceEngine._btc_gate(data)
+        self.assertFalse(gate["active"])
+        self.assertFalse(gate["hourly_data_fresh"])
+        self.assertEqual(gate["hourly_fatigue_guard"]["status"], "unknown")
+
+    def test_stale_asset_hourly_candles_reject_asset_after_valid_smc(self):
+        data = context("bullish", {"PF_STALE": asset("PF_STALE", 1.0, 0.5)})
+        stale = int(datetime.now(timezone.utc).timestamp() * 1000) - 5 * 3600000
+        data["assets"]["PF_STALE"]["discovery_1h_candles"] = [
+            {**row, "time": stale - (89-i) * 3600000}
+            for i, row in enumerate(data["assets"]["PF_STALE"]["discovery_1h_candles"])
+        ]
+        result = TrendIntelligenceEngine().run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertFalse(result["all_asset_evaluations"][0]["asset_gate"]["hourly_data_fresh"])
 
     def test_only_same_direction_15m_smc_breakouts_enter_candidates(self):
         assets = {
