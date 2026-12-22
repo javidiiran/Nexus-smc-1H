@@ -375,7 +375,7 @@ def latest_smc_breakout(candles: list[Candle], lookback: int | None = None) -> d
         low, high = ob_price_bounds(block)
         candle = candles[index]
         events.append({
-            "direction": direction.lower(), "direction_raw": direction,
+            "direction": "bullish" if direction == "BUY" else "bearish", "direction_raw": direction,
             "color": "green" if direction == "BUY" else "red",
             "kind": kind, "bias": block.bias, "low": low, "high": high,
             "close": candle.close, "candle_time": candle.time,
