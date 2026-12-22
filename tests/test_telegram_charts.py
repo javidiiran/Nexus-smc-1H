@@ -59,7 +59,7 @@ class TelegramChartTests(unittest.TestCase):
         detector.assert_called_once()
         args, kwargs = detector.call_args
         self.assertEqual(len(args[0]), 320)
-        self.assertEqual(kwargs, {})
+        self.assertEqual(kwargs, {"history_blocks": []})
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (1200, 1660))
 
