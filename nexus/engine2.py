@@ -11,7 +11,7 @@ from typing import Any
 from .fatigue_guard import evaluate_hourly_fatigue
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v4"
+SCHEMA_VERSION = "nexus.engine2.smc-selection.v5"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 
