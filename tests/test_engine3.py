@@ -764,7 +764,7 @@ class EngineThreeTests(unittest.TestCase):
             result = _macd_color_transition_filter(candles, "bearish", "5m", 5)
         self.assertTrue(result["confirmed"])
         self.assertEqual(result["zero_line_side"], "above_zero")
-        self.assertEqual(result["color_transition"], "light_green_anywhere_plus_latest_dark_green")
+        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
 
     def test_macd_transition_accepts_directional_color_changes_below_and_above_zero(self):
         candles = [candle(self.now - (40-i)*60000, 100.0) for i in range(40)]
