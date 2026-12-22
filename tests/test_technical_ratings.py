@@ -32,6 +32,35 @@ class Scanner76TechnicalRatingTests(unittest.TestCase):
         parsed = _parse_rows(rows, {"PF_ETHUSD": "KRAKEN:ETHUSD"})
         self.assertEqual(parsed["PF_ETHUSD"], [0.2, 0.1, 0.15, -0.2, 0.0, 0.4])
 
+    def test_btc_macd_reporting_uses_six_timeframes_without_changing_rating_source(self):
+        from unittest.mock import patch
+        from nexus.technical_ratings import fetch_technical_macd, TV_MACD_COLUMNS
+
+        values = []
+        expected = {}
+        for timeframe, (macd_value, signal_value) in zip(
+            TV_INTERVAL_COLUMNS, [(2, 1), (-2, -1), (0, 0), (3, 2), (-3, -2), (1, 2)]
+        ):
+            values.extend([macd_value, signal_value])
+            expected[timeframe] = (
+                "BULLISH" if macd_value > signal_value
+                else "BEARISH" if macd_value < signal_value else "NEUTRAL"
+            )
+        response = type("Response", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {"data": [{"s": "KRAKEN:XBTUSD", "d": values}]},
+        })()
+        with patch("nexus.technical_ratings.SESSION.post", return_value=response) as post:
+            result = fetch_technical_macd("PF_XBTUSD")
+
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(len(TV_MACD_COLUMNS), 12)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(
+            {tf: item["direction"] for tf, item in result["timeframes"].items()},
+            expected,
+        )
+
     def test_incomplete_batch_row_retries_single_ticker_for_all_six_timeframes(self):
         from unittest.mock import patch
         from nexus.technical_ratings import fetch_technical_ratings
