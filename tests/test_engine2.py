@@ -42,7 +42,7 @@ def context(direction="bullish", assets=None):
                             100.0 if i <= 84 else 100.0 + (i - 85) * (0.1 if direction == "bullish" else -0.1)) - 0.1,
                  "volume": 1000.0}
                 for i in range(90)
-            ],,
+            ],
         },
         "assets": assets or {},
     }
@@ -71,6 +71,14 @@ class Engine2SMCSelectionTests(unittest.TestCase):
             self.assertEqual(gate["rsi_1h"]["allowed"], expected)
             if not expected:
                 self.assertIn("btc_hourly_rsi_signal_misaligned_or_unknown", gate["rejection_reasons"])
+
+    def test_rsi_misalignment_prevents_the_entire_twenty_coin_list(self):
+        data = context("bullish", {"PF_BUY": asset("PF_BUY", 1.0, 0.5)})
+        with patch("nexus.engine2._rsi_signal_pair", return_value=(45.0, 55.0)):
+            result = TrendIntelligenceEngine().run(data)
+        self.assertFalse(result["btc_gate"]["active"])
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertEqual(result["eligible_count"], 0)
 
     def test_missing_btc_rsi_signal_data_closes_market_window(self):
         data = context()
