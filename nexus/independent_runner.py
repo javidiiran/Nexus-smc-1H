@@ -1127,7 +1127,27 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     """Publish only fresh Scanner-1 SMC BTC permission and 15m SMC candidates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
-        print("engine2: waiting for the first Engine 1 snapshot.", flush=True)
+        now = utc_now().isoformat()
+        closed = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "engine": "engine2_scanner1_smc_30m_permission_15m_breakout_selector",
+            "generated_at": now, "source_engine1_generated_at": None,
+            "source_engine1_fresh": False,
+            "btc_gate": {
+                "active": False, "direction": None, "timeframe": "30m",
+                "rejection_reasons": ["engine1_snapshot_missing"],
+            },
+            "selected_top_20": [], "active_candidates": [],
+            "selected_count": 0, "candidate_count": 0,
+            "universe_count": 0, "raw_eligible_count": 0,
+            "selection_diagnostics": {},
+        }
+        save_json(
+            ENGINE2_PATH, closed, token, repository,
+            "Close NEXUS market window when Engine 1 snapshot is missing",
+        )
+        _refresh_telegram_market_window_button(closed, token, repository)
+        print("engine2: Engine 1 snapshot missing; published a fail-closed empty list.", flush=True)
         return
     fresh = engine1_snapshot_is_fresh(context)
     if fresh:
