@@ -654,6 +654,46 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     except Exception as exc:
         # Display-only BTC reporting must never interrupt Engine 1 publication or Engine 2 dispatch.
         print(f"BTC lifecycle reporting isolated: {type(exc).__name__}: {exc}", flush=True)
+    # Deliver each newly observed BTC 30m SMC breakout exactly once.
+    btc_snapshot = context.get("btc") or {}
+    breakout = btc_snapshot.get("smc_30m_latest_breakout") or {}
+    breakout_event = breakout.get("event") or {}
+    breakout_id = breakout_event.get("event_id")
+    previous_breakout_id = state.get("last_btc_30m_breakout_event_id")
+    if breakout.get("status") == "ok" and breakout_id and breakout_id != previous_breakout_id:
+        try:
+            from .technical_ratings import TV_INTERVAL_COLUMNS
+            ratings = (btc_snapshot.get("technical_rating") or {}).get("ratings") or {}
+            macd = (btc_snapshot.get("technical_rating") or {}).get("macd") or {}
+            rating_icon = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+            macd_icon = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+            tf_order = tuple(TV_INTERVAL_COLUMNS)
+            tr_line = " | ".join(f"{tf}:{rating_icon.get(ratings.get(tf), '⚪')}" for tf in tf_order)
+            macd_line = " | ".join(f"{tf}:{macd_icon.get(macd.get(tf), '⚪')}" for tf in tf_order)
+            raw_time = breakout_event.get("candle_time")
+            try:
+                event_time = datetime.fromtimestamp(
+                    float(raw_time) / 1000.0, tz=timezone.utc
+                ).astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+            except (TypeError, ValueError, OverflowError, OSError):
+                event_time = "نامشخص"
+            direction_fa = "صعودی / BUY" if breakout_event.get("direction") == "bullish" else "نزولی / SELL"
+            lines = [
+                "🚨 NEXUS SMC | شکست جدید بیت‌کوین در ۳۰ دقیقه",
+                f"جهت شکست و جهت مجاز بازار: {direction_fa}",
+                f"زمان کندل شکست (تهران): {event_time}",
+                f"بازه باکس SMC: {breakout_event.get('low', 'نامشخص')} تا {breakout_event.get('high', 'نامشخص')}",
+                f"قیمت بسته‌شدن کندل شکست: {breakout_event.get('close', 'نامشخص')}",
+                "Technical Rating ALL [5m,15m,30m,1h,4h,1d]: " + tr_line,
+                "MACD [5m,15m,30m,1h,4h,1d]: " + macd_line,
+                "این شکست مبنای جهت مجاز اسکن و سیگنال بازار است.",
+            ]
+            if send_telegram("\n".join(lines), include_menu=True):
+                state["last_btc_30m_breakout_event_id"] = breakout_id
+                state["last_btc_30m_breakout_reported_at"] = utc_now().isoformat()
+        except Exception as exc:
+            print(f"BTC 30m breakout notification isolated: {type(exc).__name__}: {exc}", flush=True)
+
     gate_info = (((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     if gate_info.get("direction") in ("bullish", "bearish", "neutral"):
         state["btc_direction_gate_accepted"] = gate_info["direction"]
