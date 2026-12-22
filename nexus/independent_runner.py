@@ -635,6 +635,51 @@ def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
     return [f"— {title} —", format_asset_summary(item)]
 
 
+def _btc_30m_breakout_notification(context: dict[str, Any]) -> str:
+    """Format one confirmed BTC 30m SMC breakout; reporting only, no scan control."""
+    btc = context.get("btc") or {}
+    breakout = btc.get("smc_30m_latest_breakout") or {}
+    event = breakout.get("event") or {}
+    try:
+        stamp = float(event.get("candle_time"))
+        if stamp < 100000000000:
+            stamp *= 1000
+        local_time = datetime.fromtimestamp(
+            stamp / 1000.0, tz=timezone.utc
+        ).astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError, OverflowError, OSError):
+        local_time = "نامشخص"
+    direction = "صعودی / BUY 🟢" if event.get("direction") == "bullish" else "نزولی / SELL 🔴"
+    technical = btc.get("technical_rating") or {}
+    ratings = technical.get("ratings") or {}
+    macd = (btc.get("technical_macd") or {}).get("timeframes") or {}
+    frames = ("5m", "15m", "30m", "1h", "4h", "1d")
+    icons = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+    rating_line = " | ".join(
+        f"{tf}:{icons.get(str(ratings.get(tf) or '').upper(), '⚪')}" for tf in frames
+    )
+    macd_line = []
+    for tf in frames:
+        item = macd.get(tf) or {}
+        icon = icons.get(str(item.get("direction") or "").upper(), "⚪")
+        value, signal = item.get("macd"), item.get("signal")
+        macd_line.append(
+            f"{tf}:{icon} ({value:.4g}/{signal:.4g})"
+            if isinstance(value, (int, float)) and isinstance(signal, (int, float))
+            else f"{tf}:{icon}"
+        )
+    return "\n".join([
+        "🚨 NEXUS SMC | شکست جدید بیت‌کوین در ۳۰ دقیقه",
+        f"جهت شکست و جهت مجاز بازار: {direction}",
+        f"زمان کندل شکست: {local_time} (تهران)",
+        f"محدوده باکس SMC: {event.get('low', 'نامشخص')} تا {event.get('high', 'نامشخص')}",
+        f"قیمت بسته‌شدن کندل شکست: {event.get('close', 'نامشخص')}",
+        f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {rating_line}",
+        "MACD [5m,15m,30m,1h,4h,1d] (MACD/Signal): " + " | ".join(macd_line),
+        "این گزارش اطلاع‌رسانی است؛ چرخه اسکن و منطق تعیین جهت را تغییر نمی‌دهد.",
+    ])
+
+
 def run_engine1_cycle(token: str, repository: str) -> None:
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
@@ -649,6 +694,25 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     # Independent BTC lifecycle reporting reads only Engine 1's existing 1H output.
     # Direction and stage changes are informational; no signal timer is opened.
     summary = _btc_summary(context)
+    # Detect and notify a newly observed 30m BTC breakout once. This runs inside
+    # the existing Engine 1 cycle; it does not create, delay, or alter any cycle.
+    btc_breakout = (context.get("btc") or {}).get("smc_30m_latest_breakout") or {}
+    btc_breakout_event = btc_breakout.get("event") or {}
+    btc_breakout_id = btc_breakout_event.get("event_id")
+    if btc_breakout.get("status") == "ok" and btc_breakout_id:
+        previous_breakout_id = state.get("last_btc_30m_breakout_event_id")
+        if previous_breakout_id is None:
+            # Establish a baseline on deployment; do not mislabel an old historical
+            # breakout as a newly occurring event.
+            state["last_btc_30m_breakout_event_id"] = btc_breakout_id
+        elif btc_breakout_id != previous_breakout_id:
+            try:
+                if send_telegram(_btc_30m_breakout_notification(context), include_menu=True):
+                    state["last_btc_30m_breakout_event_id"] = btc_breakout_id
+                    state["last_btc_30m_breakout_reported_at"] = utc_now().isoformat()
+            except Exception as exc:
+                # Leave the event unacknowledged in state so the next existing cycle retries.
+                print(f"BTC 30m breakout report pending retry: {type(exc).__name__}: {exc}", flush=True)
     try:
         _publish_btc_lifecycle_transition(context, state, token, repository)
     except Exception as exc:
