@@ -1335,9 +1335,9 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
         f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R",
         f"اهرم محاسباتی: {fmt_number(event.get('recommended_leverage'), '.1f', 'ناموجود')}x | زیان مارجین برآوردی تا SL: {fmt_number(event.get('margin_loss_pct_at_recommended_leverage'), '.1f')}%",
-        f"شیب دو نوک هیستوگرام MACD 15M: {((event.get('15m_trigger') or {}).get('color_transition') or 'نامشخص')}",
-        f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('color_transition') or 'نامشخص')}",
-        f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('color_transition') or 'نامشخص')}",
+        f"شیب دو نوک هیستوگرام MACD 15M: {((event.get('15m_trigger') or {}).get('slope_pattern') or 'نامشخص')}",
+        f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
+        f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز جهت BTC بر اساس آخرین شکست SMC نیم‌ساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی یک‌ساعته: {'مسدود' if (event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('blocked') else 'بدون مانع'}",
     ]
@@ -1881,7 +1881,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         trigger1 = plan.get("1m_macd_alignment") or {}
         window.pop("pending_15m_trigger", None)  # discard legacy pre-MACD trigger latch
         sequence = dict(window.get("macd_sequence") or {})
-        # Drop persisted latches created by the obsolete color-transition rule.
+        # Drop persisted latches created by the obsolete histogram-color rule.
         # A sequence is reusable only when it was created by this exact policy.
         if sequence.get("policy_version") != "macd_two_tip_slope_v1":
             sequence = {"stage": "waiting_15m", "policy_version": "macd_two_tip_slope_v1"}
@@ -2324,7 +2324,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_reason = "قیمت زنده از Kraken دریافت نشده است."
         elif plan.get("entry_basis") == "live_market_price_when_all_conditions_confirmed" and plan.get("status") == "setup_ready":
             signal_gate_status = "live_market_entry_checking_btc"
-            signal_gate_reason = "زنجیره تغییر رنگ MACD در ۱۵M، سپس ۵M و سپس ۱M کامل شده است؛ قیمت زنده برای ورود بررسی می‌شود."
+            signal_gate_reason = "زنجیره شیب دو نوک آخر هیستوگرام در ۱۵M، سپس ۵M و سپس ۱M کامل شده است؛ قیمت زنده برای ورود بررسی می‌شود."
         elif plan.get("status") == "setup_ready" and not live_inside_zone:
             signal_gate_status = "waiting_for_live_entry_zone"
             signal_gate_reason = "محرک قبلی تأیید شده، اما قیمت زنده هنوز داخل محدوده ورود نیست."
