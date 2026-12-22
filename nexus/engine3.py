@@ -132,9 +132,8 @@ def _macd_histogram_series(candles: list[dict]) -> list[float]:
 
 
 
-def _macd_color_transition_filter(
-    candles: list[dict], direction: str, timeframe: str, lookback_bars: int = 5,
-    require_latest_dark: bool = False,
+def _macd_two_tip_slope_filter(
+    candles: list[dict], direction: str, timeframe: str,
 ) -> dict[str, Any]:
     """BUY: last two closed histogram tips below zero, rising slope.
     SELL: last two closed histogram tips above zero, falling slope.
@@ -142,7 +141,7 @@ def _macd_color_transition_filter(
     """
     empty = {
         "confirmed": False, "timeframe": timeframe, "direction": direction,
-        "lookback_closed_candles": 2, "color_transition": None, "score": 0,
+        "lookback_closed_candles": 2, "slope_pattern": None, "score": 0,
         "trigger_candle_time_ms": None, "light_bar_time_ms": None,
         "histogram": None, "histogram_previous": None, "checks": {},
         "slope": None, "slope_direction": "flat",
@@ -170,7 +169,7 @@ def _macd_color_transition_filter(
     return {
         **empty,
         "confirmed": bool(confirmed),
-        "color_transition": "two_bar_tip_slope_up" if rising else "two_bar_tip_slope_down" if falling else "flat",
+        "slope_pattern": "two_bar_tip_slope_up" if rising else "two_bar_tip_slope_down" if falling else "flat",
         "trigger_candle_time_ms": stamp if confirmed else None,
         "trigger_candle_close_time_ms": stamp + duration_seconds * 1000 if stamp is not None and confirmed else None,
         "histogram_previous": previous, "histogram": latest,
@@ -819,17 +818,17 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     risk_pct = risk / planned_entry * 100.0 if risk is not None and risk > 0 else None
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
-    # Fresh Engine 3 entry chain: strict MACD histogram color transition on
+    # Fresh Engine 3 entry chain: strict MACD two-tip slope on
     # closed candles only. Sequence latching and the 90-minute deadline are
     # enforced by the runner; these functions only detect each timeframe event.
-    trigger15 = _macd_color_transition_filter(
-        m15, direction, "15m", lookback_bars=5, require_latest_dark=True
+    trigger15 = _macd_two_tip_slope_filter(
+        m15, direction, "15m", 
     )
-    align5 = _macd_color_transition_filter(
-        m5, direction, "5m", lookback_bars=5, require_latest_dark=True
+    align5 = _macd_two_tip_slope_filter(
+        m5, direction, "5m", 
     )
-    macd1 = _macd_color_transition_filter(
-        m1, direction, "1m", lookback_bars=5, require_latest_dark=True
+    macd1 = _macd_two_tip_slope_filter(
+        m1, direction, "1m", 
     )
     result.update({
         "entry": float(planned_entry), "planned_entry": float(planned_entry),
@@ -850,9 +849,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "margin_loss_pct_at_recommended_leverage": margin_loss,
         "estimated_margin_loss_pct_at_10x": margin_loss,
         "trigger": "15m_macd_histogram_color_transition",
-        "15m_macd_color_transition": trigger15.get("color_transition"),
-        "5m_macd_color_transition": align5.get("color_transition"),
-        "1m_macd_color_transition": macd1.get("color_transition"),
+        "15m_macd_two_tip_slope": trigger15.get("slope_pattern"),
+        "5m_macd_two_tip_slope": align5.get("slope_pattern"),
+        "1m_macd_two_tip_slope": macd1.get("slope_pattern"),
         "15m_trigger": trigger15, "5m_alignment": align5,
         "1m_macd_alignment": macd1, "1m_trend_alignment": macd1,
         "entry_setup_confirmed": False,
@@ -885,18 +884,18 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "one_hour_trend_supports_direction": bool(higher_timeframe_ok),
     }
     if not trigger15["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
-                       "reason": "در انتظار تغییر رنگ میله‌های MACD در ۵ کندل بسته‌شده اخیر ۱۵ دقیقه با شرط خط صفر و رنگ مخصوص جهت."})
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_two_tip_slope",
+                       "reason": "در انتظار بررسی شیب دو نوک آخر هیستوگرام MACD در ۱۵ دقیقه؛ هر دو باید در سمت درست خط صفر باشند."})
     elif not align5["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_color_transition",
-                       "reason": "فیلتر MACD پانزده‌دقیقه پاس شده؛ فقط تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر ۵ دقیقه بررسی می‌شود."})
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_two_tip_slope",
+                       "reason": "فیلتر ۱۵ دقیقه پاس شده؛ اکنون شیب دو نوک آخر هیستوگرام ۵ دقیقه با شرط سمت خط صفر بررسی می‌شود."})
     elif not macd1["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_color_transition",
-                       "reason": "فیلترهای ۱۵ و ۵ دقیقه قفل شده‌اند؛ در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر یک‌دقیقه."})
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_two_tip_slope",
+                       "reason": "فیلترهای ۱۵ و ۵ دقیقه قفل شده‌اند؛ اکنون شیب دو نوک آخر هیستوگرام یک‌دقیقه با شرط سمت خط صفر بررسی می‌شود."})
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
-                       "reason": "تغییر رنگ MACD در زنجیره ۱۵M، سپس ۵M و سپس ۱M تأیید شده است؛ کنترل نهایی مجوز SMC نیم‌ساعته BTC و خستگی یک‌ساعته باقی است."})
+                       "reason": "شرط شیب دو نوک آخر هیستوگرام در زنجیره ۱۵M، سپس ۵M و سپس ۱M تأیید شده است؛ کنترل نهایی مجوز SMC نیم‌ساعته BTC و خستگی یک‌ساعته باقی است."})
 
     # The ordered 15M -> 5M -> 1M MACD histogram color-transition sequence is
     # the sole technical entry confirmation. Do not run or require the legacy
@@ -909,27 +908,27 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     if not trigger15.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_15m_macd_color_transition",
-            "reason": "در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر ۱۵ دقیقه با شرط خط صفر.",
+            "signal_gate_status": "waiting_for_15m_macd_two_tip_slope",
+            "reason": "در انتظار شیب صعودی دو نوک آخر زیر صفر (BUY) یا شیب نزولی دو نوک آخر بالای صفر (SELL) در ۱۵ دقیقه.",
         })
     elif not align5.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_5m_macd_color_transition",
-            "reason": "فیلتر ۱۵ دقیقه پاس شده؛ در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر ۵ دقیقه.",
+            "signal_gate_status": "waiting_for_5m_macd_two_tip_slope",
+            "reason": "فیلتر ۱۵ دقیقه پاس شده؛ در انتظار تأیید شیب دو نوک آخر هیستوگرام ۵ دقیقه با شرط سمت خط صفر.",
         })
     elif not macd1.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_1m_macd_color_transition",
-            "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس شده‌اند؛ در انتظار تغییر رنگ MACD در ۵ کندل بسته‌شده اخیر یک‌دقیقه.",
+            "signal_gate_status": "waiting_for_1m_macd_two_tip_slope",
+            "reason": "فیلترهای ۱۵ و ۵ دقیقه پاس شده‌اند؛ در انتظار تأیید شیب دو نوک آخر هیستوگرام یک‌دقیقه با شرط سمت خط صفر.",
         })
     else:
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_final_btc_gate",
             "plan_status": "technical_conditions_confirmed_waiting_btc",
-            "reason": "زنجیره تغییر رنگ MACD در ۱۵M، ۵M و ۱M کامل شده است؛ کنترل نهایی مجوز SMC نیم‌ساعته BTC و خستگی یک‌ساعته باقی است.",
+            "reason": "زنجیره شیب دو نوک آخر هیستوگرام در ۱۵M، ۵M و ۱M کامل شده است؛ کنترل نهایی مجوز SMC نیم‌ساعته BTC و خستگی یک‌ساعته باقی است.",
         })
     return result
 
@@ -1365,10 +1364,10 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "BTC 30m SMC breakout sets permitted market direction; BTC and each asset must pass directional 1H fatigue; Engine3 preserves the Nexus 1H asset 1H/4H alignment checks before signal issuance",
-                "reversal_confirmation": "strict_ordered_MACD_histogram_color_transition: 15M light_red_to_dark_red_below_zero_for_BUY_or_light_green_to_dark_green_above_zero_for_SELL; then_same_5M_transition_within_last_5_closed_candles_with_latest_dark_bar; then_same_1M_transition_within_last_5_closed_candles_with_latest_dark_bar; each_stage_requires_latest_dark_bar; 90_minute_deadline_from_15M_pass",
+                "reversal_confirmation": "strict_ordered_MACD_two_tip_slope: BUY_two_latest_closed_histogram_tips_below_zero_and_rising; SELL_two_latest_closed_histogram_tips_above_zero_and_falling; applied_independently_on_15M_then_5M_then_1M; histogram_colors_ignored; 60_minute_deadline_from_15M_SMC_breakout_close",
                 "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
-                "entry_setups": ["15m_MACD_color_transition", "5m_MACD_color_transition", "1m_MACD_color_transition"],
-                "entry_confluence_minimum": "asset 1H and 4H trends aligned in Engine 3; ordered 15M then 5M then 1M MACD histogram color transitions; 15M trigger retains its modest 0.65x volume floor",
+                "entry_setups": ["15m_MACD_two_tip_slope", "5m_MACD_two_tip_slope", "1m_MACD_two_tip_slope"],
+                "entry_confluence_minimum": "asset 1H and 4H trends aligned in Engine 3; ordered 15M then 5M then 1M MACD two-tip slopes; each timeframe uses only the two closed histogram tips, zero-line side and slope",
                 "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
                 "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
