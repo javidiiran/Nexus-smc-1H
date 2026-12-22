@@ -18,7 +18,9 @@ def _number(value: Any) -> float | None:
     return number if isfinite(number) else None
 
 
-def find_15m_order_blocks(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def find_15m_order_blocks(
+    candles: list[dict[str, Any]], *, limit: int | None = None, lookback_bars: int = 12,
+) -> list[dict[str, Any]]:
     """Return recent confirmed 15m order blocks, newest displacement first.
 
     A bullish block is the last bearish candle among the five candles before a
@@ -28,7 +30,8 @@ def find_15m_order_blocks(candles: list[dict[str, Any]]) -> list[dict[str, Any]]
     if not isinstance(candles, list) or len(candles) < 16:
         return []
 
-    start = max(10, len(candles) - 12)
+    window = max(12, int(lookback_bars))
+    start = max(10, len(candles) - window)
     found: list[dict[str, Any]] = []
     for index in range(len(candles) - 1, start - 1, -1):
         candle = candles[index]
@@ -83,6 +86,8 @@ def find_15m_order_blocks(candles: list[dict[str, Any]]) -> list[dict[str, Any]]
                 "low": low,
                 "high": high,
             })
+            break
+        if limit is not None and len(found) >= max(0, int(limit)):
             break
 
     return found
