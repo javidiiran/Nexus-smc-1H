@@ -1,0 +1,41 @@
+name: NEXUS 1H Hourly Fatigue Historical Replay
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/replay_hourly_fatigue.py"
+      - "nexus/fatigue_guard.py"
+      - ".github/workflows/nexus-fatigue-replay.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-1h-fatigue-replay
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Replay last 7 days of closed 1H candles across the live Kraken crypto perpetual universe
+        env:
+          FATIGUE_REPLAY_LOOKBACK_HOURS: "840"
+          FATIGUE_REPLAY_EVAL_HOURS: "168"
+        run: python scripts/replay_hourly_fatigue.py
+      - name: Upload fatigue replay report
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-1h-hourly-fatigue-replay
+          path: artifacts/hourly-fatigue-replay/
+          if-no-files-found: error
+          retention-days: 30
