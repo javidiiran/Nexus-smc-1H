@@ -5,6 +5,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair
+from nexus.smc_breakout import OrderBlock
 
 
 def candles(count, base=100.0):
@@ -37,11 +38,13 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual(len(rsi), 60)
         self.assertEqual(len(rsi_signal), 60)
 
-    @patch("nexus.telegram_charts.find_15m_order_blocks")
+    @patch("nexus.telegram_charts.build_all_smc_boxes")
     def test_renders_five_latest_15m_smc_boxes_from_full_history(self, detector):
         detector.return_value = [
-            {"time": i * 900, "source_time": i * 900, "side": "bullish" if i % 2 else "bearish",
-             "low": 95.0 + i, "high": 96.0 + i}
+            ("internal" if i % 2 else "swing", OrderBlock(
+                bar_high=96.0 + i, bar_low=95.0 + i,
+                bias=1 if i % 2 else -1, source_index=10 + i, created_index=20 + i,
+            ))
             for i in range(5, 0, -1)
         ]
         image_bytes = render_asset_chart(
@@ -51,7 +54,7 @@ class TelegramChartTests(unittest.TestCase):
         detector.assert_called_once()
         args, kwargs = detector.call_args
         self.assertEqual(len(args[0]), 320)
-        self.assertEqual(kwargs, {"limit": 5, "lookback_bars": 320})
+        self.assertEqual(kwargs, {})
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (1200, 1540))
 
