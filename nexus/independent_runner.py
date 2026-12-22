@@ -2139,11 +2139,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         # 1H swing-box position is display-only; candidate invalidation is handled solely by an opposite 15m SMC box touch.
         # The ordered MACD sequence is already latched above; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto it.
-        entry_confirmed_live = bool(
-            str(plan.get("macd_sequence_stage") or "") == "complete"
-            and isinstance(live_price, (int, float)) and not isinstance(live_price, bool)
-            and isfinite(float(live_price)) and float(live_price) > 0
-        )
+        entry_confirmed_live = live_entry_confirmed(plan, live_price)
         plan["live_entry_confirmed"] = entry_confirmed_live
         plan["live_price_inside_entry_zone"] = bool(
             live_price is not None and
