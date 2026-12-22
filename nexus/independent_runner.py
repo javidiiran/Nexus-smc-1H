@@ -2084,7 +2084,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         # The asset's own 1H fatigue guard is the final asset-level check,
         # and runs only after the ordered 15M -> 5M -> 1M MACD chain passes.
-        fatigue_guard = plan.get("hourly_fatigue_guard") or {}
+        fatigue_guard = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {}
         fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
         if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
             plan.update({
