@@ -2086,12 +2086,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if plan.get("direction") != candidate.get("direction"):
             continue
         fatigue_guard = plan.get("hourly_fatigue_guard") or candidate.get("hourly_fatigue_guard") or {}
-        if fatigue_guard.get("blocked") is True:
+        fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
+        if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
             plan.update({
                 "status": "blocked_fatigue",
-                "signal_gate_status": "hourly_fatigue_guard_blocked",
+                "signal_gate_status": "hourly_fatigue_guard_blocked_or_unknown",
                 "plan_status": "hourly_fatigue_or_reversal_detected",
-                "reason": "محافظ خستگی/برگشت یک‌ساعته در آخرین بررسی موتور سوم فعال است؛ صدور سیگنال ممنوع شد.",
+                "reason": "محافظ خستگی یک‌ساعته در جهت سیگنال مسدود یا داده آن نامعتبر است؛ صدور سیگنال ممنوع شد.",
             })
             continue
         if plan.get("status") == "invalidated":
