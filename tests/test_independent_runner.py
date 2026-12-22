@@ -2409,3 +2409,29 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Engine2MarketWindowPublicationTests(unittest.TestCase):
+    def test_closed_btc_gate_clears_retained_candidates_and_refreshes_menu(self):
+        context = {"generated_at": datetime.now(timezone.utc).isoformat(), "assets": {}}
+        raw_result = {
+            "btc_gate": {"active": False, "direction": "bullish",
+                         "rejection_reasons": ["btc_hourly_rsi_signal_misaligned_or_unknown"]},
+            "selected_top_20": [{"symbol": "PF_SHOULD_NOT_RETAIN"}],
+            "all_asset_evaluations": [], "universe_count": 0, "eligible_count": 0,
+            "selection_diagnostics": {},
+        }
+        with patch.object(runner, "load_json", side_effect=[(context, None), ({}, None)]), \
+             patch.object(runner, "engine1_snapshot_is_fresh", return_value=True), \
+             patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result), \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_merge_smc_candidate_retention") as retain, \
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh:
+            run_engine2_cycle("token", "owner/repo")
+        retain.assert_not_called()
+        self.assertEqual(save.call_count, 2)
+        published = save.call_args.args[1]
+        self.assertEqual(published["selected_top_20"], [])
+        self.assertEqual(published["active_candidates"], [])
+        self.assertFalse(published["btc_gate"]["active"])
+        refresh.assert_called_once()
