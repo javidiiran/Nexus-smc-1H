@@ -2184,7 +2184,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         live_cycle_gate = _engine3_live_market_window(market_client, btc_gate)
         if live_cycle_gate.get("allowed") is not True:
             reason = str(live_cycle_gate.get("reason") or "btc_live_market_window_closed")
-            document = _close_engine2_handoff_from_engine3(
+            document = _close_engine2_handoff(
                 document, token, repository, reason, live_cycle_gate,
             )
             state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
@@ -2317,7 +2317,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         previous_symbol = str(previous_window.get("symbol") or "").strip().upper()
         previous_direction = str(previous_window.get("direction") or "").strip().lower()
         # Older persisted windows may not carry identity fields; adopt them
-        # rather than discarding their still-live one-hour trigger basket.
+        # rather than discarding their still-live two-hour list-entry window.
         same_identity = (
             (not previous_symbol or previous_symbol == symbol)
             and (not previous_direction or previous_direction == direction)
