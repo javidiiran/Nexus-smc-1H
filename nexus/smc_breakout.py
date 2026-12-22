@@ -469,5 +469,17 @@ def recent_smc_box_touch_events(
     events: list[dict] = []
     first_index = max(0, len(candles) - max(1, int(lookback_bars)))
     build_all_smc_boxes(candles, touch_events=events, touch_from_index=first_index)
-    return sorted(events, key=lambda item: (item["candle_time"], item["creation_time"]))
+    # Engine 2 only needs to know whether any opposite-side box was touched
+    # after a candidate breakout. The latest contact per side is sufficient.
+    latest_by_direction: dict[str, dict] = {}
+    for event in events:
+        side = str(event.get("box_direction") or "")
+        previous = latest_by_direction.get(side)
+        if previous is None or (
+            int(event.get("candle_time") or 0), int(event.get("creation_time") or 0)
+        ) > (
+            int(previous.get("candle_time") or 0), int(previous.get("creation_time") or 0)
+        ):
+            latest_by_direction[side] = event
+    return sorted(latest_by_direction.values(), key=lambda item: item["candle_time"])
 
