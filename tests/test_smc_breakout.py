@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from nexus.smc_breakout import (
     Candle, OrderBlock, first_post_creation_breakout,
-    ob_price_bounds, latest_smc_breakout,
+    ob_price_bounds, latest_smc_breakout, scan_smc_symbol,
 )
 
 
@@ -54,6 +54,24 @@ class ScannerOneSMCPortTests(unittest.TestCase):
         self.assertEqual(event["direction"], "bearish")
         self.assertEqual(event["direction_raw"], "SELL")
         self.assertEqual(event["color"], "red")
+
+    def test_scanner1_coin_selector_prefers_nearest_breakout_boundary(self):
+        candles = [candle(i, 95) for i in range(205)]
+        candles[204] = candle(204, 103)
+        farther = OrderBlock(100, 90, 1, 0, 203)
+        nearer = OrderBlock(102, 92, 1, 1, 202)
+        with patch("nexus.smc_breakout.build_all_smc_boxes",
+                   return_value=[("internal", farther), ("swing", nearer)]):
+            event = scan_smc_symbol(candles, lookback=3, required_direction="BUY")
+        self.assertEqual(event["kind"], "swing")
+        self.assertEqual(event["distance"], 1.0)
+
+    def test_scanner1_coin_selector_rejects_breakout_older_than_three_closed_candles(self):
+        candles = [candle(i, 95) for i in range(205)]
+        candles[201] = candle(201, 105)
+        old_box = OrderBlock(100, 90, 1, 0, 200)
+        with patch("nexus.smc_breakout.build_all_smc_boxes", return_value=[("swing", old_box)]):
+            self.assertIsNone(scan_smc_symbol(candles, lookback=3, required_direction="BUY"))
 
 
 if __name__ == "__main__":
