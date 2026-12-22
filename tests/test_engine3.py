@@ -778,16 +778,16 @@ class EngineThreeTests(unittest.TestCase):
         provisional = {"status": "waiting_confirmation", "hourly_fatigue_guard": {
             "status": "healthy", "blocked": False,
         }}
-        with patch("nexus.engine3._plan_one_triggered", return_value=provisional) as build, \\
-             patch("nexus.engine3._closed_candles", side_effect=[h1, m15]), \\
-             patch("nexus.engine3._atr", return_value=1.0), \\
-             patch("nexus.engine3._recent_15m_protective_stop", return_value=(95.0, 95.25)), \\
-             patch("nexus.engine3._hourly_swing_levels", return_value=(None, {
-                 "tp1": 110.0, "tp2": 90.0,
-             })):
-            result = planner.rebuild_final_signal_setup({
-                "symbol": "PF_TESTUSD", "direction": "bullish",
-            }, 100.0)
+        with patch("nexus.engine3._plan_one_triggered", return_value=provisional) as build:
+            with patch("nexus.engine3._closed_candles", side_effect=[h1, m15]):
+                with patch("nexus.engine3._atr", return_value=1.0):
+                    with patch("nexus.engine3._recent_15m_protective_stop", return_value=(95.0, 95.25)):
+                        with patch("nexus.engine3._hourly_swing_levels", return_value=(None, {
+                            "tp1": 110.0, "tp2": 90.0,
+                        })):
+                            result = planner.rebuild_final_signal_setup({
+                                "symbol": "PF_TESTUSD", "direction": "bullish",
+                            }, 100.0)
         build.assert_called_once()
         self.assertEqual(build.call_args.kwargs["current_price"], 100.0)
         self.assertEqual(result["entry"], 100.0)
