@@ -136,7 +136,7 @@ class TelegramControllerTests(unittest.TestCase):
                 if call.args[0] == "sendMessage"]
         self.assertTrue(any("درخواست بازانتخاب کامل فهرست" in value for value in sent))
         confirmation = next(value for value in sent if "درخواست بازانتخاب کامل فهرست" in value)
-        self.assertIn("مرحله روند فقط اطلاعاتی است", confirmation)
+        self.assertIn("آخرین شکست معتبر SMC بیت\u200cکوین", confirmation)
         self.assertIn("روند یک‌ساعته BTC", confirmation)
 
     @patch("telegram_controller.requests.post")
@@ -307,6 +307,8 @@ class TelegramControllerTests(unittest.TestCase):
                            "regime_analysis": {"status": "ok", "timeframes": {"1h": {
                                "status": "ok", "direction": "bullish", "stage": "early",
                            }}},
+                           "smc_30m_latest_breakout": {"status": "ok", "direction": "bullish", "color": "green",
+                               "event": {"direction": "bullish", "color": "green"}},
                            "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.5}}},
                            "technical_rating": {"ratings": {tf: "BULLISH" for tf in ("5m","15m","30m","1h","4h","1d")}}},
                    "assets": {"PF_XAUTUSD": {"symbol": "PF_XAUTUSD", "last_price": 2600,
