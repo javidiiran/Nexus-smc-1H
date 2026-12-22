@@ -1,0 +1,39 @@
+name: NEXUS Engine 2 - 1H Swing Reach and Cross Study
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/engine2_swing_reach_cross_study.py"
+      - ".github/workflows/nexus-engine2-swing-reach-cross-study.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-engine2-swing-reach-cross-study
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Causal 1H swing reach and invalidation study
+        env:
+          REACH_CROSS_LOOKBACK_HOURS: "720"
+        run: python scripts/engine2_swing_reach_cross_study.py
+      - name: Upload reach and cross report
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-engine2-swing-reach-cross-30d
+          path: artifacts/engine2-swing-reach-cross/
+          if-no-files-found: error
+          retention-days: 30
