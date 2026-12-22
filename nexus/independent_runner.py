@@ -1106,9 +1106,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "selected_count": len(selected),
             "daily_priority_count": (raw_result.get("selection_diagnostics") or {}).get("daily_priority_count", 0),
             "six_hour_priority_count": (raw_result.get("selection_diagnostics") or {}).get("six_hour_priority_count", 0),
+            "remaining_smc_breakout_count": (raw_result.get("selection_diagnostics") or {}).get("remaining_smc_breakout_count", 0),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers. No prior trend, fatigue, zone-position, 1h/4h alignment, score, or incumbent-retention filters are applied. Engine 3 logic is unchanged.",
+        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; any remaining same-direction SMC breakouts fill open slots. No prior trend, fatigue, zone-position, 1h/4h alignment, score, or incumbent-retention filters are applied. Engine 3 logic is unchanged.",
         "automatic_telegram_report": "disabled",
     }
     save_json(
