@@ -1741,46 +1741,30 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Recheck BTC's latest closed 1H regime immediately before a final signal."""
+    """Recheck only BTC directional hourly fatigue; BTC direction is the 30m SMC handoff."""
     checked_at = utc_now().isoformat()
     try:
         now_ms = int(utc_now().timestamp() * 1000)
         raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
-        raw_4h = client.get_candles(BTC_SYMBOL, "4h", lookback_hours=960)
         closed_1h = _closed_candles(raw_1h, 3600, now_ms)
-        closed_4h = _closed_candles(raw_4h, 4 * 3600, now_ms)
         if len(closed_1h) < 80:
-            return {"allowed": False, "reason": "btc_1h_candles_unavailable", "checked_at": checked_at}
+            return {"allowed": False, "reason": "btc_hourly_fatigue_data_unavailable", "checked_at": checked_at}
         if now_ms - int(closed_1h[-1].get("time") or 0) > 2 * 3600 * 1000:
-            return {"allowed": False, "reason": "btc_1h_data_stale", "checked_at": checked_at}
-        from .btc_regime import analyze_btc_market_regime
-        from .fatigue_guard import evaluate_hourly_fatigue
+            return {"allowed": False, "reason": "btc_hourly_fatigue_data_stale", "checked_at": checked_at}
         fatigue = evaluate_hourly_fatigue(closed_1h, direction)
-        regime = analyze_btc_market_regime(
-            closed_1h, closed_4h, previous_accepted_direction=direction
-        )
-        hourly = (regime.get("timeframes") or {}).get("1h") or {}
-        btc_direction = hourly.get("direction", "unknown")
-        stage = hourly.get("stage", "unknown")
-        # As before, the final gate checks direction only; lifecycle stage is
-        # informational here because the candidate has already passed admission.
-        direction_confirmed = (
-            regime.get("status") == "ok" and hourly.get("status") == "ok"
-            and btc_direction == direction
-        )
-        fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
-        allowed = direction_confirmed and fatigue_ok
+        allowed = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
         reason = (
-            "btc_1h_directional_fatigue_data_unavailable" if fatigue.get("status") == "unknown"
-            else "btc_1h_directional_fatigue_blocked" if fatigue.get("blocked")
-            else "btc_1h_direction_confirmed" if direction_confirmed
-            else "btc_1h_direction_changed_or_unconfirmed"
+            "btc_hourly_fatigue_data_unavailable" if fatigue.get("status") == "unknown"
+            else "btc_hourly_fatigue_blocked" if fatigue.get("blocked")
+            else "btc_hourly_fatigue_clear"
         )
-        return {"allowed": allowed, "reason": reason, "btc_1h_direction": btc_direction,
-                "btc_1h_stage": stage, "hourly_fatigue_guard": fatigue,
-                "checked_at": checked_at}
+        return {
+            "allowed": allowed, "reason": reason, "btc_direction": direction,
+            "direction_source": "latest_BTC_30m_SMC_breakout",
+            "hourly_fatigue_guard": fatigue, "checked_at": checked_at,
+        }
     except Exception as exc:
-        return {"allowed": False, "reason": f"btc_final_check_failed:{type(exc).__name__}", "checked_at": checked_at}
+        return {"allowed": False, "reason": f"btc_fatigue_check_failed:{type(exc).__name__}", "checked_at": checked_at}
 
 
 def run_engine3_cycle(token: str, repository: str) -> None:
@@ -2054,14 +2038,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "deadline_seconds_from_15m_pass": 5400,
         }
         plan["entry_setup_confirmed"] = stage == "complete"
-        if plan.get("asset_1h_trend_aligned") is False:
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
-                         "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ تا تأیید هم‌جهتی، صدور سیگنال متوقف است."})
-        elif plan.get("asset_4h_trend_aligned") is False:
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
-                         "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ تأیید ورود متوقف است."})
-        elif stage == "waiting_15m":
-            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
+        if stage == "waiting_15m":            plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
                          "reason": "در انتظار تغییر رنگ میله‌های MACD در ۱۵ دقیقه با شرط خط صفر و ترتیب رنگ مخصوص جهت سیگنال."})
         elif stage == "waiting_5m":
             plan.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_color_transition",
@@ -2170,20 +2147,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "live_price": live_price, "swing_setup": dict(candidate.get("swing_setup") or {}),
             }
             continue
-        if plan.get("asset_1h_trend_aligned") is False:
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_asset_1h_trend_alignment",
-                "reason": "روند زنده یک‌ساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
-            })
-            continue
-        if plan.get("asset_4h_trend_aligned") is False:
-            plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_asset_4h_trend_alignment",
-                "reason": "روند چهارساعته ارز با جهت نامزد هم‌جهت نیست؛ صدور سیگنال مجاز نیست.",
-            })
-            continue
         # The ordered MACD sequence is already latched above; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto it.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
@@ -2220,8 +2183,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "تا پایان مهلت یک‌ساعته از صدور تکراری جلوگیری شد."
             )
             continue
-        # The current Engine 2 handoff is authoritative: its latest BTC
-        # 30m SMC breakout defines the permitted direction for this list.
+        # The current Engine 2 handoff is authoritative: latest BTC 30m SMC
+        # sets direction; a fresh BTC 1H fatigue check is an independent hard gate.
         if not bool(btc_gate.get("active")) or direction != handoff_btc_direction:
             plan["status"] = "waiting_confirmation"
             plan["signal_gate_status"] = "btc_30m_smc_direction_mismatch"
@@ -2229,12 +2192,44 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             plan["entry_setup_confirmed"] = False
             plan["reason"] = "جهت نامزد با آخرین شکست SMC نیم‌ساعته BTC در فهرست فعلی هم‌جهت نیست."
             continue
-        plan["btc_final_check"] = {
-            "allowed": True,
-            "reason": "latest_BTC_30m_SMC_breakout_permission",
-            "btc_direction": handoff_btc_direction,
-            "source_engine2_generated_at": document.get("generated_at"),
+        btc_check = _btc_final_signal_gate(planner.client, direction)
+        plan["btc_final_check"] = btc_check
+        if not btc_check.get("allowed"):
+            plan.update({
+                "status": "blocked_fatigue" if "fatigue" in str(btc_check.get("reason")) else "waiting_confirmation",
+                "signal_gate_status": "btc_hourly_fatigue_guard_blocked",
+                "plan_status": "btc_hourly_fatigue_guard_blocked",
+                "reason": "محافظ خستگی یک‌ساعته BTC در جهت سیگنال عبور را تأیید نکرد؛ سیگنال صادر نشد.",
+            })
+            continue
+        # Once the three ordered MACD filters pass, rebuild the complete
+        # structural setup from fresh candles with the current live price as entry.
+        fresh_setup = planner.rebuild_final_signal_setup(candidate, live_price)
+        if fresh_setup.get("status") in ("blocked_fatigue", "blocked_fatigue_data", "insufficient_data", "data_fetch_failed", "live_price_unavailable"):
+            plan.update({
+                "status": "blocked_fatigue" if "fatigue" in str(fresh_setup.get("status")) else "waiting_confirmation",
+                "signal_gate_status": "final_live_setup_rebuild_failed",
+                "plan_status": "final_live_setup_rebuild_failed",
+                "reason": fresh_setup.get("reason") or "بازسازی تازه ستاپ در قیمت فعلی کامل نشد.",
+            })
+            continue
+        for key in (
+            "entry", "planned_entry", "entry_zone", "planned_entry_zone",
+            "current_reference_price", "stop_loss", "stop_structure_timeframe",
+            "stop_structure_level_15m", "stop_atr_buffer_15m", "stop_atr_15m",
+            "swing_low_15m", "swing_high_15m", "targets", "target_timeframe",
+            "risk_distance", "risk_pct_price", "risk_reward",
+            "final_setup_rebuilt_at", "final_setup_rebuild_source",
+        ):
+            if key in fresh_setup:
+                plan[key] = fresh_setup[key]
+        plan["final_setup_rebuild"] = {
+            "status": fresh_setup.get("status"),
+            "entry_price": fresh_setup.get("entry"),
+            "rebuilt_at": fresh_setup.get("final_setup_rebuilt_at"),
+            "source": fresh_setup.get("final_setup_rebuild_source"),
         }
+        plan["hourly_fatigue_guard"] = fresh_setup.get("hourly_fatigue_guard") or plan.get("hourly_fatigue_guard") or {}
         # Entry geometry is diagnostic only: a formed setup with all technical
         # confirmations and both asset/BTC fatigue plus direction gates passed must issue a signal even
         # when a protective stop or structural target cannot be calculated.
@@ -2255,8 +2250,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if not geometry.get("valid"):
             plan["entry_geometry_note"] = geometry.get("reason") or "سطوح ساختاری معتبر نسبت به قیمت لحظه صدور کامل نبودند."
         plan["status"] = "setup_ready"
-        plan["signal_gate_status"] = "three_technical_confirmations_and_btc_1h_alignment"
-        plan["plan_status"] = "three_technical_confirmations_and_btc_1h_alignment"
+        plan["signal_gate_status"] = "three_ordered_macd_filters_and_btc_30m_smc_permission_plus_fatigue_clear"
+        plan["plan_status"] = "three_ordered_macd_filters_and_btc_30m_smc_permission_plus_fatigue_clear"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         signal_issued_at = utc_now()
