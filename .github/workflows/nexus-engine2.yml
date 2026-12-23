@@ -1,6 +1,13 @@
 name: NEXUS Engine 2 - BTC Regime and Candidate Selection
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "nexus/engine2.py"
+      - "nexus/engine3.py"
+      - "nexus/independent_runner.py"
+      - ".github/workflows/nexus-engine2.yml"
   workflow_dispatch:
     inputs:
       force_reselect:
@@ -15,7 +22,7 @@ permissions:
 
 concurrency:
   group: nexus-engine2-independent
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   engine2:
