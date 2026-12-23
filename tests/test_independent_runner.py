@@ -28,6 +28,7 @@ from nexus.independent_runner import (
     _candidate_swing_box_status,
     _signal_key,
     _signal_cooldown_active,
+    _symbol_cooldown_active,
     _pending_event_is_current_candidate,
     _is_final_signal_resolution,
     _dispatch_engine2_refill,
@@ -555,6 +556,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
         events[0]["signal_at"] = (now - timedelta(hours=1)).isoformat()
         self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
         self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
+
+    def test_symbol_cooldown_survives_archive_clear_and_expires_after_one_hour(self):
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        cooldowns = {"PF_DUPUSD": (now - timedelta(minutes=59)).isoformat()}
+        self.assertTrue(_symbol_cooldown_active(cooldowns, "PF_DUPUSD", now))
+        self.assertFalse(_symbol_cooldown_active(cooldowns, "PF_OTHERUSD", now))
+        cooldowns["PF_DUPUSD"] = (now - timedelta(hours=1)).isoformat()
+        self.assertFalse(_symbol_cooldown_active(cooldowns, "PF_DUPUSD", now))
 
     def test_pending_signal_delivery_requires_exact_current_engine2_candidate(self):
         current = [{
