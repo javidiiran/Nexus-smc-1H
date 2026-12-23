@@ -29,6 +29,8 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Install Chromium for TradingView chart snapshots
+        run: python -m playwright install --with-deps chromium
       - name: Monitor candidates and emit automatic final signals
         run: python -m nexus.independent_runner --engine engine3
         env:
