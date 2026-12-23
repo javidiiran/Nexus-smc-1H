@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "193050439553-bd07730d2043",
+  "sent_at": "2026-12-23T19:30:50.439493+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "جزئیات PF_LPTUSD | پنج باکس آخر شکست SMC نیم‌ساعته | PF_LPTUSD",
+  "telegram_message_id": 1128,
+  "telegram_date": 1798054250,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/23/193050439553-bd07730d2043.image.PF_LPTUSD.png"
+}
