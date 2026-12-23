@@ -296,8 +296,13 @@ def render_asset_chart(
             return int(px0 + i * (px1 - px0) / max(count - 1, 1))
         # WT1 follows the original WT_X direction rule: rising = vivid green,
         # falling = vivid red. WT2 remains the SMA(4) signal line in orange.
+        direction = 0
         for i in range(1, len(wt1)):
-            color = (0, 255, 19) if wt1[i] > wt1[i - 1] else (255, 0, 0) if wt1[i] < wt1[i - 1] else (0, 255, 19)
+            if wt1[i] > wt1[i - 1]:
+                direction = 1
+            elif wt1[i] < wt1[i - 1]:
+                direction = -1
+            color = (0, 255, 19) if direction > 0 else (255, 0, 0) if direction < 0 else MUTED
             draw.line((x_at(i - 1, len(wt1)), wy(wt1[i - 1]),
                        x_at(i, len(wt1)), wy(wt1[i])), fill=color, width=5)
         signal_points = [(x_at(i, len(wt2)), wy(value)) for i, value in enumerate(wt2)]
