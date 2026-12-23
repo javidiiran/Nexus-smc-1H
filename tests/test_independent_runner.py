@@ -2678,6 +2678,10 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         self.assertEqual(updated["selected_top_20"][0]["last_price"], 100.1)
         self.assertEqual(updated["live_asset_revalidation"]["status"], "ok")
         self.assertEqual(updated["live_asset_revalidation"]["retained"], 1)
+        self.assertEqual(
+            updated["live_asset_revalidation"]["retained_by_persistence_below_new_quality_floor"], 1
+        )
+        self.assertEqual(updated["selection_diagnostics"]["live_retained_count"], 1)
         output.assert_not_called()
         ensure.assert_called_once_with("token", "owner/repo")
 

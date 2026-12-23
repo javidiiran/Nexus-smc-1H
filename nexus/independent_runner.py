@@ -1212,7 +1212,9 @@ def _merge_level_box_candidate_retention(
         candidate["retained"] = bool(retained or prior_same_id)
         candidate["last_selected_at"] = utc_now().isoformat()
         candidate["btc_direction"] = direction
-        candidate["retention_policy"] = "while_price_inside_original_1h_level_box"
+        candidate["retention_policy"] = (
+            "while_original_1h_box_contains_live_price_and_asset_1h_rsi_is_aligned_and_fatigue_is_healthy"
+        )
         return candidate
 
     for item in previous_candidates:
@@ -1476,6 +1478,19 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     if live_ids != current_ids or live_asset_diagnostics.get("status") != "ok":
         updated = dict(document)
         updated_at = utc_now().isoformat()
+        quality_override_count = sum(
+            1 for item in live_candidates
+            if (item.get("opportunity") or {}).get("quality_passed") is not True
+        )
+        live_asset_diagnostics = dict(live_asset_diagnostics)
+        live_asset_diagnostics["retained_by_persistence_below_new_quality_floor"] = quality_override_count
+        selection_diagnostics = dict(updated.get("selection_diagnostics") or {})
+        selection_diagnostics.update({
+            "live_revalidated_count": len(current),
+            "live_retained_count": len(live_candidates),
+            "live_rejected_count": len(current) - len(live_candidates),
+            "live_persistence_quality_override_count": quality_override_count,
+        })
         updated.update({
             "generated_at": updated_at,
             "selected_top_20": live_candidates,
@@ -1484,6 +1499,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             "candidate_count": len(live_candidates),
             "removed_outside_level_box_or_asset_gate_count": len(current) - len(live_candidates),
             "live_asset_revalidation": live_asset_diagnostics,
+            "selection_diagnostics": selection_diagnostics,
             "candidate_set_hash": _candidate_set_hash(live_candidates, gate),
         })
         save_json(
