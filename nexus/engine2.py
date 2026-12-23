@@ -149,10 +149,16 @@ def _classify_level_position(
         if direction == "bullish" else
         min(x.get("low", x.get("close", 0)) for x in recent) < zone_low - 0.15 * atr
     ))
-    # Asset admission is a location test only: once a valid box is identified,
-    # price must be inside it. Candle-turn and momentum clues are not extra gates.
+    # Once price has departed favorably, reject the first confirmed counter-direction
+    # candle; the ATR threshold remains a secondary guard for a deeper pullback.
+    counter_correction = bool(prior_favorable_departure and (
+        last_counter_directional or
+        (counter_move_atr >= MAX_COUNTER_MOVE_ATR and not last_directional)
+    ))
     if outside_favorable_edge:
         state, reason, eligible = "outside_allowed_level_box", "price_outside_1h_level_zone", False
+    elif counter_correction:
+        state, reason, eligible = "counter_correction", "directional_departure_already_correcting", False
     elif moving_toward:
         state, reason, eligible = "inside_box_directional_start", None, True
     else:
@@ -177,6 +183,105 @@ def _classify_level_position(
         "proximity_score": round(proximity_score, 3),
         "max_favorable_extension_atr": MAX_FAVORABLE_LEVEL_EXTENSION_ATR,
     }
+
+
+
+def _e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str, float | None]:
+    if len(candles) < period * 2 + 1:
+        return {"plus_di": None, "minus_di": None, "adx": None}
+    plus_dm, minus_dm, tr = [], [], []
+    for i in range(1, len(candles)):
+        c, p = candles[i], candles[i - 1]
+        up, down = c["high"] - p["high"], p["low"] - c["low"]
+        plus_dm.append(up if up > down and up > 0 else 0.0)
+        minus_dm.append(down if down > up and down > 0 else 0.0)
+        tr.append(max(c["high"] - c["low"], abs(c["high"] - p["close"]),
+                      abs(c["low"] - p["close"])))
+    ps, ms, ts = sum(plus_dm[:period]), sum(minus_dm[:period]), sum(tr[:period])
+    dx = []
+    for i in range(period, len(tr)):
+        ps += plus_dm[i] - ps / period
+        ms += minus_dm[i] - ms / period
+        ts += tr[i] - ts / period
+        pdi, mdi = (100 * ps / ts, 100 * ms / ts) if ts else (0.0, 0.0)
+        dx.append(100 * abs(pdi - mdi) / (pdi + mdi) if pdi + mdi else 0.0)
+    if len(dx) < period:
+        return {"plus_di": None, "minus_di": None, "adx": None}
+    adx = sum(dx[:period]) / period
+    for value in dx[period:]:
+        adx = (adx * (period - 1) + value) / period
+    return {
+        "plus_di": 100 * ps / ts if ts else 0.0,
+        "minus_di": 100 * ms / ts if ts else 0.0,
+        "adx": adx,
+    }
+
+
+def _e2_efficiency_ratio(closes: list[float], period: int = 14) -> float | None:
+    if len(closes) < period + 1:
+        return None
+    w = closes[-period-1:]
+    path = sum(abs(w[i] - w[i-1]) for i in range(1, len(w)))
+    return abs(w[-1] - w[0]) / path if path else 0.0
+
+
+def _e2_rsi(closes: list[float], period: int = 14) -> float | None:
+    if len(closes) <= period:
+        return None
+    changes = [closes[i] - closes[i-1] for i in range(1, len(closes))]
+    gains, losses = [max(x, 0.0) for x in changes], [max(-x, 0.0) for x in changes]
+    ag, al = sum(gains[:period]) / period, sum(losses[:period]) / period
+    for i in range(period, len(gains)):
+        ag = (ag * (period-1) + gains[i]) / period
+        al = (al * (period-1) + losses[i]) / period
+    return 100.0 if al == 0 and ag > 0 else 50.0 if al == 0 else 100 - 100/(1 + ag/al)
+
+
+def _ema(values: list[float], period: int) -> list[float]:
+    if len(values) < period:
+        return []
+    alpha = 2.0 / (period + 1.0)
+    value = sum(values[:period]) / period
+    result = [value]
+    for x in values[period:]:
+        value = alpha*x + (1-alpha)*value
+        result.append(value)
+    return result
+
+
+def _e2_macd(closes: list[float]) -> dict[str, float | None]:
+    if len(closes) < 35:
+        return {"line": None, "signal": None, "histogram": None, "histogram_previous": None}
+    fast, slow = _ema(closes, 12), _ema(closes, 26)
+    line = [a-b for a, b in zip(fast[-len(slow):], slow)]
+    sig = _ema(line, 9)
+    if not sig:
+        return {"line": None, "signal": None, "histogram": None, "histogram_previous": None}
+    return {"line": line[-1], "signal": sig[-1], "histogram": line[-1]-sig[-1],
+            "histogram_previous": line[-2]-sig[-2] if len(sig) > 1 else None}
+
+
+def _e2_cmf(candles: list[dict[str, Any]], period: int = 20) -> float | None:
+    rows = candles[-period:]
+    if len(rows) < period:
+        return None
+    volume_sum = sum(row.get("volume") or 0.0 for row in rows)
+    if volume_sum <= 0:
+        return None
+    flow = 0.0
+    for row in rows:
+        span = row["high"] - row["low"]
+        multiplier = ((2*row["close"] - row["high"] - row["low"]) / span) if span > 0 else 0.0
+        flow += multiplier * (row.get("volume") or 0.0)
+    return flow / volume_sum
+
+
+def _aligned(direction: str, plus: Any, minus: Any) -> bool | None:
+    p, m = _number(plus), _number(minus)
+    if p is None or m is None:
+        return None
+    return p > m if direction == "bullish" else m > p
+
 
 def _approx_volume_profile(candles: list[dict[str, Any]], bins_count: int = 48) -> dict[str, Any]:
     """OHLCV-distributed volume-at-price approximation; not trade-level VP."""
