@@ -3000,8 +3000,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 ),
             })
             continue
-        # Enforce the one-hour same-symbol + same-direction cooldown against
-        # the permanent archive, independent of candidate ID or source row.
+        # Enforce a one-hour cooldown for the symbol, independent of direction,
+        # candidate ID, source row, or archive-clearing operations.
         if (
             _signal_cooldown_active(archive_events, symbol, direction)
             or _symbol_cooldown_active(symbol_signal_cooldowns, symbol, now)
