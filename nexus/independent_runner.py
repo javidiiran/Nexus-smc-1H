@@ -1074,14 +1074,17 @@ def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> b
 
 
 def _signal_key(item: dict[str, Any]) -> str:
-    """Signal cooldown identity: one symbol and direction, independent of source row."""
-    return f"{str(item.get('symbol') or '').strip().upper()}|{item.get('direction', '')}"
+    """Signal cooldown identity: one symbol, regardless of direction or source row."""
+    return str(item.get("symbol") or "").strip().upper()
 
 
 def _signal_cooldown_active(events: list[dict[str, Any]], symbol: str,
-                            direction: str, now: datetime | None = None) -> bool:
+                            direction: str | None = None,
+                            now: datetime | None = None) -> bool:
+    """Block every direction for a symbol for 60 minutes after its last final signal."""
+    del direction  # Kept for call compatibility; cooldown is deliberately direction-agnostic.
     now = now or utc_now()
-    target = f"{str(symbol or '').strip().upper()}|{direction}"
+    target = str(symbol or "").strip().upper()
     for event in events:
         if _signal_key(event) != target:
             continue
@@ -2612,16 +2615,34 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # condition has closed or changed. Recheck live SMC, directional fatigue,
     # and RSI/signal alignment for each queued signal before Telegram delivery.
     allowed_pending_ids: set[str] = set()
+    current_candidate_keys = {
+        (
+            str(candidate.get("symbol") or "").strip().upper(),
+            str(candidate.get("direction") or "").strip().lower(),
+            str(candidate.get("candidate_id") or ""),
+        )
+        for candidate in candidates
+    }
     if btc_gate.get("active") is True and engine2_handoff_is_fresh(document):
         for pending_event in events:
             if pending_event.get("delivery_status") not in ("pending", "charts_pending"):
                 continue
             pending_direction = str(pending_event.get("direction") or "").lower()
+            pending_key = (
+                str(pending_event.get("symbol") or "").strip().upper(),
+                pending_direction,
+                str(pending_event.get("candidate_id") or ""),
+            )
+            # A queued signal may be delivered only while its exact candidate
+            # (symbol, direction and candidate_id) remains in Engine 2's current list.
+            if pending_key not in current_candidate_keys:
+                continue
             if pending_direction not in ("bullish", "bearish"):
                 continue
             pending_gate = _btc_final_signal_gate(market_client, pending_direction)
-            if pending_gate.get("allowed") is True:
-                allowed_pending_ids.add(str(pending_event.get("signal_id") or ""))
+            signal_id = str(pending_event.get("signal_id") or "")
+            if pending_gate.get("allowed") is True and signal_id:
+                allowed_pending_ids.add(signal_id)
     _deliver_pending_signal_events(
         events, token, repository, cleared_at=archive_cleared_at,
         allowed_signal_ids=allowed_pending_ids,
@@ -3150,7 +3171,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                    **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
                   token, repository, "Archive compact NEXUS final signals", compress=True)
         archive_events = latest_events
-        _deliver_pending_signal_events(events, token, repository, cleared_at=archive_cleared_at)
+        # Only the signals created from this current Engine 2 candidate batch
+        # may be delivered immediately; older queued signals must pass the
+        # current-list membership and live BTC checks above.
+        allowed_pending_ids.update(
+            str(event.get("signal_id") or "") for event in new_events
+            if str(event.get("signal_id") or "")
+        )
+        _deliver_pending_signal_events(
+            events, token, repository, cleared_at=archive_cleared_at,
+            allowed_signal_ids=allowed_pending_ids,
+        )
 
     # Resolve any candidate whose signal was already archived before this cycle.
     for candidate in candidates:
