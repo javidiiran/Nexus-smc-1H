@@ -513,6 +513,60 @@ def _historical_hourly_range_pct(asset: dict[str, Any], lookback: int = 168) -> 
     return values[len(values) // 2]
 
 
+def _hourly_structural_room_and_risk(
+    candles: list[dict[str, Any]], direction: str, entry: float, atr_pct: float | None,
+) -> dict[str, float | None]:
+    """Measure runway to the nearest intact confirmed 1H swing zone and risk to the opposite swing."""
+    if len(candles) < 12 or direction not in ("bullish", "bearish") or entry <= 0:
+        return {"target": None, "stop": None, "room_pct": None, "risk_pct": None, "reward_risk": None}
+    highs = [_number(row.get("high")) for row in candles[-96:]]
+    lows = [_number(row.get("low")) for row in candles[-96:]]
+    opens = [_number(row.get("open")) for row in candles[-96:]]
+    closes = [_number(row.get("close")) for row in candles[-96:]]
+    if any(value is None for series in (highs, lows, opens, closes) for value in series):
+        return {"target": None, "stop": None, "room_pct": None, "risk_pct": None, "reward_risk": None}
+    pivot_highs, pivot_lows = [], []
+    for i in range(2, len(candles[-96:]) - 2):
+        if highs[i] > max(highs[i-2:i]) and highs[i] >= max(highs[i+1:i+3]):
+            pivot_highs.append(i)
+        if lows[i] < min(lows[i-2:i]) and lows[i] <= min(lows[i+1:i+3]):
+            pivot_lows.append(i)
+    buffer = entry * max(0.0, float(atr_pct or 0.0)) / 100.0 * 0.25
+    if direction == "bullish":
+        target_levels = [
+            max(opens[i], closes[i]) for i in pivot_highs
+            if max(opens[i], closes[i]) > entry
+            and not any(closes[j] > highs[i] for j in range(i + 1, len(closes)))
+        ]
+        stop_levels = [
+            lows[i] - buffer for i in pivot_lows
+            if lows[i] < entry
+            and not any(closes[j] < lows[i] for j in range(i + 1, len(closes)))
+        ]
+        target = min(target_levels) if target_levels else None
+        stop = max(stop_levels) if stop_levels else None
+    else:
+        target_levels = [
+            min(opens[i], closes[i]) for i in pivot_lows
+            if min(opens[i], closes[i]) < entry
+            and not any(closes[j] < lows[i] for j in range(i + 1, len(closes)))
+        ]
+        stop_levels = [
+            highs[i] + buffer for i in pivot_highs
+            if highs[i] > entry
+            and not any(closes[j] > highs[i] for j in range(i + 1, len(closes)))
+        ]
+        target = max(target_levels) if target_levels else None
+        stop = min(stop_levels) if stop_levels else None
+    room_pct = abs(target - entry) / entry * 100.0 if target is not None else None
+    risk_pct = abs(entry - stop) / entry * 100.0 if stop is not None else None
+    reward_risk = room_pct / risk_pct if room_pct is not None and risk_pct and risk_pct > 0 else None
+    return {
+        "target": target, "stop": stop, "room_pct": room_pct,
+        "risk_pct": risk_pct, "reward_risk": reward_risk,
+    }
+
+
 def _nexus_12h_opportunity_score(
     asset: dict[str, Any], direction: str, zone: dict[str, Any],
     max_quote_volume: float, universe_median_range_pct: float | None,
@@ -574,46 +628,54 @@ def _nexus_12h_opportunity_score(
     target_space_score = 0.0
     unused_move_score = 0.0
     risk_reward_score = 0.0
-    if price and price > 0 and len(candles) >= 24:
-        if direction == "bullish":
-            levels = [_number(row.get("high")) for row in candles[-96:]]
-            targets = [x for x in levels if x is not None and x > price]
-            target = min(targets) if targets else None
-            prior_pivot = min((_number(row.get("low")) for row in candles[-24:-1]
-                               if _number(row.get("low")) is not None), default=None)
-        else:
-            levels = [_number(row.get("low")) for row in candles[-96:]]
-            targets = [x for x in levels if x is not None and x < price]
-            target = max(targets) if targets else None
-            prior_pivot = max((_number(row.get("high")) for row in candles[-24:-1]
-                               if _number(row.get("high")) is not None), default=None)
-        if target is not None:
-            room_pct = abs(target - price) / price * 100.0
-            target_space_score = 10.0 * _clamp(room_pct / max((atr_pct or 0.1) * 12.0, 0.1))
-            risk_pct = abs(price - prior_pivot) / price * 100.0 if prior_pivot else None
-            if risk_pct and risk_pct > 0:
-                risk_reward_score = 5.0 * _clamp((room_pct / risk_pct) / 3.0)
-        if prior_pivot is not None:
-            consumed_pct = abs(price - prior_pivot) / price * 100.0
-            remaining_pct = max(0.0, (atr_pct or 0.0) * 12.0 - consumed_pct)
-            unused_move_score = 5.0 * _clamp(remaining_pct / max((atr_pct or 0.1) * 8.0, 0.1))
+    structural = (
+        _hourly_structural_room_and_risk(candles, direction, price, atr_pct)
+        if price and price > 0 else
+        {"target": None, "stop": None, "room_pct": None, "risk_pct": None, "reward_risk": None}
+    )
+    room_pct = structural.get("room_pct")
+    reward_risk = structural.get("reward_risk")
+    expected_12h_range_pct = max(0.0, (atr_pct or 0.0) * 12.0)
+    if room_pct is not None and expected_12h_range_pct > 0:
+        target_space_score = 10.0 * _clamp(room_pct / expected_12h_range_pct)
+    if reward_risk is not None:
+        risk_reward_score = 5.0 * _clamp(reward_risk / 3.0)
+    prior_move_consumed_pct = _number(structural.get("risk_pct"))
+    if prior_move_consumed_pct is not None and expected_12h_range_pct > 0:
+        remaining_pct = max(0.0, expected_12h_range_pct - prior_move_consumed_pct)
+        unused_move_score = 5.0 * _clamp(remaining_pct / max(expected_12h_range_pct * 0.67, 0.1))
 
-    # Reward assets with room to move over 12h; penalize historically narrow
-    # movers relative to the eligible universe rather than rewarding past pumps.
+    # Reward contracts with room to move over the requested 12h horizon.
+    # The absolute 0.5% hourly-range reference prevents a uniformly quiet
+    # eligible universe from hiding historically narrow assets.
     range_pct = _historical_hourly_range_pct(asset, 168)
     expected_range_score = 0.0
     low_range_penalty = 0.0
     if range_pct is not None:
-        # Use a logarithmic 12h range response instead of a hard 6% cap.
-        # This preserves ranking differences among already-volatile contracts.
         expected_12h_range_pct = max(0.0, range_pct * 12.0)
         expected_range_score = 15.0 * _clamp(
             log1p(expected_12h_range_pct) / log1p(12.0)
         )
-        if universe_median_range_pct and universe_median_range_pct > 0 and range_pct < universe_median_range_pct:
-            low_range_penalty = 8.0 * _clamp(
-                (universe_median_range_pct - range_pct) / universe_median_range_pct
-            )
+        relative_penalty = (
+            8.0 * _clamp((universe_median_range_pct - range_pct) / universe_median_range_pct)
+            if universe_median_range_pct and universe_median_range_pct > 0 else 0.0
+        )
+        absolute_reference_hourly_range_pct = 0.5
+        absolute_penalty = 8.0 * _clamp(
+            (absolute_reference_hourly_range_pct - range_pct) / absolute_reference_hourly_range_pct
+        )
+        low_range_penalty = max(relative_penalty, absolute_penalty)
+
+    # A name only enters the ranked shortlist if there is both a meaningful
+    # structural runway and at least 1R to the nearest intact swing target.
+    # This is a conservative structural quality gate, not a probability claim.
+    minimum_structural_room_fraction_12h = 0.15
+    minimum_potential_reward_risk = 1.0
+    quality_passed = bool(
+        room_pct is not None and expected_12h_range_pct > 0
+        and room_pct >= expected_12h_range_pct * minimum_structural_room_fraction_12h
+        and reward_risk is not None and reward_risk >= minimum_potential_reward_risk
+    )
     quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
     liquidity_score = 5.0 * (
         _clamp(log1p(max(0.0, quote_volume)) / log1p(max_quote_volume))
@@ -630,6 +692,20 @@ def _nexus_12h_opportunity_score(
         "forward_opportunity_score": round(forward_score, 3),
         "historical_low_range_penalty": round(low_range_penalty, 3),
         "historical_hourly_range_pct": round(range_pct, 5) if range_pct is not None else None,
+        "quality_passed": quality_passed,
+        "quality_rejection_reasons": (
+            [] if quality_passed else
+            (["insufficient_12h_structural_room"] if room_pct is None or expected_12h_range_pct <= 0
+             or room_pct < expected_12h_range_pct * minimum_structural_room_fraction_12h else [])
+            + (["potential_reward_risk_below_1r"] if reward_risk is None or reward_risk < minimum_potential_reward_risk else [])
+        ),
+        "structural_target_price": round(float(structural["target"]), 10) if structural.get("target") is not None else None,
+        "structural_stop_price": round(float(structural["stop"]), 10) if structural.get("stop") is not None else None,
+        "structural_room_pct": round(float(room_pct), 5) if room_pct is not None else None,
+        "structural_risk_pct": round(float(structural["risk_pct"]), 5) if structural.get("risk_pct") is not None else None,
+        "potential_reward_risk": round(float(reward_risk), 4) if reward_risk is not None else None,
+        "minimum_structural_room_fraction_12h": minimum_structural_room_fraction_12h,
+        "minimum_potential_reward_risk": minimum_potential_reward_risk,
         "components": {
             "4h_structure": round(structure, 3), "adx": round(adx_score, 3),
             "efficiency_ratio": round(er_score, 3), "slope_acceleration": round(slope_score, 3),
@@ -829,8 +905,12 @@ class TrendIntelligenceEngine:
             )
             item["opportunity"] = score
             item["score"] = score["score"]
+        quality_eligible = [
+            item for item in eligible
+            if (item.get("opportunity") or {}).get("quality_passed") is True
+        ]
         selected = sorted(
-            eligible,
+            quality_eligible,
             key=lambda item: (
                 float(item.get("score") or 0.0),
                 float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
@@ -868,14 +948,19 @@ class TrendIntelligenceEngine:
                 "ranking_priority": ["uncalibrated_12h_forward_opportunity_score_descending", "forward_opportunity_score", "structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
-                "historical_low_range_penalty": "relative_to_current_eligible_universe_median_hourly_true_range",
+                "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
+                                  "minimum_potential_reward_risk": 1.0,
+                                  "description": "Require intact confirmed 1H swing target with at least 15% of estimated 12h range and >=1R structural reward/risk."},
+                "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
                 "note": "All mandatory BTC, 1H box, asset RSI and fatigue gates remain unchanged. The asset 15m SMC breakout selection gate is not used. Daily/6h mover quotas and past-return ranking are removed. The 12h score is an uncalibrated opportunity ranking, not a statistical probability. No fixed expiry is applied; candidate persistence is determined by the original 1H level box and required asset gates.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
             "selection_diagnostics": {
                 "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
-                "eligible_count": len(eligible), "rejection_counts": rejection_counts,
+                "eligible_count": len(eligible), "opportunity_quality_passed_count": len(quality_eligible),
+                "opportunity_quality_rejected_count": len(eligible) - len(quality_eligible),
+                "rejection_counts": rejection_counts,
                 "support_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_support" and x.get("eligible")),
                 "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_resistance" and x.get("eligible")),
                 "selection_cap": MAX_CANDIDATES,

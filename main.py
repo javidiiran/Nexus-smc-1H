@@ -66,12 +66,8 @@ def format_asset_summary(
     """Canonical row: direction, markers, symbol, score, fatigue, daily/hourly change and six TR-ALL dots."""
     direction = item.get("direction")
     circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
-    # Gold = top 10 direction-aligned 24H movers; purple = top 10
-    # direction-aligned 6H movers. Both may appear beside the direction circle.
-    priority_badges = (
-        ("🟡" if item.get("daily_mover_top10_aligned") else "")
-        + ("🟣" if item.get("six_hour_mover_top10_aligned") else "")
-    )
+    # Daily/6H mover priority badges were removed with the old quota ranking.
+    priority_badges = ""
     symbol = item.get("symbol", "نامشخص")
     hourly = item.get("hourly") or {}
     daily = item.get("daily") or {}
@@ -390,6 +386,8 @@ def build_entry_report(
     hourly_direction = {"bullish": "صعودی", "bearish": "نزولی",
                         "neutral": "خنثی", "صعودی": "صعودی", "نزولی": "نزولی"}.get(
                             btc_hourly.get("direction"), "نامشخص")
+    btc_permission = (result.get("btc_gate") or {}).get("direction")
+    permission_label = {"bullish": "صعودی", "bearish": "نزولی"}.get(btc_permission, "بسته/نامشخص")
     lines = build_market_context_header(market_context, six_tf, result.get("btc_gate")) + [
         "🎯 NEXUS FUTURES | موتور سوم: ستاپ معاملاتی همه نامزدها",
         f"زمان محاسبه و به‌روزرسانی ستاپ‌ها (تهران): {result.get('checked_at_tehran') or tehran_timestamp(result.get('checked_at'))}",
@@ -485,7 +483,8 @@ def build_entry_report(
         )
         lines.append(
             f"جهت سیگنال: {signal_direction} ({side}) | "
-            f"جهت مجاز BTC: {hourly_direction} | مرحله روند BTC: {_btc_report_stage(btc_hourly)}"
+            f"جهت مجاز BTC از SMC 30M: {permission_label} | "
+            f"روند Model B یک‌ساعته BTC: {hourly_direction} | مرحله: {_btc_report_stage(btc_hourly)}"
         )
         lines.append(f"وضعیت: {status_labels.get(status, 'در حال پایش')}")
         planned_entry = plan.get("planned_entry", plan.get("entry"))

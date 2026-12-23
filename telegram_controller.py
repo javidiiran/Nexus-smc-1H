@@ -144,13 +144,12 @@ def send_asset_chart_photos(
     images, failures = fetch_asset_charts(unique)
     available = [symbol for symbol in unique if images.get(symbol)]
     upload_failures: dict[str, str] = {}
+    final_markup = reply_markup if reply_markup is not None else (keyboard() if include_menu else None)
     for index, symbol in enumerate(available):
         payload = images[symbol]
         data = {"chat_id": CHAT_ID, "caption": f"{title} | {symbol}"}
-        if not failures and not upload_failures and index == len(available) - 1:
-            final_markup = reply_markup if reply_markup is not None else (keyboard() if include_menu else None)
-            if final_markup is not None:
-                data["reply_markup"] = json.dumps(final_markup, ensure_ascii=False)
+        if final_markup is not None and not failures and not upload_failures and index == len(available) - 1:
+            data["reply_markup"] = json.dumps(final_markup, ensure_ascii=False)
         try:
             response = requests.post(
                 f"{API}/bot{BOT_TOKEN}/sendPhoto",
@@ -176,9 +175,15 @@ def send_asset_chart_photos(
     all_failures = {**failures, **upload_failures}
     if all_failures:
         failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
-        send_report("⚠️ برای بعضی ارزها تصویر ارسال نشد؛ گزارش در چرخه بعدی قابل بررسی است:\n" + failed_text)
+        send_report(
+            "⚠️ برای بعضی ارزها تصویر ارسال نشد؛ گزارش در چرخه بعدی قابل بررسی است:\n" + failed_text,
+            include_menu=False, reply_markup=final_markup,
+        )
     elif not available and unique:
-        send_report("⚠️ برای ارزهای گزارش تصویری قابل ارسال ساخته نشد.")
+        send_report(
+            "⚠️ برای ارزهای گزارش تصویری قابل ارسال ساخته نشد.",
+            include_menu=False, reply_markup=final_markup,
+        )
 
 def send_report(text: str, include_menu: bool = True, reply_markup: dict[str, Any] | None = None) -> None:
     """Send a complete report in Telegram-safe chunks, attaching controls to its final part."""
@@ -416,7 +421,7 @@ def send_current_assets_report() -> None:
                 btc.get("smc_30m_latest_breakout") or {},
             ),
             *breakout_lines(
-                "آخرین شکست SMC پانزده‌دقیقه‌ای بیت‌کوین",
+                "آخرین شکست SMC نیم‌ساعتهٔ بیت‌کوین",
                 btc.get("smc_15m_latest_breakout") or {},
             ),
         ])
@@ -731,9 +736,16 @@ def send_top20_candidates() -> None:
     for item in candidates:
         lines.append(format_asset_summary(item))
     chart_symbols = [str(item.get("symbol") or "").upper() for item in candidates if item.get("symbol")]
-    send_report("\n".join(lines), include_menu=False, reply_markup=asset_buttons(chart_symbols))
+    send_report("\n".join(lines), include_menu=False)
+    # Controls belong to the final report part, not the text preceding the BTC chart.
+    combined_markup = {
+        "inline_keyboard": asset_buttons(chart_symbols)["inline_keyboard"] + keyboard()["inline_keyboard"]
+    }
     # BTC stays visible in every list; other charts are fetched only after a coin button is pressed.
-    send_asset_chart_photos(["PF_XBTUSD"], "لیست ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر SMC پانزده‌دقیقه‌ای", include_menu=False)
+    send_asset_chart_photos(
+        ["PF_XBTUSD"], "لیست ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست SMC نیم‌ساعته",
+        include_menu=False, reply_markup=combined_markup,
+    )
 
 
 def _tehran_report_time(value: Any) -> str:
@@ -772,7 +784,7 @@ def send_asset_detail(symbol: str) -> None:
             "btc_gate": status.get("btc_gate"), "checked_at": status.get("checked_at"),
         }
         send_report(build_entry_report(result, market_context=context))
-    send_asset_chart_photos([symbol], f"جزئیات {symbol} | پنج باکس آخر SMC پانزده‌دقیقه‌ای", include_menu=True)
+    send_asset_chart_photos([symbol], f"جزئیات {symbol} | پنج باکس آخر شکست SMC نیم‌ساعته", include_menu=True)
 
 
 def send_entry_points_report() -> None:
@@ -1221,7 +1233,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم از آخرین snapshot موتور اول استفاده می‌کند و فقط اگر داده‌ها تازه باشند، فهرست را از ابتدا امتیازدهی و بازسازی می‌کند؛ در صورت قدیمی یا نامعتبر بودن snapshot، انتخاب متوقف می‌شود. تنها مجوز انتخاب جدید، آخرین شکست معتبر SMC بیت‌کوین در تایم‌فریم ۳۰ دقیقه است؛ شکست سبز مجوز BUY و شکست قرمز مجوز SELL می‌دهد. هر ارز فقط با شکست باکس SMC پانزده‌دقیقه در سه کندل بسته‌شده اخیر و در جهت مجاز وارد فهرست می‌شود. اولویت با ده ارز برتر تغییر روزانه در جهت سیگنال و سپس ده ارز برتر شش‌ساعته در جهت سیگنال است؛ اگر ظرفیت باقی بماند سایر شکست‌های هم‌جهت تکمیل می‌شوند. فیلتر روند یک‌ساعته/چهارساعته، خستگی و موقعیت قیمت داخل باکس برای انتخاب موتور دوم اعمال نمی‌شود. موتور سوم برای همه نامزدهای باقی‌مانده برنامه اولیه ورود/حدضرر/اهداف را محاسبه می‌کند؛ سپس با تریگر بسته‌شده ۱۵ دقیقه، تأیید ۵ دقیقه، هم‌جهتی روند یک‌دقیقه و تأیید نهایی جهت یک‌ساعته BTC، سیگنال را با قیمت لحظه‌ای بازار همان زمان صادر می‌کند و منتظر لمس محدوده Limit نمی‌ماند.",
+                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از هر اسکن، مجوز زندهٔ BTC را دوباره می‌سنجد: شکست معتبر SMC نیم‌ساعته، RSI یک‌ساعته در سمت درست خط سیگنال و نبود خستگی یک‌ساعته. در صورت بسته‌بودن هر شرط یا قدیمی‌بودن داده، اسکن بازار و ساخت فهرست انجام نمی‌شود. شرط لازم هر ارز، قرارداشتن قیمت در باکس اصلی حمایت یک‌ساعته برای BUY یا مقاومت یک‌ساعته برای SELL، هم‌جهتی RSI یک‌ساعته و عبور از محافظ خستگی است. نامزد تا وقتی در باکس اصلی و شرایط لازم بماند در فهرست پایدار می‌ماند؛ محدودیت زمانی دو ساعته یا سهمیهٔ روزانه/شش‌ساعته وجود ندارد. رتبه‌بندی با امتیاز فرصت حرکت ۱۲ساعته انجام می‌شود و در صورت نبود کیفیت کافی، فهرست می‌تواند خالی یا کمتر از ۲۰ ارز باشد. موتور سوم ستاپ و سطوح را برای نامزدها محاسبه می‌کند؛ صدور سیگنال به تأیید هم‌زمان MACD در ۱۵M، ۵M و ۱M، کنترل زندهٔ باکس/RSI/خستگی ارز، مجوز زندهٔ BTC و حد ضرر ۱۵M و هدف ساختاری ۱H معتبر نیاز دارد. هیچ سفارشی اجرا نمی‌شود.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":

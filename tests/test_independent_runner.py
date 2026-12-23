@@ -2411,7 +2411,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 self.assertFalse(_send_signal_chart_images(event))
         self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD"])
         self.assertEqual(post.call_count, 2)
-        send.assert_not_called()
+        send.assert_called_once()
+        self.assertTrue(send.call_args.kwargs.get("include_menu"))
+        self.assertIn("تصاویر سیگنال", send.call_args.args[0])
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.telegram_charts.fetch_asset_charts")

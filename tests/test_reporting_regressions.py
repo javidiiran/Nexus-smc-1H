@@ -1,9 +1,36 @@
 import unittest
 
-from main import build_entry_report, build_market_context_header, build_market_state_change_report, build_telegram_report, format_market_asset_summary
+from main import build_entry_report, build_market_context_header, build_market_state_change_report, build_telegram_report, format_market_asset_summary, format_asset_summary
 
 
 class ReportingRegressionTests(unittest.TestCase):
+    def test_legacy_daily_and_six_hour_priority_badges_are_not_rendered(self):
+        line = format_asset_summary({
+            "symbol": "PF_TESTUSD", "direction": "bearish",
+            "daily_mover_top10_aligned": True,
+            "six_hour_mover_top10_aligned": True,
+            "daily_return_24h_pct": -1.0,
+            "hourly": {"return_1h_pct": -0.5},
+            "technical_rating": {"ratings": {}},
+        })
+        self.assertIn("🔴 PF_TESTUSD", line)
+        self.assertNotIn("🟡", line)
+        self.assertNotIn("🟣", line)
+
+    def test_entry_report_distinguishes_smc_permission_from_model_b_trend(self):
+        report = build_entry_report({
+            "plans": [{
+                "symbol": "PF_TESTUSD", "direction": "bearish",
+                "status": "waiting_confirmation",
+                "15m_trigger": {}, "5m_alignment": {}, "1m_macd_alignment": {},
+            }],
+            "btc_gate": {"active": True, "direction": "bearish", "timeframe": "30m"},
+        }, market_context={"btc": {"regime_analysis": {"timeframes": {
+            "1h": {"direction": "bullish", "stage": "developing"},
+        }}}})
+        self.assertIn("جهت مجاز BTC از SMC 30M: نزولی", report)
+        self.assertIn("روند Model B یک‌ساعته BTC: صعودی", report)
+
     def test_high_score_warning_is_embedded_once_in_engine2_report(self):
         ranked = {
             "generated_at": "2026-12-15T11:00:00Z",

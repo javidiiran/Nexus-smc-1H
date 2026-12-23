@@ -436,9 +436,10 @@ class TelegramControllerTests(unittest.TestCase):
         document = {"generated_at": stamp, "source_engine1_fresh": True, "source_engine1_generated_at": stamp}
         self.assertEqual(_load_matching_engine1_context(document), context)
 
+    @patch("telegram_controller.send_asset_chart_photos")
     @patch("telegram_controller.send_report")
     @patch("telegram_controller.github_get")
-    def test_top20_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send):
+    def test_top20_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send, charts):
         import base64
         import json
         candidates = [
@@ -501,6 +502,13 @@ class TelegramControllerTests(unittest.TestCase):
         coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN11USD" in line)
         self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
         self.assertIn("\n", report)
+        self.assertNotIn("reply_markup", send.call_args.kwargs)
+        final_controls = charts.call_args.kwargs["reply_markup"]["inline_keyboard"]
+        self.assertEqual(
+            final_controls[-len(keyboard()["inline_keyboard"]):],
+            keyboard()["inline_keyboard"],
+        )
+        self.assertIn("شکست SMC نیم‌ساعته", charts.call_args.args[1])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")

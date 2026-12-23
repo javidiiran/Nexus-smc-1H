@@ -834,15 +834,10 @@ class MarketIntelligenceEngine:
         # Re-evaluate BTC fatigue only after the latest SMC 30m direction is known.
         btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(btc1, btc_scan_direction)
         for sym, asset in assets.items():
-            # Asset direction field is compatibility metadata only; admission is
-            # exclusively the asset's confirmed 15m SMC breakout in BTC's direction.
-            for frame in ("1h", "4h"):
-                asset.setdefault("timeframes", {}).setdefault(frame, {})["direction"] = btc_scan_direction if btc_smc.get("direction") else "unknown"
-                asset["timeframes"][frame]["direction_fa"] = (
-                    "صعودی" if btc_scan_direction == "bullish" else
-                    "نزولی" if btc_scan_direction == "bearish" else "نامشخص"
-                )
-                asset["timeframes"][frame]["direction_source"] = "BTC_SMC_30m_permission"
+            # Preserve each asset's own Model B 1H/4H trend and stage metadata.
+            # BTC SMC permission is a separate market gate, never an asset trend.
+            asset["btc_smc_permission_direction"] = btc_scan_direction
+            asset["btc_smc_permission_source"] = "Scanner_1_SMC_30m_latest_breakout"
         # Model B is the sole source of BTC 1H/4H trend and stage reporting.
         # SMC 30m permission remains independent and must not overwrite Model B.
         regime_frames = btc_regime.get("timeframes") or {}

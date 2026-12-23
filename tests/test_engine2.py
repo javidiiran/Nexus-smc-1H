@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import TrendIntelligenceEngine, _hourly_swing_zone
+from nexus.engine2 import TrendIntelligenceEngine, _hourly_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score
 
 
 def hourly_candles(direction="bullish"):
@@ -68,8 +68,42 @@ class Engine2LevelSelectionTests(unittest.TestCase):
              patch("nexus.engine2._hourly_swing_zone",
                    return_value=zone or valid_zone(direction)), \
              patch("nexus.engine2._rsi_signal_pair", return_value=rsi), \
-             patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue):
+             patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue), \
+             patch("nexus.engine2._nexus_12h_opportunity_score", return_value={
+                 "score": 55.0, "score_type": "uncalibrated_12h_opportunity_score",
+                 "forward_opportunity_score": 30.0, "quality_passed": True,
+                 "components": {"structural_room": 5.0},
+             }):
             return TrendIntelligenceEngine().run(data)
+
+    def test_structural_opportunity_uses_confirmed_intact_swing_pivots(self):
+        closes = [
+            100, 99, 98, 97, 99, 102, 105, 108, 110, 108,
+            105, 102, 100, 98, 96, 95, 97, 99, 101, 103,
+            102, 101, 100, 100, 100, 100, 100, 100, 100, 100,
+        ]
+        rows = [{
+            "open": close, "high": close + 0.5, "low": close - 0.5,
+            "close": close, "volume": 1000.0,
+        } for close in closes]
+        buy = _hourly_structural_room_and_risk(rows, "bullish", 100.0, 0.5)
+        sell = _hourly_structural_room_and_risk(rows, "bearish", 100.0, 0.5)
+        self.assertIsNotNone(buy["target"])
+        self.assertIsNotNone(buy["stop"])
+        self.assertGreater(buy["target"], 100.0)
+        self.assertLess(buy["stop"], 100.0)
+        self.assertIsNotNone(sell["target"])
+        self.assertIsNotNone(sell["stop"])
+        self.assertLess(sell["target"], 100.0)
+        self.assertGreater(sell["stop"], 100.0)
+
+    def test_opportunity_quality_rejects_flat_history_without_structural_room(self):
+        row = asset("PF_FLAT")
+        result = _nexus_12h_opportunity_score(
+            row, "bullish", {"zone_score": 80.0}, 1000.0, 0.5
+        )
+        self.assertFalse(result["quality_passed"])
+        self.assertIn("insufficient_12h_structural_room", result["quality_rejection_reasons"])
 
     def test_asset_is_selected_without_any_15m_smc_breakout(self):
         result = self._run(context("bullish", {"PF_BUY": asset("PF_BUY")}))
@@ -118,6 +152,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                 "score": score, "score_type": "uncalibrated_12h_opportunity_score",
                 "forward_opportunity_score": score,
                 "components": {"structural_room": score / 2},
+                "quality_passed": True,
             }
         with patch("nexus.engine2._nexus_12h_opportunity_score", side_effect=scored):
             result = self._run(context("bullish", assets))

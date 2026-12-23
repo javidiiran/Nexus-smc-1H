@@ -1995,11 +1995,12 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     images, failures = fetch_asset_charts(remaining, level_ranges=level_ranges)
     available = [symbol for symbol in remaining if images.get(symbol)]
     upload_failures: dict[str, str] = {}
+    menu_attached = False
     for index, symbol in enumerate(available):
         payload = images[symbol]
         data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {signal_symbol} | {symbol}"}
-        # The keyboard stays on the last report part; if any upload fails, the
-        # final warning message below carries it instead.
+        # Put the menu on the last generated photo; a final fallback message
+        # handles the case where that photo cannot be uploaded.
         if not failures and not upload_failures and index == len(available) - 1:
             data["reply_markup"] = json.dumps(_telegram_inline_keyboard(), ensure_ascii=False)
         try:
@@ -2021,6 +2022,7 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
                 source="independent_runner",
             )
             if data.get("reply_markup") and telegram_result.get("message_id"):
+                menu_attached = True
                 try:
                     save_json(
                         "data/telegram_menu_state.json",
@@ -2043,6 +2045,15 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
             all_failures[signal_symbol] = "تصویر ارز سیگنال دریافت یا ارسال نشد"
         failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
         print("signal chart delivery remains pending: " + failed_text, flush=True)
+        if not menu_attached:
+            try:
+                send_telegram(
+                    "⚠️ بخشی از تصاویر سیگنال هنوز ارسال نشده است؛ ارسال تصویر در چرخه بعدی تکرار می‌شود.\n"
+                    + failed_text[:2500],
+                    include_menu=True,
+                )
+            except Exception as exc:
+                print(f"signal chart fallback menu failed: {type(exc).__name__}: {exc}", flush=True)
         return False
     if not available and remaining:
         print("signal chart delivery remains pending; chart generation will be retried.", flush=True)
@@ -2928,7 +2939,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "margin_loss_pct_at_recommended_leverage": geometry.get("margin_loss_pct_at_recommended_leverage"),
         })
         # Publish only levels that remain valid relative to the live entry.
-        # Missing SL/TP is diagnostic and must not veto an otherwise valid signal.
+        # The geometry validator above is a hard veto: no signal without a valid 15M stop and 1H target.
         plan["entry"] = live_price
         plan["live_entry_price"] = live_price
         plan["stop_loss"] = geometry.get("stop_loss")
