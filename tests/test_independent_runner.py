@@ -1974,13 +1974,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_duplicate_cooldown_blocks_same_symbol_direction_for_one_hour(
+    def test_duplicate_cooldown_blocks_opposite_direction_for_same_symbol_for_one_hour(
         self, planner_class, prices, confirmed, send, save
     ):
         now = datetime.now(timezone.utc)
         candidate = {
             "candidate_id": "cooldown-candidate", "symbol": "PF_TESTUSD",
-            "direction": "bullish", "expires_at": now.timestamp() + 3600,
+            "direction": "bearish", "expires_at": now.timestamp() + 3600,
         }
         planner_class.return_value.run.return_value = {"plans": [{
             "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
