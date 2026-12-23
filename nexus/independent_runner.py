@@ -2947,7 +2947,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_status = str(plan.get("status") or "unknown")
             signal_gate_reason = plan.get("reason") or "شرایط صدور سیگنال کامل نیست."
         candidate_window = candidate_windows.get(str(candidate.get("candidate_id") or "")) or {}
-        candidate_deadline = candidate.get("expires_at")
         published.update({
             "candidate_id": candidate.get("candidate_id"),
             "source_engine2_generated_at": document.get("generated_at"),
@@ -2981,10 +2980,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "technical_confirmations_complete": bool(plan.get("live_entry_confirmed")),
                 "live_market_entry_validated": False,
                 "live_entry_gate_required": False,
-                "candidate_expires_at": datetime.fromtimestamp(float(candidate_deadline), timezone.utc).isoformat()
-                    if isinstance(candidate_deadline, (int, float)) else None,
-                "candidate_seconds_remaining": max(0, int(float(candidate_deadline) - utc_now().timestamp()))
-                    if isinstance(candidate_deadline, (int, float)) else None,
+                "candidate_lifetime": "while_present_in_engine2_persistent_list",
             },
             "rank": candidate.get("rank"),
             "score": candidate.get("score"),
