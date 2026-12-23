@@ -47,9 +47,44 @@ from nexus.independent_runner import (
     engine2_handoff_is_fresh,
     live_entry_confirmed,
     run_engine3_cycle,
+    _reconcile_symbol_signal_cooldowns,
     supplement_missing_engine1_futures_data,
 )
 
+
+
+class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
+    def test_recent_archived_or_pending_signal_restores_one_hour_lock(self):
+        now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
+        records = [{"symbol": "PF_TESTUSD", "signal_id": "sig-1",
+                    "signal_at": (now - timedelta(minutes=20)).isoformat()}]
+        result = _reconcile_symbol_signal_cooldowns({}, records, now)
+        self.assertIn("PF_TESTUSD", result)
+        self.assertEqual(result["PF_TESTUSD"]["signal_id"], "sig-1")
+        self.assertAlmostEqual(result["PF_TESTUSD"]["until_ts"],
+                               (now + timedelta(minutes=40)).timestamp())
+
+    def test_expired_and_cleared_signal_records_do_not_restore_lock(self):
+        now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
+        records = [
+            {"symbol": "PF_OLDUSD", "signal_at": (now - timedelta(hours=2)).isoformat()},
+            {"symbol": "PF_CLEAREDUSD", "signal_at": (now - timedelta(minutes=10)).isoformat()},
+        ]
+        result = _reconcile_symbol_signal_cooldowns(
+            {}, records, now, cleared_at=(now - timedelta(minutes=5)).isoformat(),
+        )
+        self.assertEqual(result, {})
+
+    def test_keeps_the_longest_existing_or_recovered_cooldown(self):
+        now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
+        existing_until = now + timedelta(minutes=50)
+        records = [{"symbol": "PF_TESTUSD", "signal_at": (now - timedelta(minutes=20)).isoformat()}]
+        result = _reconcile_symbol_signal_cooldowns(
+            {"PF_TESTUSD": {"until_ts": existing_until.timestamp(), "signal_id": "later"}},
+            records, now,
+        )
+        self.assertEqual(result["PF_TESTUSD"]["signal_id"], "later")
+        self.assertAlmostEqual(result["PF_TESTUSD"]["until_ts"], existing_until.timestamp())
 
 
 class SMCSupportResistancePersistenceTests(unittest.TestCase):
