@@ -12,7 +12,7 @@ from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v8"
+SCHEMA_VERSION = "nexus.engine2.level-zone-selection.v9"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 MAX_HOURLY_CANDLE_AGE_MS = 3 * ONE_HOUR_MS
@@ -517,52 +517,31 @@ class TrendIntelligenceEngine:
             if is_eligible:
                 eligible.append(item)
 
-        def directional_rank(item: dict[str, Any], field: str) -> tuple[bool, float]:
-            value = _number(item.get(field))
+        def aligned_daily_return(item: dict[str, Any]) -> float:
+            value = _number(item.get("daily_return_24h_pct"))
             if value is None:
-                return False, float("-inf")
-            signed = value if direction == "bullish" else -value
-            return signed > 0, signed
+                return 0.0
+            return value if direction == "bullish" else -value
 
-        daily_order = sorted(
-            [x for x in eligible if directional_rank(x, "daily_return_24h_pct")[0]],
-            key=lambda x: directional_rank(x, "daily_return_24h_pct"), reverse=True,
-        )
-        daily_selected = daily_order[:10]
-        daily_keys = {x["source_key"] for x in daily_selected}
-        six_hour_order_all = sorted(
-            [x for x in eligible if directional_rank(x, "change_6h_pct")[0]],
-            key=lambda x: directional_rank(x, "change_6h_pct"), reverse=True,
-        )
-        six_hour_top10_keys = {x["source_key"] for x in six_hour_order_all[:10]}
-        daily_top10_keys = {x["source_key"] for x in daily_selected}
-        for item in evaluations:
-            item["daily_mover_top10_aligned"] = item["source_key"] in daily_top10_keys
-            item["six_hour_mover_top10_aligned"] = item["source_key"] in six_hour_top10_keys
-        six_hour_order = [x for x in six_hour_order_all if x["source_key"] not in daily_keys]
-        six_hour_selected = six_hour_order[:10]
-        selected = daily_selected + six_hour_selected
-        selected_keys = {x["source_key"] for x in selected}
-        fallback_order = sorted(
-            [x for x in eligible if x["source_key"] not in selected_keys],
-            key=lambda x: (
-                directional_rank(x, "daily_return_24h_pct")[1],
-                directional_rank(x, "change_6h_pct")[1],
-            ), reverse=True,
-        )
-        fallback_selected = fallback_order[:max(0, MAX_CANDIDATES - len(selected))]
-        selected.extend(fallback_selected)
+        # Nexus 1H ranking: first the strongest 24h move in the permitted
+        # direction, then the overall setup score. Six-hour return remains
+        # report context and never displaces a stronger daily candidate.
+        for item in eligible:
+            aligned_return = aligned_daily_return(item)
+            zone_score = float((item.get("swing_setup") or {}).get("zone_score") or 0.0)
+            item["score"] = round(max(0.0, aligned_return) * 2.0 + zone_score, 3)
+            item["selection_priority"] = "aligned_daily_return_then_overall_score"
+
+        selected = sorted(
+            eligible,
+            key=lambda item: (
+                aligned_daily_return(item),
+                float(item.get("score") or 0.0),
+            ),
+            reverse=True,
+        )[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["selection_priority"] = (
-                "daily_top10" if rank <= len(daily_selected) else
-                "six_hour_top10" if rank <= len(daily_selected) + len(six_hour_selected) else
-                "remaining_level_zone_candidates"
-            )
-            item["score"] = round(
-                max(0.0, directional_rank(item, "daily_return_24h_pct")[1]) * 2.0
-                + float((item.get("swing_setup") or {}).get("zone_score") or 0.0), 3
-            )
 
         rejection_counts = {
             reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
@@ -586,8 +565,8 @@ class TrendIntelligenceEngine:
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
                 "candidate_retention": "No fixed time limit. Retain while BTC window/direction remains valid and live price stays inside the candidate's original permitted 1H support/resistance box; remove on box exit.",
-                "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change", "remaining_eligible_level_candidates"],
-                "note": "The asset 15m SMC breakout selection gate is removed. Asset RSI/SMA9 alignment and own 1H fatigue checks remain mandatory. No 2-hour expiry is applied; candidate persistence is determined by the original 1H level box.",
+                "ranking_priority": ["hard_1h_support_resistance_box_eligibility", "aligned_daily_return_24h_desc", "overall_score_desc"],
+                "note": "A candidate must pass the original 1H support/resistance box, its own 1H RSI/SMA9 alignment and its own 1H fatigue check. Eligible candidates are ranked exactly in the Nexus 1H order: aligned 24h return first, overall score second. Six-hour return is informational only. Retention is governed by the original 1H box, not a timer.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
