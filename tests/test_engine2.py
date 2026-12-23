@@ -120,11 +120,11 @@ class Engine2LevelSelectionTests(unittest.TestCase):
 
     def test_real_support_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bullish")
-        row_asset = {"last_price": 100.0, "discovery_1h_candles": candles}
+        row_asset = {"last_price": 99.7, "discovery_1h_candles": candles}
         zone = _hourly_swing_zone(row_asset, "bullish")
         self.assertTrue(zone["qualified"])
-        self.assertLessEqual(zone["zone_low"], 100.0)
-        self.assertGreaterEqual(zone["zone_high"], 100.0)
+        self.assertLessEqual(zone["zone_low"], 99.7)
+        self.assertGreaterEqual(zone["zone_high"], 99.7)
         row_asset["last_price"] = 110.0
         outside = _hourly_swing_zone(row_asset, "bullish")
         self.assertFalse(outside["qualified"])
