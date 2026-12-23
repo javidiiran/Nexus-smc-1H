@@ -632,7 +632,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
             ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
-        ]):
+        ]), \\
+             patch("nexus.independent_runner._btc_final_signal_gate",
+                   return_value={"allowed": True, "btc_direction": "bullish"}), \\
+             patch("nexus.independent_runner.KrakenPublicClient"), \\
+             patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0)), \\
+             patch("nexus.independent_runner.evaluate_hourly_fatigue",
+                   return_value={"status": "healthy", "blocked": False, "score": 0}):
             run_engine2_cycle("token", "owner/repo")
         documents = [call.args[1] for call in save.call_args_list
                      if call.args[0] == "data/engine2_candidates.json"]
@@ -846,9 +852,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
                 "late_or_extended": False, "range_like": False,
             }},
-            "assets": {"PF_EXITUSD": {"last_price": 100.0, "timeframes": {
-                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
-            }}},
+            "assets": {"PF_EXITUSD": _level_asset_fixture(now, 100.0)},
         }
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
