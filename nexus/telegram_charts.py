@@ -343,12 +343,15 @@ def render_asset_chart(
     for k in range(5):
         y = y0 + k * (y1 - y0) // 4
         draw.line((x0, y, x1, y), fill=GRID, width=1)
+    range_direction = str((level_range or {}).get("direction") or "").upper()
+    level_color = RED if range_direction == "SELL" else GREEN
+    level_label = "1H RESISTANCE BOX" if range_direction == "SELL" else "1H SUPPORT BOX"
     if has_level_range:
         range_top, range_bottom = py(range_high), py(range_low)
         shade = Image.new("RGBA", image.size, (0, 0, 0, 0))
         shade_draw = ImageDraw.Draw(shade)
         shade_draw.rectangle((x0, range_top, x1, range_bottom),
-                             fill=(42, 205, 220, 28))
+                             fill=(*level_color, 34))
         image = Image.alpha_composite(image.convert("RGBA"), shade).convert("RGB")
         draw = ImageDraw.Draw(image)
 
@@ -391,14 +394,14 @@ def render_asset_chart(
 
     if has_level_range:
         range_top, range_bottom = py(range_high), py(range_low)
-        draw.line((x0, range_top, x1, range_top), fill=LEVEL_RANGE, width=3)
-        draw.line((x0, range_bottom, x1, range_bottom), fill=LEVEL_RANGE, width=3)
-        side = str((level_range or {}).get("direction") or "").upper()
+        # A closed, direction-colored 1H supply/resistance or demand/support box.
+        draw.rectangle((x0, range_top, x1, range_bottom),
+                       outline=level_color, width=4)
         draw.text((x0 + 8, max(y0, range_top - 23)),
-                  f"ALLOWED {side} LEVEL RANGE | HIGH {range_high:.8g}",
-                  font=small_font, fill=LEVEL_RANGE)
+                  f"{level_label} | HIGH {range_high:.8g}",
+                  font=small_font, fill=level_color)
         draw.text((x0 + 8, min(y1 - 20, range_bottom + 4)),
-                  f"LOW {range_low:.8g}", font=small_font, fill=LEVEL_RANGE)
+                  f"LOW {range_low:.8g}", font=small_font, fill=level_color)
 
     # Draw up to the five newest confirmed 30m SMC first-close breakouts.
     # This is chart annotation only; it does not affect scanning or signals.
