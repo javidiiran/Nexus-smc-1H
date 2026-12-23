@@ -200,6 +200,51 @@ def parse_time(value: str | None) -> datetime | None:
         return None
 
 
+
+
+def _reconcile_symbol_signal_cooldowns(
+    cooldowns: dict[str, Any], event_records: list[dict[str, Any]],
+    now: datetime, cleared_at: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Recover active per-symbol cooldowns from persisted signal records."""
+    reconciled: dict[str, dict[str, Any]] = {}
+    for raw_symbol, record in (cooldowns or {}).items():
+        symbol = str(raw_symbol or "").strip().upper()
+        if not symbol or not isinstance(record, dict):
+            continue
+        try:
+            until_ts = float(record.get("until_ts", 0))
+        except (TypeError, ValueError, OverflowError):
+            until_ts = 0.0
+        if until_ts > now.timestamp():
+            reconciled[symbol] = dict(record)
+    cleared_time = parse_time(cleared_at)
+    for event in event_records or []:
+        if not isinstance(event, dict):
+            continue
+        symbol = str(event.get("symbol") or "").strip().upper()
+        signal_time = parse_time(event.get("signal_at"))
+        if not symbol or signal_time is None or (cleared_time and signal_time <= cleared_time):
+            continue
+        until_ts = signal_time.timestamp() + 60 * 60
+        if until_ts <= now.timestamp():
+            continue
+        current = reconciled.get(symbol) or {}
+        try:
+            current_until = float(current.get("until_ts", 0))
+        except (TypeError, ValueError, OverflowError):
+            current_until = 0.0
+        if until_ts > current_until:
+            reconciled[symbol] = {
+                "symbol": symbol,
+                "signal_id": str(event.get("signal_id") or current.get("signal_id") or ""),
+                "signal_at": signal_time.isoformat(),
+                "until_ts": until_ts,
+                "until": datetime.fromtimestamp(until_ts, tz=timezone.utc).isoformat(),
+                "recovered_from_signal_record": True,
+            }
+    return reconciled
+
 def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
     try:
         item = trigger or {}
@@ -2637,7 +2682,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         allowed_signal_ids=allowed_pending_ids,
     )
     resolved = state.get("resolved_candidates") or {}
-    symbol_signal_cooldowns = dict(state.get("symbol_signal_cooldowns") or {})
+    symbol_signal_cooldowns = _reconcile_symbol_signal_cooldowns(
+        dict(state.get("symbol_signal_cooldowns") or {}),
+        [*archive_events, *events], utc_now(), cleared_at=archive_cleared_at,
+    )
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
@@ -3109,6 +3157,19 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         }
 
     if new_events:
+        # Commit the symbol lock before any Telegram delivery. If a workflow is
+        # cancelled after sending but before its final state write, the next run
+        # can also reconstruct it from the queued/archive signal record.
+        pre_delivery_state = {
+            "schema_version": "nexus.engine3.state.v1",
+            "updated_at": utc_now().isoformat(),
+            "resolved_candidates": resolved,
+            "symbol_signal_cooldowns": symbol_signal_cooldowns,
+            "candidate_windows": candidate_windows,
+            "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
+        }
+        save_json(ENGINE3_STATE_PATH, pre_delivery_state, token, repository,
+                  "Persist NEXUS one-hour signal cooldown before Telegram delivery")
         events.extend(new_events)
         save_json(ENGINE3_PENDING_DELIVERY_PATH,
                   {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
