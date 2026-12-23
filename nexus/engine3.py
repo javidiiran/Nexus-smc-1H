@@ -800,7 +800,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
     # Fresh Engine 3 entry chain: strict MACD two-tip slope on
-    # closed candles only. Sequence latching and the one-hour deadline are
+    # closed candles only. Sequence latching and the two-hour deadline are
     # enforced by the runner; these functions only detect each timeframe event.
     trigger15 = _macd_two_tip_slope_filter(
         m15, direction, "15m", 
@@ -1340,7 +1340,7 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "simultaneous_15m_5m_1m", "trend_validation_timeframe": "No legacy market or asset trend-definition filters in Engine 3; only the BTC 30m SMC breakout permission is retained.",
-                "reversal_confirmation": "simultaneous_latest_two_closed_histogram_tips_slope_only: BUY_upward; SELL_downward; zero_line_position_ignored; same_cycle_confirmation_required_in_15M_5M_1M; histogram_colors_ignored; 60_minute_deadline_from_15M_SMC_breakout_close",
+                "reversal_confirmation": "simultaneous_latest_two_closed_histogram_tips_slope_only: BUY_upward; SELL_downward; zero_line_position_ignored; same_cycle_confirmation_required_in_15M_5M_1M; histogram_colors_ignored; 120_minute_deadline_from_first_engine2_list_entry",
                 "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
                 "entry_setups": ["15m_MACD_two_tip_slope", "5m_MACD_two_tip_slope", "1m_MACD_two_tip_slope"],
                 "entry_confluence_minimum": "All three current 15M, 5M and 1M MACD two-tip slopes must pass simultaneously, followed by the asset 1H fatigue guard; BTC 30m SMC breakout is the sole market-direction permission.",
