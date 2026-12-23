@@ -96,7 +96,10 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
             )
         self.assertEqual(len(selected), 1)
         self.assertTrue(selected[0]["retained"])
-        self.assertEqual(selected[0]["retention_policy"], "while_price_inside_original_1h_level_box")
+        self.assertEqual(
+            selected[0]["retention_policy"],
+            "while_original_1h_box_contains_live_price_and_asset_1h_rsi_is_aligned_and_fatigue_is_healthy",
+        )
         self.assertNotIn("retention_expires_at_ms", selected[0])
 
     def test_candidate_is_removed_immediately_when_price_exits_original_box(self):
