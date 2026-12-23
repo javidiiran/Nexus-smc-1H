@@ -85,7 +85,7 @@ class TelegramChartTests(unittest.TestCase):
         image_bytes = _tradingview_chart_png(
             candles(120, 65000.0), "PF_XBTUSD", width=640, height=180,
         )
-        self.assertTrue(image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        self.assertTrue(image_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (640, 180))
         self.assertEqual(image.format, "PNG")
