@@ -205,6 +205,19 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["technical_rating"], current_rating)
 
+    def test_fresh_recalculated_box_does_not_move_a_retained_candidate_boundary(self):
+        fresh = copy.deepcopy(self.candidate)
+        fresh["swing_setup"]["allowed_price_box_low"] = 99.0
+        fresh["swing_setup"]["allowed_price_box_high"] = 101.0
+        with patch.object(runner, "utc_now", return_value=self.now):
+            selected = _merge_level_box_candidate_retention(
+                [fresh], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(len(selected), 1)
+        self.assertTrue(selected[0]["retained"])
+        self.assertEqual(selected[0]["swing_setup"]["allowed_price_box_low"], 99.5)
+        self.assertEqual(selected[0]["swing_setup"]["allowed_price_box_high"], 100.5)
+
     def test_new_and_existing_same_zone_share_the_persistent_candidate(self):
         fresh = copy.deepcopy(self.candidate)
         with patch.object(runner, "utc_now", return_value=self.now):
