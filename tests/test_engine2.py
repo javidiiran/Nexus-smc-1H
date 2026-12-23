@@ -105,18 +105,29 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIn("asset_hourly_fatigue_blocked_or_unknown",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
-    def test_twenty_candidates_are_ranked_daily_then_six_hour(self):
+    def test_twenty_candidates_use_opportunity_score_not_daily_or_six_hour_quotas(self):
         assets = {
-            f"PF_A{i:02d}": asset(f"PF_A{i:02d}", float(i + 1), float(25 - i))
+            f"PF_A{i:02d}": asset(f"PF_A{i:02d}", float(25 - i), float(i))
             for i in range(25)
         }
-        result = self._run(context("bullish", assets))
+        for i, row in enumerate(assets.values()):
+            row["test_opportunity_score"] = float(i)
+        def scored(row_asset, direction, zone, max_volume, median_range):
+            score = row_asset["test_opportunity_score"]
+            return {
+                "score": score, "score_type": "uncalibrated_12h_opportunity_score",
+                "forward_opportunity_score": score,
+                "components": {"structural_room": score / 2},
+            }
+        with patch("nexus.engine2._nexus_12h_opportunity_score", side_effect=scored):
+            result = self._run(context("bullish", assets))
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 20)
-        self.assertEqual([x["symbol"] for x in selected[:10]],
-                         [f"PF_A{i:02d}" for i in range(24, 14, -1)])
-        self.assertEqual([x["symbol"] for x in selected[10:]],
-                         [f"PF_A{i:02d}" for i in range(10)])
+        self.assertEqual([x["symbol"] for x in selected],
+                         [f"PF_A{i:02d}" for i in range(24, 4, -1)])
+        self.assertEqual(selected[0]["score"], 24.0)
+        self.assertTrue(all(x["selection_priority"] == "12h_forward_opportunity_score"
+                            for x in selected))
 
     def test_real_support_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bullish")
