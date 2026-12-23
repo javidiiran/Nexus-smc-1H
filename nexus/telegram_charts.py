@@ -346,16 +346,17 @@ def render_asset_chart(
     range_direction = str((level_range or {}).get("direction") or "").upper()
     level_color = RED if range_direction == "SELL" else GREEN
     level_label = "1H RESISTANCE BOX" if range_direction == "SELL" else "1H SUPPORT BOX"
+    step = (x1 - x0) / len(h1)
+    level_box_start = max(x0, int(x1 - 15 * step))
     if has_level_range:
         range_top, range_bottom = py(range_high), py(range_low)
         shade = Image.new("RGBA", image.size, (0, 0, 0, 0))
         shade_draw = ImageDraw.Draw(shade)
-        shade_draw.rectangle((x0, range_top, x1, range_bottom),
+        shade_draw.rectangle((level_box_start, range_top, x1, range_bottom),
                              fill=(*level_color, 34))
         image = Image.alpha_composite(image.convert("RGBA"), shade).convert("RGB")
         draw = ImageDraw.Draw(image)
 
-    step = (x1 - x0) / len(h1)
     body_w = max(2, int(step * 0.58))
     for i, c in enumerate(h1):
         cx = int(x0 + (i + 0.5) * step)
@@ -395,9 +396,9 @@ def render_asset_chart(
     if has_level_range:
         range_top, range_bottom = py(range_high), py(range_low)
         # A closed, direction-colored 1H supply/resistance or demand/support box.
-        draw.rectangle((x0, range_top, x1, range_bottom),
+        draw.rectangle((level_box_start, range_top, x1, range_bottom),
                        outline=level_color, width=4)
-        draw.text((x0 + 8, max(y0, range_top - 23)),
+        draw.text((level_box_start + 8, max(y0, range_top - 23)),
                   f"{level_label} | HIGH {range_high:.8g}",
                   font=small_font, fill=level_color)
         draw.text((x0 + 8, min(y1 - 20, range_bottom + 4)),
@@ -442,7 +443,9 @@ def render_asset_chart(
             left, right = right, left
         top_box = py(min(event["high"], pmax))
         bottom_box = py(max(event["low"], pmin))
-        right_edge = max(left + 4, right)
+        # SMC zones have a fixed 10-visible-candle horizontal length;
+        # their vertical height remains the exact high/low price range.
+        right_edge = min(x1, max(left + 4, int(left + 10 * step)))
         # Render the actual SMC order-block zone directly over price candles:
         # a fully closed rectangle, colored by the confirmed breakout side.
         # No text label or detached marker substitutes for the price box.
