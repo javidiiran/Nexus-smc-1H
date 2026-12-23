@@ -1214,37 +1214,25 @@ def _merge_level_box_candidate_retention(
             return None
         return value if direction == "bullish" else -value
 
-    daily_order = sorted(
-        [x for x in candidates if signed(x, "daily_return_24h_pct") is not None
-         and signed(x, "daily_return_24h_pct") > 0],
-        key=lambda x: signed(x, "daily_return_24h_pct"), reverse=True,
-    )
-    daily_selected = daily_order[:10]
-    daily_symbols = {x["symbol"] for x in daily_selected}
-    six_hour_order = sorted(
-        [x for x in candidates if x["symbol"] not in daily_symbols
-         and signed(x, "change_6h_pct") is not None and signed(x, "change_6h_pct") > 0],
-        key=lambda x: signed(x, "change_6h_pct"), reverse=True,
-    )
-    six_hour_selected = six_hour_order[:10]
-    selected = daily_selected + six_hour_selected
-    selected_symbols = {x["symbol"] for x in selected}
-    fallback = sorted(
-        [x for x in candidates if x["symbol"] not in selected_symbols],
-        key=lambda x: (
-            signed(x, "daily_return_24h_pct") if signed(x, "daily_return_24h_pct") is not None else float("-inf"),
-            signed(x, "change_6h_pct") if signed(x, "change_6h_pct") is not None else float("-inf"),
-        ), reverse=True,
-    )
-    selected.extend(fallback[:max(0, MAX_ACTIVE_CANDIDATES - len(selected))])
+    # Match Nexus 1H: sort the complete eligible pool by aligned 24h return,
+    # then by the overall setup score. Six-hour momentum is display-only.
+    for item in candidates:
+        aligned_daily = signed(item, "daily_return_24h_pct")
+        zone_score = _number((item.get("swing_setup") or {}).get("zone_score")) or 0.0
+        item["score"] = round(max(0.0, aligned_daily or 0.0) * 2.0 + zone_score, 3)
+        item["selection_priority"] = "aligned_daily_return_then_overall_score"
+    selected = sorted(
+        candidates,
+        key=lambda item: (
+            signed(item, "daily_return_24h_pct")
+            if signed(item, "daily_return_24h_pct") is not None else float("-inf"),
+            _number(item.get("score")) or 0.0,
+        ),
+        reverse=True,
+    )[:MAX_ACTIVE_CANDIDATES]
     for rank, item in enumerate(selected, 1):
         item["rank"] = rank
-        item["selection_priority"] = (
-            "daily_top10" if rank <= len(daily_selected) else
-            "six_hour_top10" if rank <= len(daily_selected) + len(six_hour_selected) else
-            "remaining_level_zone_candidates"
-        )
-    return selected[:MAX_ACTIVE_CANDIDATES]
+    return selected
 
 
 def _set_engine2_workflow_output(has_candidates: bool) -> None:
