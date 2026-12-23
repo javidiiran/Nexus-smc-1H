@@ -2609,14 +2609,21 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # condition has closed or changed. Recheck live SMC, directional fatigue,
     # and RSI/signal alignment for each queued signal before Telegram delivery.
     allowed_pending_ids: set[str] = set()
-    if btc_gate.get("active") is True and engine2_handoff_is_fresh(document):
+    latest_handoff_for_delivery, _ = load_json(ENGINE2_PATH, token, repository, default={})
+    latest_handoff_for_delivery = latest_handoff_for_delivery if isinstance(latest_handoff_for_delivery, dict) else {}
+    latest_gate_for_delivery = latest_handoff_for_delivery.get("btc_gate") or {}
+    latest_candidates_for_delivery = (
+        list(latest_handoff_for_delivery.get("selected_top_20") or [])
+        if latest_gate_for_delivery.get("active") is True else []
+    )
+    if latest_gate_for_delivery.get("active") is True and engine2_handoff_is_fresh(latest_handoff_for_delivery):
         for pending_event in events:
             if pending_event.get("delivery_status") not in ("pending", "charts_pending"):
                 continue
             pending_direction = str(pending_event.get("direction") or "").lower()
-            # A queued signal may be delivered only while its exact candidate
-            # (symbol, direction and candidate_id) remains in Engine 2's current list.
-            if not _pending_event_is_current_candidate(pending_event, candidates):
+            # Delivery is authorized only by the newest Engine 2 snapshot, not
+            # the candidate list captured when this Engine 3 cycle began.
+            if not _pending_event_is_current_candidate(pending_event, latest_candidates_for_delivery):
                 continue
             if pending_direction not in ("bullish", "bearish"):
                 continue
@@ -2812,18 +2819,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "1m_passed": bool(trigger1.get("confirmed")),
         }
         plan["macd_sequence_stage"] = "complete" if all_passed else "waiting_simultaneous"
-        plan["macd_sequence_deadline_at"] = None
-        plan["macd_sequence_remaining_seconds"] = None
-        plan["trigger_window_policy"] = {
-            "15m_filter": "only the latest two closed histogram tips; BUY rising, SELL falling; zero-line position ignored",
-            "5m_filter": "only the latest two closed histogram tips; BUY rising, SELL falling; zero-line position ignored",
-            "1m_filter": "only the latest two closed histogram tips; BUY rising, SELL falling; zero-line position ignored",
-            "simultaneous": True,
-            "no_lookback_pair_search": True,
-            "no_zero_line_condition": True,
-            "policy_version": "macd_latest_two_tips_slope_simultaneous_v3",
-            "candidate_lifetime": "while_present_in_engine2_persistent_list",
-        }
         plan["entry_setup_confirmed"] = all_passed
         if all_passed:
             plan.update({
@@ -2854,11 +2849,31 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     )
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
+    # Re-read Engine 2 immediately before final issuance to close the race where
+    # its list changes while Engine 3 is fetching candles and building plans.
+    latest_handoff_for_issuance, _ = load_json(ENGINE2_PATH, token, repository, default={})
+    latest_handoff_for_issuance = latest_handoff_for_issuance if isinstance(latest_handoff_for_issuance, dict) else {}
+    latest_gate_for_issuance = latest_handoff_for_issuance.get("btc_gate") or {}
+    latest_candidates_for_issuance = (
+        list(latest_handoff_for_issuance.get("selected_top_20") or [])
+        if latest_gate_for_issuance.get("active") is True else []
+    )
     new_events = []
     for candidate, plan in zip(candidates, result.get("plans") or []):
         symbol = str(plan.get("symbol") or "")
         candidate_id = str(candidate.get("candidate_id") or "")
         if not candidate_id:
+            continue
+        if (
+            latest_gate_for_issuance.get("active") is not True
+            or not engine2_handoff_is_fresh(latest_handoff_for_issuance)
+            or not _pending_event_is_current_candidate({
+                "symbol": symbol, "direction": candidate.get("direction"),
+                "candidate_id": candidate_id,
+            }, latest_candidates_for_issuance)
+        ):
+            plan["signal_gate_status"] = "candidate_not_in_latest_engine2_list"
+            plan["reason"] = "این ارز در آخرین فهرست معتبر موتور دوم حضور ندارد؛ صدور سیگنال انجام نشد."
             continue
         candidate_window = candidate_windows.get(candidate_id) or {}
         if plan.get("direction") != candidate.get("direction"):
