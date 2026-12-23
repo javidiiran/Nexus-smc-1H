@@ -41,7 +41,7 @@ def _hourly_candles_fresh(candles: list[dict[str, Any]], now_ms: int) -> bool:
 
 
 def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return validated, deduplicated and contiguous closed 1H OHLCV from Engine 1."""
+    """Validated, deduplicated and contiguous closed 1H OHLCV supplied by Engine 1."""
     raw = asset.get("discovery_1h_candles")
     if not isinstance(raw, list):
         return []
