@@ -1515,7 +1515,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"resolved_candidates": {}, "candidate_windows": {}}, "state"),
         ]):
             with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                    run_engine3_cycle("token", "owner/repo")
+                        run_engine3_cycle("token", "owner/repo")
         send.assert_not_called()
         statuses = [call.args[1] for call in save.call_args_list
                     if call.args[0] == "data/engine3_status.json"]
@@ -1920,7 +1920,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                    run_engine3_cycle("token", "owner/repo")
+                        run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         prices.assert_called_once()
         btc_gate.assert_called_once()
@@ -1975,7 +1975,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                    run_engine3_cycle("token", "owner/repo")
+                        run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         prices.assert_called_once()
         btc_gate.assert_called_once()
@@ -2055,7 +2055,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     save_options.append((path, kwargs))
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                    run_engine3_cycle("token", "owner/repo")
+                        run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         send.assert_called_once()
         initial_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
@@ -2185,7 +2185,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                    run_engine3_cycle("token", "owner/repo")
+                        run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         self.assertEqual(btc_permission_check.call_count, 2)
         send.assert_called_once()
@@ -2379,7 +2379,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                 with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                    run_engine3_cycle("token", "owner/repo")
+                        run_engine3_cycle("token", "owner/repo")
         statuses = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = statuses[-1]["plans"][0]
         self.assertTrue(plan["condition_status"]["15m_trigger"])
