@@ -599,6 +599,7 @@ def render_asset_chart(
     def tradingview_panel(
         top: int, bottom: int, title: str,
         candles_for_chart: list[dict[str, Any]], chart_symbol: str,
+        candles_for_wt: list[dict[str, Any]],
     ) -> None:
         draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
         draw.text((48, top - 4), title, font=label_font, fill=TEXT)
@@ -612,7 +613,8 @@ def render_asset_chart(
         chart_image = Image.open(BytesIO(chart_bytes)).convert("RGB")
         image.paste(chart_image, (45, top + 34))
 
-        wt1_all, wt2_all = _wavetrend_pair(_valid(candles_for_chart))
+        # Calculate WT_X from the full available 1H history, then display only 20 bars.
+        wt1_all, wt2_all = _wavetrend_pair(_valid(candles_for_wt))
         wt1, wt2 = wt1_all[-20:], wt2_all[-20:]
         osc_left, osc_right = 62, WIDTH - 42
         osc_top, osc_bottom = top + 158, bottom - 12
@@ -652,7 +654,8 @@ def render_asset_chart(
     )
     if not is_btc:
         tradingview_panel(
-            1520, 1755, f"{symbol}  •  TREND VIEW 1H  •  LAST 20 CANDLES", h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], symbol,
+            1520, 1755, f"{symbol}  •  TREND VIEW 1H  •  LAST 20 CANDLES",
+            h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], symbol, h1_all,
         )
     else:
         # Keep the BTC RSI gate panel; never duplicate another asset's chart here.
