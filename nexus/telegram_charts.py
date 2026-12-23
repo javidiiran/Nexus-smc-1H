@@ -17,6 +17,8 @@ from .smc_breakout import (
 
 WIDTH, HEIGHT = 1200, 1740
 BTC_SYMBOL = "PF_XBTUSD"
+LEVEL_BOX_CANDLES = 15
+SMC_BOX_CANDLES = 10
 BG = (13, 19, 30)
 PANEL = (20, 29, 43)
 GRID = (48, 61, 78)
@@ -347,7 +349,7 @@ def render_asset_chart(
     level_color = RED if range_direction == "SELL" else GREEN
     level_label = "1H RESISTANCE BOX" if range_direction == "SELL" else "1H SUPPORT BOX"
     step = (x1 - x0) / len(h1)
-    level_box_start = max(x0, int(x1 - 15 * step))
+    level_box_start = max(x0, int(x1 - LEVEL_BOX_CANDLES * step))
     if has_level_range:
         range_top, range_bottom = py(range_high), py(range_low)
         shade = Image.new("RGBA", image.size, (0, 0, 0, 0))
@@ -445,7 +447,7 @@ def render_asset_chart(
         bottom_box = py(max(event["low"], pmin))
         # SMC zones have a fixed 10-visible-candle horizontal length;
         # their vertical height remains the exact high/low price range.
-        right_edge = min(x1, max(left + 4, int(left + 10 * step)))
+        right_edge = min(x1, max(left + 4, int(left + SMC_BOX_CANDLES * step)))
         # Render the actual SMC order-block zone directly over price candles:
         # a fully closed rectangle, colored by the confirmed breakout side.
         # No text label or detached marker substitutes for the price box.
