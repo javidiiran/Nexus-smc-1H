@@ -91,6 +91,10 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual(image.format, "PNG")
         self.assertEqual(image.mode, "RGB")
 
+    def test_tradingview_renderer_rejects_fewer_than_120_closed_candles(self):
+        with self.assertRaises(ValueError):
+            _tradingview_chart_png(candles(119), "PF_TESTUSD")
+
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(ValueError):
             render_asset_chart("PF_TESTUSD", candles(10), candles(10), candles(10))
