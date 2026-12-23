@@ -1695,7 +1695,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         prices.assert_called_once()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["status"], "waiting_confirmation")
+        # A delivered final signal five minutes ago must remain in the
+        # per-symbol one-hour cooldown even while its archived facts are shown.
+        self.assertEqual(plan["status"], "cooldown")
         self.assertEqual(plan["entry"], 100.0)
         self.assertEqual(plan["live_entry_price"], 100.0)
         self.assertEqual(plan["stop_loss"], 98.0)
