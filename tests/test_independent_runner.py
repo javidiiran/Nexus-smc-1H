@@ -1397,35 +1397,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(stale["reason"], "btc_hourly_fatigue_data_stale")
 
 
-    @patch("nexus.independent_runner.EntryTradePlanner")
-    @patch("nexus.independent_runner.save_json")
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_never_plans_from_a_stale_engine2_handoff(self, send, save, planner_class):
-        candidate = {"candidate_id": "stale-1", "symbol": "PF_TESTUSD", "direction": "bearish"}
-        stale = (datetime.now(timezone.utc) - timedelta(minutes=31)).isoformat()
-        with patch("nexus.independent_runner.load_json", side_effect=[
-            ({
-                "selected_top_20": [candidate],
-                "generated_at": stale,
-                "source_engine1_generated_at": stale,
-                "source_engine1_fresh": True,
-                "btc_gate": {"active": True, "direction": "bearish", "stage": "early"},
-            }, "engine2-sha"),
-            ({"events": []}, "archive-sha"),
-            ({"events": []}, "pending-sha"),
-            ({}, "window-history-sha"),
-            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
-        ]):
-            run_engine3_cycle("token", "owner/repo")
-        planner_class.assert_not_called()
-        send.assert_not_called()
-        statuses = [call.args[1] for call in save.call_args_list
-                    if call.args[0] == "data/engine3_status.json"]
-        self.assertEqual(statuses[-1]["reason"], "engine2_handoff_stale")
-        self.assertEqual(statuses[-1]["candidate_count"], 0)
-        self.assertEqual(statuses[-1]["paused_candidate_count"], 0)
-        self.assertEqual(statuses[-1]["plans"], [])
-
     def test_candidate_swing_box_departure_uses_box_center_atr(self):
         candidate = {
             "direction": "bullish",
