@@ -132,6 +132,47 @@ def asset_buttons(symbols: list[str]) -> dict[str, Any]:
     return {"inline_keyboard": rows}
 
 
+def _chart_level_ranges_for_symbols(symbols: list[str]) -> dict[str, dict[str, Any]]:
+    """Resolve each chart's original immutable 1H support/resistance box."""
+    wanted = {str(symbol).upper() for symbol in symbols if symbol}
+    ranges: dict[str, dict[str, Any]] = {}
+    if not wanted:
+        return ranges
+    sources = (
+        ("data/engine2_candidates.json", ("selected_top_20", "active_candidates")),
+        ("data/engine3_status.json", ("plans",)),
+        ("data/engine3_signal_archive.json", ("events",)),
+    )
+    for path, collections in sources:
+        try:
+            document = github_read_json(path)
+        except Exception:
+            continue
+        for collection in collections:
+            for row in document.get(collection) or []:
+                if not isinstance(row, dict):
+                    continue
+                symbol = str(row.get("symbol") or "").upper()
+                if symbol not in wanted:
+                    continue
+                candidate = row.get("candidate") if isinstance(row.get("candidate"), dict) else {}
+                setup = row.get("swing_setup") or candidate.get("swing_setup") or {}
+                low = setup.get("allowed_price_box_low", setup.get("zone_low"))
+                high = setup.get("allowed_price_box_high", setup.get("zone_high"))
+                try:
+                    low, high = float(low), float(high)
+                except (TypeError, ValueError):
+                    continue
+                if not (0 < low < high):
+                    continue
+                direction = str(row.get("direction") or row.get("side") or "").lower()
+                ranges[symbol] = {
+                    "low": low, "high": high,
+                    "direction": "BUY" if direction in ("bullish", "buy", "long") else "SELL",
+                }
+    return ranges
+
+
 def send_asset_chart_photos(
     symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True,
     reply_markup: dict[str, Any] | None = None,
@@ -141,7 +182,8 @@ def send_asset_chart_photos(
         return
     from nexus.telegram_charts import fetch_asset_charts
     unique = list(dict.fromkeys(str(symbol).upper() for symbol in symbols if symbol))
-    images, failures = fetch_asset_charts(unique)
+    level_ranges = _chart_level_ranges_for_symbols(unique)
+    images, failures = fetch_asset_charts(unique, level_ranges=level_ranges)
     available = [symbol for symbol in unique if images.get(symbol)]
     upload_failures: dict[str, str] = {}
     final_markup = reply_markup if reply_markup is not None else (keyboard() if include_menu else None)
