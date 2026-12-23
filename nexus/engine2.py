@@ -620,6 +620,155 @@ def _nexus_1h_priority_score(asset: dict[str, Any], direction: str,
             "selection_evidence": [key for key, ok in (reversal.get("confirmations") or {}).items() if ok]}
 
 
+def _historical_hourly_range_pct(asset: dict[str, Any], lookback: int = 72) -> float | None:
+    """Median hourly true-range percentage over closed 1H candles."""
+    candles = _hourly_candles(asset)[-lookback:]
+    if len(candles) < 24:
+        return None
+    values = []
+    previous_close = None
+    for candle in candles:
+        close = _number(candle.get("close"))
+        high = _number(candle.get("high"))
+        low = _number(candle.get("low"))
+        if close is None or close <= 0 or high is None or low is None:
+            continue
+        true_range = high - low
+        if previous_close is not None:
+            true_range = max(true_range, abs(high - previous_close), abs(low - previous_close))
+        values.append(100.0 * true_range / close)
+        previous_close = close
+    if len(values) < 24:
+        return None
+    values.sort()
+    return values[len(values) // 2]
+
+
+def _nexus_12h_opportunity_score(
+    asset: dict[str, Any], direction: str, zone: dict[str, Any],
+    max_quote_volume: float, universe_median_range_pct: float | None,
+) -> dict[str, Any]:
+    """Rank already-qualified assets by trend quality and forward 12h opportunity.
+
+    This is an opportunity score, not a calibrated probability. Admission rules
+    remain exclusively in TrendIntelligenceEngine.run.
+    """
+    candles = _hourly_candles(asset)
+    closes = [float(row["close"]) for row in candles if _number(row.get("close")) is not None]
+    tfs = asset.get("timeframes") or {}
+    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
+    dmi = h1.get("dmi_adx14") or {}
+    adx = _number(dmi.get("adx")) or 0.0
+    er = _number(h1.get("efficiency_ratio_14")) or 0.0
+    h4_direction = str(h4.get("direction") or "").lower()
+    h4_score = _number(h4.get("trend_score")) or 0.0
+    structure = 10.0 if h4_direction == direction else 5.0 if h4_direction not in ("bullish", "bearish") else 0.0
+    adx_score = 7.0 * _clamp(adx / 40.0)
+    er_score = 7.0 * _clamp(er)
+    di_ok = _aligned(direction, dmi.get("plus_di"), dmi.get("minus_di"))
+    if di_ok is False:
+        adx_score *= 0.45
+    elif di_ok is None:
+        adx_score *= 0.7
+
+    # 1H directional slope and acceleration.
+    slope_score = 0.0
+    if len(closes) >= 13:
+        short_move = (closes[-1] / closes[-4] - 1.0) * (1 if direction == "bullish" else -1)
+        prior_move = (closes[-4] / closes[-7] - 1.0) * (1 if direction == "bullish" else -1)
+        slope_score = 6.0 * _clamp((short_move + max(0.0, short_move - prior_move)) / 0.025)
+    cmf = _e2_cmf(candles, 20)
+    cmf_score = 5.0 * _clamp(((cmf or 0.0) * (1 if direction == "bullish" else -1) + 0.15) / 0.30)
+
+    macd = _e2_macd(closes) if len(closes) >= 40 else {}
+    line, signal = _number(macd.get("line")), _number(macd.get("signal"))
+    atr_pct = _historical_hourly_range_pct(asset, 24)
+    macd_score = 0.0
+    if line is not None and signal is not None and atr_pct and atr_pct > 0:
+        gap_pct = abs(line - signal) / max(closes[-1], 1e-12) * 100.0
+        distance_atr = gap_pct / atr_pct
+        hist = _number(macd.get("histogram"))
+        hist_prev = _number(macd.get("histogram_previous"))
+        slope_ok = (hist is not None and hist_prev is not None and
+                    (hist > hist_prev if direction == "bullish" else hist < hist_prev))
+        pre_cross = (line < signal if direction == "bullish" else line > signal)
+        if pre_cross and slope_ok:
+            macd_score = 12.0 * _clamp(1.0 - distance_atr / 1.5)
+        elif not pre_cross and gap_pct <= atr_pct * 0.25:
+            macd_score = 7.0
+
+    reversal = _hourly_reversal(asset, direction, zone)
+    box_score = 8.0 * _clamp((_number(zone.get("zone_score")) or 0.0) / 100.0)
+    box_score *= 1.0 if reversal.get("qualified") else 0.55
+
+    price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
+    target_space_score = 0.0
+    unused_move_score = 0.0
+    risk_reward_score = 0.0
+    if price and price > 0 and len(candles) >= 24:
+        if direction == "bullish":
+            levels = [_number(row.get("high")) for row in candles[-96:]]
+            targets = [x for x in levels if x is not None and x > price]
+            target = min(targets) if targets else None
+            prior_pivot = min((_number(row.get("low")) for row in candles[-24:-1]
+                               if _number(row.get("low")) is not None), default=None)
+        else:
+            levels = [_number(row.get("low")) for row in candles[-96:]]
+            targets = [x for x in levels if x is not None and x < price]
+            target = max(targets) if targets else None
+            prior_pivot = max((_number(row.get("high")) for row in candles[-24:-1]
+                               if _number(row.get("high")) is not None), default=None)
+        if target is not None:
+            room_pct = abs(target - price) / price * 100.0
+            target_space_score = 10.0 * _clamp(room_pct / max((atr_pct or 0.1) * 12.0, 0.1))
+            risk_pct = abs(price - prior_pivot) / price * 100.0 if prior_pivot else None
+            if risk_pct and risk_pct > 0:
+                risk_reward_score = 5.0 * _clamp((room_pct / risk_pct) / 3.0)
+        if prior_pivot is not None:
+            consumed_pct = abs(price - prior_pivot) / price * 100.0
+            remaining_pct = max(0.0, (atr_pct or 0.0) * 12.0 - consumed_pct)
+            unused_move_score = 5.0 * _clamp(remaining_pct / max((atr_pct or 0.1) * 8.0, 0.1))
+
+    # Reward assets with room to move over 12h; penalize historically narrow
+    # movers relative to the eligible universe rather than rewarding past pumps.
+    range_pct = _historical_hourly_range_pct(asset, 72)
+    expected_range_score = 0.0
+    low_range_penalty = 0.0
+    if range_pct is not None:
+        expected_range_score = 15.0 * _clamp((range_pct * 12.0) / 6.0)
+        if universe_median_range_pct and universe_median_range_pct > 0 and range_pct < universe_median_range_pct:
+            low_range_penalty = 8.0 * _clamp(
+                (universe_median_range_pct - range_pct) / universe_median_range_pct
+            )
+    quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
+    liquidity_score = 5.0 * (
+        _clamp(log1p(max(0.0, quote_volume)) / log1p(max_quote_volume))
+        if quote_volume and max_quote_volume > 0 else 0.0
+    )
+    reversal_score = 5.0 * _clamp((reversal.get("confirmation_count") or 0) / 4.0)
+    trend_score = structure + adx_score + er_score + slope_score + cmf_score
+    forward_score = macd_score + box_score + target_space_score + unused_move_score + risk_reward_score + expected_range_score + liquidity_score + reversal_score
+    total = max(0.0, min(100.0, trend_score + forward_score - low_range_penalty))
+    return {
+        "score": round(total, 3),
+        "score_type": "uncalibrated_12h_opportunity_score",
+        "trend_quality_score": round(trend_score, 3),
+        "forward_opportunity_score": round(forward_score, 3),
+        "historical_low_range_penalty": round(low_range_penalty, 3),
+        "historical_hourly_range_pct": round(range_pct, 5) if range_pct is not None else None,
+        "components": {
+            "4h_structure": round(structure, 3), "adx": round(adx_score, 3),
+            "efficiency_ratio": round(er_score, 3), "slope_acceleration": round(slope_score, 3),
+            "volume_pressure_cmf": round(cmf_score, 3), "macd_pre_cross": round(macd_score, 3),
+            "1h_box_reaction": round(box_score, 3), "structural_room": round(target_space_score, 3),
+            "unused_move": round(unused_move_score, 3), "potential_reward_risk": round(risk_reward_score, 3),
+            "12h_range_capacity": round(expected_range_score, 3), "liquidity": round(liquidity_score, 3),
+            "turn_confirmation": round(reversal_score, 3),
+        },
+        "selection_priority": "12h_forward_opportunity_score_descending",
+    }
+
+
 class TrendIntelligenceEngine:
     """Engine 2: unchanged BTC permission window and 1H support/resistance asset selection."""
 
@@ -779,52 +928,45 @@ class TrendIntelligenceEngine:
             if is_eligible:
                 eligible.append(item)
 
-        def directional_rank(item: dict[str, Any], field: str) -> tuple[bool, float]:
-            value = _number(item.get(field))
-            if value is None:
-                return False, float("-inf")
-            signed = value if direction == "bullish" else -value
-            return signed > 0, signed
-
-        daily_order = sorted(
-            [x for x in eligible if directional_rank(x, "daily_return_24h_pct")[0]],
-            key=lambda x: directional_rank(x, "daily_return_24h_pct"), reverse=True,
+        # Rank every candidate that already passed all mandatory admission gates.
+        # No daily/6h mover quotas and no past-return leaderboard remain.
+        eligible_volumes = [
+            _historical_hourly_range_pct(item.get("_asset_source") or {}, 72)
+            for item in eligible
+        ]
+        valid_ranges = sorted(x for x in eligible_volumes if x is not None)
+        universe_median_range = (
+            valid_ranges[len(valid_ranges) // 2] if valid_ranges else None
         )
-        daily_selected = daily_order[:10]
-        daily_keys = {x["source_key"] for x in daily_selected}
-        six_hour_order_all = sorted(
-            [x for x in eligible if directional_rank(x, "change_6h_pct")[0]],
-            key=lambda x: directional_rank(x, "change_6h_pct"), reverse=True,
+        max_quote_volume = max(
+            (_number(item.get("quote_volume_24h")) or 0.0 for item in eligible),
+            default=0.0,
         )
-        six_hour_top10_keys = {x["source_key"] for x in six_hour_order_all[:10]}
-        daily_top10_keys = {x["source_key"] for x in daily_selected}
-        for item in evaluations:
-            item["daily_mover_top10_aligned"] = item["source_key"] in daily_top10_keys
-            item["six_hour_mover_top10_aligned"] = item["source_key"] in six_hour_top10_keys
-        six_hour_order = [x for x in six_hour_order_all if x["source_key"] not in daily_keys]
-        six_hour_selected = six_hour_order[:10]
-        selected = daily_selected + six_hour_selected
-        selected_keys = {x["source_key"] for x in selected}
-        fallback_order = sorted(
-            [x for x in eligible if x["source_key"] not in selected_keys],
-            key=lambda x: (
-                directional_rank(x, "daily_return_24h_pct")[1],
-                directional_rank(x, "change_6h_pct")[1],
-            ), reverse=True,
-        )
-        fallback_selected = fallback_order[:max(0, MAX_CANDIDATES - len(selected))]
-        selected.extend(fallback_selected)
+        asset_by_key = {
+            str(key): (value if isinstance(value, dict) else {})
+            for key, value in assets.items()
+        }
+        for item in eligible:
+            score = _nexus_12h_opportunity_score(
+                asset_by_key.get(item["source_key"], {}), direction,
+                item.get("discovery_setup", {}).get("zone") or {},
+                max_quote_volume, universe_median_range,
+            )
+            item["opportunity"] = score
+            item["score"] = score["score"]
+        selected = sorted(
+            eligible,
+            key=lambda item: (
+                float(item.get("score") or 0.0),
+                float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
+                float((item.get("opportunity") or {}).get("components", {}).get("structural_room") or 0.0),
+                float(item.get("quote_volume_24h") or 0.0),
+            ),
+            reverse=True,
+        )[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["selection_priority"] = (
-                "daily_top10" if rank <= len(daily_selected) else
-                "six_hour_top10" if rank <= len(daily_selected) + len(six_hour_selected) else
-                "remaining_level_zone_candidates"
-            )
-            item["score"] = round(
-                max(0.0, directional_rank(item, "daily_return_24h_pct")[1]) * 2.0
-                + float((item.get("swing_setup") or {}).get("zone_score") or 0.0), 3
-            )
+            item["selection_priority"] = "12h_forward_opportunity_score"
 
         rejection_counts = {
             reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
