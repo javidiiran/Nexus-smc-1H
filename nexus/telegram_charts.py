@@ -204,8 +204,88 @@ def _chart_candle_windows(
     candles_1h: list[dict[str, Any]], candles_30m: list[dict[str, Any]],
     candles_15m: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return the requested doubled chart windows: 300x1H, 240x30M and 50x15M."""
-    return _valid(candles_1h)[-300:], _valid(candles_30m)[-240:], _valid(candles_15m)[-50:]
+    """Return image windows: 120x1H, 240x30M and 50x15M."""
+    return _valid(candles_1h)[-120:], _valid(candles_30m)[-240:], _valid(candles_15m)[-50:]
+
+
+def _tradingview_chart_png(
+    candles: list[dict[str, Any]], symbol: str,
+    width: int = 1110, height: int = 127,
+) -> bytes:
+    """Render 120 closed Kraken Futures 1H candles with TradingView Lightweight Charts."""
+    sample = _valid(candles)[-120:]
+    bars = []
+    previous_time = None
+    for candle in sample:
+        stamp = _num(candle, "time")
+        if stamp is None:
+            continue
+        stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
+        if previous_time is not None and stamp <= previous_time:
+            continue
+        bars.append({
+            "time": stamp,
+            "open": float(_num(candle, "open")),
+            "high": float(_num(candle, "high")),
+            "low": float(_num(candle, "low")),
+            "close": float(_num(candle, "close")),
+        })
+        previous_time = stamp
+    if len(bars) < 2:
+        raise ValueError(f"کندل بسته‌شدهٔ کافی برای نمودار TradingView نماد {symbol} موجود نیست")
+
+    # Use TradingView's official open-source Lightweight Charts library. Data is
+    # supplied from Kraken Futures; the chart itself is rendered locally as PNG.
+    import json
+    from playwright.sync_api import sync_playwright
+
+    data = json.dumps(bars, separators=(",", ":"))
+    safe_symbol = json.dumps(str(symbol))
+    html = f"""<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+html,body{{margin:0;padding:0;width:{width}px;height:{height}px;overflow:hidden;background:#141d2b}}
+#chart{{position:relative;width:{width}px;height:{height}px;background:#141d2b}}
+#caption{{position:absolute;right:8px;top:3px;z-index:5;color:#91a0b3;
+font:10px Arial,sans-serif;background:rgba(20,29,43,.75);padding:2px 5px}}
+</style></head><body>
+<div id="chart"><div id="caption">TradingView Lightweight Charts™ · <span id="symbol"></span></div></div>
+<script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+window.__chartReady = false;
+const data = {data};
+document.getElementById("symbol").textContent = {safe_symbol};
+const chart = LightweightCharts.createChart(document.getElementById("chart"), {{
+  width: {width}, height: {height},
+  layout: {{ background: {{ color: "#141d2b" }}, textColor: "#91a0b3", fontFamily: "Arial" }},
+  grid: {{ vertLines: {{ color: "#303d4e" }}, horzLines: {{ color: "#303d4e" }} }},
+  rightPriceScale: {{ borderColor: "#303d4e" }},
+  timeScale: {{ borderColor: "#303d4e", timeVisible: true, secondsVisible: false,
+                rightOffset: 2, barSpacing: 7, minBarSpacing: 2 }},
+  crosshair: {{ vertLine: {{ color: "#60758b" }}, horzLine: {{ color: "#60758b" }} }},
+  handleScroll: false, handleScale: false
+}});
+const series = chart.addCandlestickSeries({{
+  upColor: "#2acd84", downColor: "#ef5b67",
+  borderUpColor: "#2acd84", borderDownColor: "#ef5b67",
+  wickUpColor: "#2acd84", wickDownColor: "#ef5b67"
+}});
+series.setData(data);
+chart.timeScale().fitContent();
+window.__chartReady = true;
+</script></body></html>"""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        try:
+            page = browser.new_page(
+                viewport={"width": width, "height": height},
+                device_scale_factor=1,
+            )
+            page.set_content(html, wait_until="load", timeout=45000)
+            page.wait_for_function("window.__chartReady === true", timeout=45000)
+            return page.locator("#chart").screenshot(type="png", timeout=15000)
+        finally:
+            browser.close()
 
 
 def render_asset_chart(
@@ -217,6 +297,7 @@ def render_asset_chart(
     """Render the existing panels, then 1H WaveTrend for BTC and the signal asset."""
     h1, m30, m15 = _chart_candle_windows(candles_1h, candles_30m, candles_15m)
     h1_all = _valid(candles_1h)
+    h1_calc = h1_all[-300:]  # Calculation history; only the last 120 bars are drawn.
     m30_all = _valid(candles_30m)[-240:]  # Keep enough history to detect the latest five SMC breaks.
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
@@ -228,14 +309,20 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "300 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
+    draw.text((44, 72), "120 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
     draw.rounded_rectangle((28, 108, WIDTH - 24, 620), radius=18, fill=PANEL)
     highs = [float(_num(c, "high")) for c in h1]
     lows = [float(_num(c, "low")) for c in h1]
-    log_upper, log_middle, log_lower, log_osc, log_signal = _log_regression_channel(h1)
+    log_upper, log_middle, log_lower, log_osc, log_signal = _log_regression_channel(h1_calc)
+    # Calculate the regression from the full required history, then draw only
+    # the values aligned with the 120 visible 1H candles.
+    log_upper, log_middle, log_lower, log_osc, log_signal = (
+        values[-len(h1):] for values in
+        (log_upper, log_middle, log_lower, log_osc, log_signal)
+    )
     pmin = min(lows + log_lower) if log_lower else min(lows)
     pmax = max(highs + log_upper) if log_upper else max(highs)
     range_low = _num(level_range or {}, "low")
@@ -277,7 +364,7 @@ def render_asset_chart(
     if len(log_upper) > 1:
         upper_points, middle_points, lower_points = [], [], []
         oscillator_points, signal_points = [], []
-        channel_offset = len(h1) - len(log_upper)
+        channel_offset = 0
         for i in range(len(log_upper)):
             cx = int(x0 + (channel_offset + i + 0.5) * step)
             upper_points.append((cx, py(log_upper[i])))
@@ -296,7 +383,7 @@ def render_asset_chart(
         draw.line(lower_points, fill=(180, 160, 220), width=3)
         draw.line(oscillator_points, fill=(178, 90, 255), width=4)
         draw.line(signal_points, fill=(255, 205, 65), width=3)
-        draw.text((x0 + 8, y0 + 8), "LOG REGRESSION CHANNEL 300 | RSI OSC / SMA 14",
+        draw.text((x0 + 8, y0 + 8), "LOG REGRESSION CHANNEL (300-CANDLE CALC) | RSI OSC / SMA 14",
                   font=small_font, fill=(210, 190, 235))
 
     if has_level_range:
@@ -396,7 +483,7 @@ def render_asset_chart(
         draw.line(points(right), fill=YELLOW, width=3)
         draw.text((px1 - 230, top + 2), "━ line   ━ signal", font=small_font, fill=MUTED)
 
-    h1_line, h1_signal = _impulse_pair(h1)
+    h1_line, h1_signal = _impulse_pair(h1_calc)
     m30_line, m30_signal = _impulse_pair(m30)
     m15_line, m15_signal = _impulse_pair(m15)
     panel(650, 825, "1H  •  IMPULSE MACD  (line / signal)", h1_line, h1_signal)
@@ -434,59 +521,33 @@ def render_asset_chart(
         )
         draw.text((px1 - 260, top + 2), "RSI(14) ━   SMA9 signal ━", font=small_font, fill=MUTED)
 
-    def wavetrend_panel(top: int, bottom: int, title: str,
-                        candles_for_wt: list[dict[str, Any]]) -> None:
+    def tradingview_panel(
+        top: int, bottom: int, title: str,
+        candles_for_chart: list[dict[str, Any]], chart_symbol: str,
+    ) -> None:
         draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
         draw.text((48, top - 4), title, font=label_font, fill=TEXT)
-        px0, px1 = 62, WIDTH - 42
-        chart_top, chart_bottom = top + 36, bottom - 12
-        wt1, wt2 = _wavetrend_pair(candles_for_wt)
-        if len(wt1) < 2 or len(wt2) < 2:
-            draw.text((px0, chart_top + 20), "WaveTrend data unavailable", font=small_font, fill=MUTED)
-            return
-        wt1, wt2 = wt1[-50:], wt2[-50:]
-        low = min(min(wt1), min(wt2), -53.0)
-        high = max(max(wt1), max(wt2), 53.0)
-        pad = max((high - low) * 0.08, 5.0)
-        low, high = low - pad, high + pad
-        def wy(value: float) -> int:
-            return int(chart_bottom - (value - low) / max(high - low, 1e-9) * (chart_bottom - chart_top))
-        for level, color in ((53, RED), (0, MUTED), (-53, GREEN)):
-            y = wy(level)
-            draw.line((px0, y, px1, y), fill=color if level else GRID, width=2 if level else 1)
-            draw.text((px1 - 42, y - 18), f"{level:g}", font=small_font, fill=color)
-        for frac in (0.25, 0.75):
-            y = int(chart_top + frac * (chart_bottom - chart_top))
-            draw.line((px0, y, px1, y), fill=GRID, width=1)
-        def x_at(i: int, count: int) -> int:
-            return int(px0 + i * (px1 - px0) / max(count - 1, 1))
-        # WT1 follows the original WT_X direction rule: rising = vivid green,
-        # falling = vivid red. WT2 remains the SMA(4) signal line in orange.
-        direction = 0
-        for i in range(1, len(wt1)):
-            if wt1[i] > wt1[i - 1]:
-                direction = 1
-            elif wt1[i] < wt1[i - 1]:
-                direction = -1
-            color = (0, 255, 19) if direction > 0 else (255, 0, 0) if direction < 0 else MUTED
-            draw.line((x_at(i - 1, len(wt1)), wy(wt1[i - 1]),
-                       x_at(i, len(wt1)), wy(wt1[i])), fill=color, width=5)
-        signal_points = [(x_at(i, len(wt2)), wy(value)) for i, value in enumerate(wt2)]
-        draw.line(signal_points, fill=(255, 140, 0), width=4)
-        draw.text((px1 - 265, top + 2), "WT1  ━ green/red    WT2  ━ orange",
-                  font=small_font, fill=TEXT)
+        chart_bytes = _tradingview_chart_png(
+            candles_for_chart, chart_symbol, width=1110, height=bottom - top - 48,
+        )
+        chart_image = Image.open(BytesIO(chart_bytes)).convert("RGB")
+        image.paste(chart_image, (45, top + 34))
 
-    btc_wt_source = btc_h1_all
-    asset_wt_source = h1_all
-    wavetrend_panel(1265, 1440, "BTC  •  WAVETREND WT_X  •  1H", btc_wt_source)
+    # TradingView chart panels use the last 120 closed 1H candles only.
+    # Indicator and SMC calculations above retain their independent full windows.
+    tradingview_panel(
+        1265, 1440, "BTC  •  TRADINGVIEW 1H", btc_h1_all[-120:], BTC_SYMBOL,
+    )
     if not is_btc:
-        wavetrend_panel(1460, 1635, f"{symbol}  •  WAVETREND WT_X  •  1H", asset_wt_source)
+        tradingview_panel(
+            1460, 1635, f"{symbol}  •  TRADINGVIEW 1H", h1_all[-120:], symbol,
+        )
     else:
-        # BTC's second panel is its own 1H RSI(14)/SMA9 gate, not a duplicate WT plot.
+        # Keep the BTC RSI gate panel; never duplicate another asset's chart here.
         rsi_panel(1460, 1635, "BTC  •  RSI(14) / SMA9 SIGNAL  •  1H", btc_h1_all)
     footer_y = 1680
     draw.text((44, footer_y),
-              "WaveTrend WT_X: EMA(HLC3,10) → CI → EMA(21), signal SMA(4)  |  Histogram removed",
+              "TradingView Lightweight Charts™  |  Kraken Futures  |  120 closed 1H candles",
               font=small_font, fill=MUTED)
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
