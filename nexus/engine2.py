@@ -1,8 +1,7 @@
-"""NEXUS FUTURES Engine 2 — BTC 30m SMC permission and asset 15m SMC selection.
+"""NEXUS FUTURES Engine 2 — BTC 30m permission and 1H support/resistance selection.
 
-The BTC 30m SMC breakout, directional BTC 1H fatigue guard and BTC 1H
-RSI(14)/SMA9 signal alignment jointly open the market window. Each asset
-must then have a same-direction 15m SMC breakout.
+The original three-condition BTC market window is unchanged. Asset admission
+uses its own 1H support/resistance box, 1H RSI/SMA9 alignment and 1H fatigue.
 """
 from __future__ import annotations
 
@@ -149,16 +148,10 @@ def _classify_level_position(
         if direction == "bullish" else
         min(x.get("low", x.get("close", 0)) for x in recent) < zone_low - 0.15 * atr
     ))
-    # Once price has departed favorably, reject the first confirmed counter-direction
-    # candle; the ATR threshold remains a secondary guard for a deeper pullback.
-    counter_correction = bool(prior_favorable_departure and (
-        last_counter_directional or
-        (counter_move_atr >= MAX_COUNTER_MOVE_ATR and not last_directional)
-    ))
+    # Asset admission is a location test only: once a valid box is identified,
+    # price must be inside it. Candle-turn and momentum clues are not extra gates.
     if outside_favorable_edge:
         state, reason, eligible = "outside_allowed_level_box", "price_outside_1h_level_zone", False
-    elif counter_correction:
-        state, reason, eligible = "counter_correction", "directional_departure_already_correcting", False
     elif moving_toward:
         state, reason, eligible = "inside_box_directional_start", None, True
     else:
@@ -373,7 +366,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: three-part BTC market window and asset 15m SMC selection."""
+    """Engine 2: unchanged BTC permission window and 1H support/resistance asset selection."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
