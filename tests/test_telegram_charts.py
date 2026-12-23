@@ -84,8 +84,8 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual([len(call.args[0]) for call in trend_view.call_args_list], [20, 20])
         self.assertEqual([call.args[1] for call in trend_view.call_args_list], ["PF_XBTUSD", "PF_TESTUSD"])
         self.assertEqual([call.kwargs["height"] for call in trend_view.call_args_list], [112, 112])
-        # One standalone WT panel remains, plus WT_X under each of the two final charts.
-        self.assertEqual([len(call.args[0]) for call in wavetrend.call_args_list[-2:]], [20, 20])
+        # The two final WT_X panels calculate from full history, not just the visible 20 bars.
+        self.assertEqual([len(call.args[0]) for call in wavetrend.call_args_list[-2:]], [480, 480])
 
     def test_tradingview_visible_window_is_compact(self):
         self.assertEqual(TRADINGVIEW_VISIBLE_CANDLES, 20)
