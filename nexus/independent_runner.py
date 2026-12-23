@@ -223,8 +223,16 @@ def _reconcile_symbol_signal_cooldowns(
         if not isinstance(event, dict):
             continue
         symbol = str(event.get("symbol") or "").strip().upper()
-        signal_time = parse_time(event.get("signal_at"))
-        if not symbol or signal_time is None or (cleared_time and signal_time <= cleared_time):
+        from_resolution = (
+            str(event.get("reason") or "") == "signal_issued"
+            and bool(event.get("resolved_at"))
+        )
+        signal_time = parse_time(
+            event.get("signal_at") or (event.get("resolved_at") if from_resolution else None)
+        )
+        if not symbol or signal_time is None or (
+            not from_resolution and cleared_time and signal_time <= cleared_time
+        ):
             continue
         until_ts = signal_time.timestamp() + 60 * 60
         if until_ts <= now.timestamp():
@@ -2695,7 +2703,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     resolved = state.get("resolved_candidates") or {}
     symbol_signal_cooldowns = _reconcile_symbol_signal_cooldowns(
         dict(state.get("symbol_signal_cooldowns") or {}),
-        [*archive_events, *events], utc_now(), cleared_at=archive_cleared_at,
+        [*archive_events, *events, *resolved.values()],
+        utc_now(), cleared_at=archive_cleared_at,
     )
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
