@@ -793,15 +793,14 @@ def send_entry_points_report() -> None:
     btc_profile = ((btc_for_window.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     btc_tf_fallback = (btc_for_window.get("timeframes") or {}).get("1h") or {}
     current_btc_direction = btc_profile.get("direction") or btc_tf_fallback.get("direction")
-    # Entry plans and final signals remain available while BTC 1H direction is valid.
+    # The 30M SMC permission is independent of Model B's 1H/4H trend report.
     permitted_direction = gate.get("direction")
     if (not gate.get("active")
-            or permitted_direction not in ("bullish", "bearish")
-            or current_btc_direction != permitted_direction):
+            or permitted_direction not in ("bullish", "bearish")):
         send_report(
             "🎯 NEXUS FUTURES | نقطه ورود ارزها\n"
-            "روند یک‌ساعته BTC خنثی، نامشخص یا فاقد داده معتبر است؛ "
-            "محاسبه و نمایش برنامه‌های ورود تا تشکیل روند مشخص متوقف است."
+            "پنجرهٔ مجاز زندهٔ BTC بسته یا جهت آن نامشخص است؛ "
+            "نمایش برنامه‌های ورود تا بازشدن مجدد پنجره متوقف است."
         )
         return
     age_seconds = float("inf")
@@ -824,7 +823,7 @@ def send_entry_points_report() -> None:
         direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
         stage = gate.get("stage_fa", gate.get("stage", "نامشخص"))
         reason = ("خروجی موتور دوم قدیمی است" if status.get("reason") == "engine2_handoff_stale"
-                  else "مجوز جهت یک‌ساعته BTC بسته است")
+                  else "مجوز زندهٔ BTC بسته است")
         send_report(
             report_header + "\n"
             + "🎯 NEXUS FUTURES | وضعیت موتور سوم\n"
@@ -945,8 +944,8 @@ def send_entry_points_report() -> None:
     btc_hourly_direction = btc_hourly.get("direction") or btc_h1.get("direction")
     gate = status.get("btc_gate") or {}
     permitted_direction = gate.get("direction") if gate.get("direction") in ("bullish", "bearish") else None
-    if permitted_direction not in ("bullish", "bearish") or btc_hourly_direction != permitted_direction:
-        warnings.append("⚠️ جهت یک‌ساعته BTC در snapshot با جهت نامزدها منطبق نیست؛ هیچ‌یک از برنامه‌ها به‌معنای مجوز سیگنال نیست.")
+    if permitted_direction not in ("bullish", "bearish"):
+        warnings.append("⚠️ پنجرهٔ مجاز زندهٔ BTC بسته یا نامشخص است؛ هیچ‌یک از برنامه‌ها مجوز سیگنال محسوب نمی‌شود.")
     elif any(plan.get("direction") != permitted_direction for plan in plans):
         warnings.append("⚠️ دست‌کم یک نامزد با جهت مجاز BTC هم‌جهت نیست؛ گزارش برای مشاهده حفظ شده ولی سیگنال صادر نمی‌شود.")
 

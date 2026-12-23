@@ -40,6 +40,27 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertNotIn("پنجرهٔ سه‌ساعته", send.call_args.args[0])
         charts.assert_called_once()
 
+    def test_manual_entry_report_does_not_require_model_b_1h_to_match_smc_permission(self):
+        status = {
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "btc_gate": {"active": True, "direction": "bearish", "timeframe": "30m"},
+            "market_context": {
+                "btc": {"regime_analysis": {"timeframes": {
+                    "1h": {"direction": "bullish", "trend_stage": "developing"},
+                    "4h": {"direction": "bullish", "trend_stage": "middle"},
+                }}}
+            },
+            "plans": [{"symbol": "PF_TESTUSD", "direction": "bearish"}],
+            "candidate_count": 1,
+        }
+        with patch("telegram_controller.github_read_json", return_value=status), \
+             patch("telegram_controller.send_report") as send, \
+             patch("main.build_entry_report", return_value="ENTRY REPORT") as build_report:
+            send_entry_points_report()
+        build_report.assert_called_once()
+        self.assertIn("ENTRY REPORT", send.call_args.args[0])
+        self.assertNotIn("جهت یک‌ساعته BTC در snapshot با جهت نامزدها", send.call_args.args[0])
+
     def test_entry_button_keeps_cached_plans_after_btc_three_hour_window_expires(self):
         expired = {
             "direction": "bearish",
