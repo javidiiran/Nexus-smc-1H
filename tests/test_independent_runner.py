@@ -542,16 +542,18 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotEqual(_candidate_key(first), _candidate_key(second))
         self.assertEqual(_signal_key(first), _signal_key(second))
 
-    def test_duplicate_signal_cooldown_is_exactly_one_hour_and_directional(self):
+    def test_duplicate_signal_cooldown_is_symbol_wide_for_exactly_one_hour(self):
         now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
         events = [{
             "symbol": "PF_DUPUSD", "direction": "bullish",
             "signal_at": (now - timedelta(minutes=59)).isoformat(),
         }]
         self.assertTrue(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
-        self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
+        self.assertTrue(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
+        self.assertFalse(_signal_cooldown_active(events, "PF_OTHERUSD", "bearish", now))
         events[0]["signal_at"] = (now - timedelta(hours=1)).isoformat()
         self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
+        self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
 
     def test_only_final_signal_resolution_blocks_same_symbol_and_direction(self):
         self.assertTrue(_is_final_signal_resolution({
