@@ -25,5 +25,7 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Install Chromium for TradingView chart smoke test
+        run: python -m playwright install --with-deps chromium
       - name: Run complete regression suite
         run: python -m unittest discover -s tests -v
