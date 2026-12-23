@@ -288,7 +288,7 @@ class TrendIntelligenceEngine:
                 "asset_breakout_window_closed_candles": 3,
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject when directional 1H fatigue is blocked or unknown; reject missing or stale 1H candles older than 3 hours",
-                "candidate_retention_minutes": 60,
+                "candidate_retention_minutes": 120,
                 "retention_invalidation": "opposite_direction_15m_SMC_box_touch",
                 "ranking_priority": ["top_10_aligned_daily_change", "top_10_aligned_6h_change"],
                 "note": "A coin enters only after its own confirmed same-direction, matching-color 15m SMC breakout within the latest three closed candles, its own 1H RSI(14)/SMA9 signal alignment, and absence of its own directional 1H fatigue; all three asset gates are mandatory. BTC market-window gates must also pass. Any failed or unavailable gate rejects that coin; any failed BTC gate produces an empty list. Engine 3 rechecks all BTC gates immediately before signal issuance. Select the ten highest direction-aligned 24h changes first, then ten additional highest direction-aligned 6h changes; remaining same-direction SMC breakouts fill open slots.",
