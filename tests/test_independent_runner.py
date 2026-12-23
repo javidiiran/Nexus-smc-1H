@@ -1651,7 +1651,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         prices.assert_called_once()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["status"], "signal_issued")
+        self.assertEqual(plan["status"], "waiting_confirmation")
         self.assertEqual(plan["entry"], 100.0)
         self.assertEqual(plan["live_entry_price"], 100.0)
         self.assertEqual(plan["stop_loss"], 98.0)
