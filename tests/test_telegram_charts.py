@@ -24,7 +24,7 @@ class TelegramChartTests(unittest.TestCase):
             candles(40, 99.0, 900),
             level_range={"low": 99.0, "high": 101.0, "direction": "BUY"},
         )
-        self.assertTrue(image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        self.assertTrue(image_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (1200, 1540))
         self.assertEqual(image.format, "PNG")
