@@ -3126,6 +3126,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     }
     save_json(ENGINE3_STATE_PATH, state, token, repository,
               "Persist NEXUS Engine 3 candidate resolution state")
+    new_signal_candidate_ids = {
+        str(event.get("candidate_id") or "") for event in new_events
+        if event.get("candidate_id")
+    }
     published_plans = []
     for candidate, plan in zip(candidates, result.get("plans") or []):
         live_price = prices.get(str(plan.get("symbol") or "").upper())
@@ -3241,14 +3245,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if isinstance(resolved_item, dict):
             resolution_reason = resolved_item.get("reason")
             if resolution_reason in ("signal_issued", "signal_already_archived"):
-                published["status"] = "signal_issued"
-                published["signal_gate_status"] = "signal_issued"
-                published["signal_gate_reason"] = "تمام شروط ورود و مجوز نهایی برقرار شد؛ سیگنال در آرشیو ثبت شده است."
-                published["reason"] = "سیگنال نهایی صادر و در آرشیو دائمی ثبت شد."
-                # A previously issued candidate is deliberately skipped by the
-                # live evaluator. Rehydrate its final execution facts from the
-                # immutable archive so the report does not show a fresh
-                # provisional plan as if it were the issued signal.
+                # Mark signal_issued only in the cycle that created the event.
+                # Historical archive facts may be shown, but they must not mask
+                # this cycle's fresh Engine 3 evaluation or act as a signal lock.
+                if candidate_id in new_signal_candidate_ids:
+                    published["status"] = "signal_issued"
+                    published["signal_gate_status"] = "signal_issued"
+                    published["signal_gate_reason"] = "تمام شروط ورود و مجوز نهایی برقرار شد؛ سیگنال در آرشیو ثبت شده است."
+                    published["reason"] = "سیگنال نهایی صادر و در آرشیو دائمی ثبت شد."
                 archived_event = next(
                     (event for event in [*events, *archive_events]
                      if str(event.get("candidate_id") or "") == candidate_id),
