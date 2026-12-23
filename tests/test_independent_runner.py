@@ -142,7 +142,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         )
         self.assertTrue(all(item["retained"] for item in selected))
 
-    def test_retained_candidate_ties_use_nexus_1h_composite_quality_score(self):
+    def test_retained_candidate_ties_use_12h_opportunity_quality_score(self):
         candidates = []
         assets = {}
         for symbol, adx, er, plus, minus in (
@@ -162,7 +162,14 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
                     "efficiency_ratio_14d": er,
                     "plus_di14": plus, "minus_di14": minus,
                 },
-                "timeframes": {"1h": {"momentum_pct": {"6bar": 0.5}}},
+                "timeframes": {
+                    "1h": {
+                        "momentum_pct": {"6bar": 0.5},
+                        "dmi_adx14": {"adx": adx, "plus_di": plus, "minus_di": minus},
+                        "efficiency_ratio_14": er,
+                    },
+                    "4h": {"direction": "bullish", "trend_score": 50.0},
+                },
             })
             assets[symbol] = asset_row
         context = {"assets": assets}
@@ -175,8 +182,8 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
             ["PF_STRONGUSD", "PF_WEAKUSD"],
         )
         self.assertGreater(
-            selected[0]["components"]["daily_adx_er"],
-            selected[1]["components"]["daily_adx_er"],
+            selected[0]["opportunity"]["components"]["adx"],
+            selected[1]["opportunity"]["components"]["adx"],
         )
 
     def test_retained_candidates_use_nexus_1h_daily_then_overall_score_priority(self):
