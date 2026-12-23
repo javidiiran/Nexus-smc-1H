@@ -1480,7 +1480,8 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         updated_at = utc_now().isoformat()
         quality_override_count = sum(
             1 for item in live_candidates
-            if (item.get("opportunity") or {}).get("quality_passed") is not True
+            if item.get("selection_origin") == "persistent_incumbent"
+            and (item.get("opportunity") or {}).get("quality_passed") is not True
         )
         live_asset_diagnostics = dict(live_asset_diagnostics)
         live_asset_diagnostics["retained_by_persistence_below_new_quality_floor"] = quality_override_count
@@ -1610,8 +1611,30 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     else:
         selected = []
     for candidate in selected:
-        candidate["selected_at"] = candidate.get("selected_at") or now
+        previous_selected_at = candidate.get("selected_at")
+        candidate["selection_origin"] = (
+            "persistent_incumbent" if previous_selected_at else "new_quality_pass"
+        )
+        candidate["selected_at"] = previous_selected_at or now
         candidate["source_engine1_generated_at"] = context.get("generated_at")
+
+    selected_quality_passed_count = sum(
+        1 for item in selected if (item.get("opportunity") or {}).get("quality_passed") is True
+    )
+    persistent_quality_override_count = sum(
+        1 for item in selected
+        if item.get("selection_origin") == "persistent_incumbent"
+        and (item.get("opportunity") or {}).get("quality_passed") is not True
+    )
+    new_quality_passed_count = sum(
+        1 for item in selected if item.get("selection_origin") == "new_quality_pass"
+    )
+    selection_diagnostics = dict(raw_result.get("selection_diagnostics") or {})
+    selection_diagnostics.update({
+        "selected_quality_passed_count": selected_quality_passed_count,
+        "new_quality_passed_count": new_quality_passed_count,
+        "persistent_quality_override_count": persistent_quality_override_count,
+    })
 
     filter_report = {
         "generated_at": now, "engine": "engine2_level_zone_selection",
@@ -1619,7 +1642,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "eligible_count": raw_result.get("eligible_count", len(selected)),
         "selected_count": len(selected),
         "selection_policy": raw_result.get("selection_policy") or {},
-        "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
+        "selection_diagnostics": selection_diagnostics,
         "per_asset": [
             {
                 "symbol": x.get("symbol"), "eligible": bool(x.get("eligible")),
@@ -1651,22 +1674,26 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selected_top_20": selected,
         "selected_count": len(selected),
         "candidate_count": len(selected),
-        "newly_selected_count": sum(1 for item in selected if not item.get("retained")),
-        "retained_count": sum(1 for item in selected if item.get("retained")),
+        "newly_selected_count": new_quality_passed_count,
+        "retained_count": len(selected) - new_quality_passed_count,
+        "persistent_quality_override_count": persistent_quality_override_count,
         "resolved_blocks": {},
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", len(selected)),
-        "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
+        "selection_diagnostics": selection_diagnostics,
         "filter_report_summary": {
             "eligible_count": raw_result.get("eligible_count", len(selected)),
             "selected_count": len(selected),
             "support_box_count": (raw_result.get("selection_diagnostics") or {}).get("support_box_count", 0),
             "resistance_box_count": (raw_result.get("selection_diagnostics") or {}).get("resistance_box_count", 0),
             "ranked_candidate_count": len(selected),
+            "selected_quality_passed_count": selected_quality_passed_count,
+            "new_quality_passed_count": new_quality_passed_count,
+            "persistent_quality_override_count": persistent_quality_override_count,
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "The BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition permission window is unchanged. Engine 2 scans only while that window is open. An asset is admitted only when its live price is inside its own valid 1H support box for BUY or 1H resistance box for SELL, its own 1H RSI(14) is on the correct side of SMA9, and its own 1H directional-fatigue check passes. Asset-level SMC breakout selection is not used. All eligible candidates are ranked by the uncalibrated 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas are removed. A candidate remains available while the Engine 2 persistence rule keeps it inside its original 1H support/resistance box and all required asset gates remain valid. Engine 3 uses simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored. Candidate lifetime follows Engine 2 list persistence; there is no independent two-hour deadline.",
+        "policy": "The BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition permission window is unchanged. Engine 2 scans only while that window is open. A new asset is admitted only when its live price is inside its own valid 1H support box for BUY or 1H resistance box for SELL, its own 1H RSI(14) is on the correct side of SMA9, its own 1H directional-fatigue check passes, and it has at least 15% of estimated 12h range to an intact 1H swing target with >=1R structural reward/risk. An existing candidate remains while the original 1H box, RSI and fatigue gates remain valid; persistence is not revoked solely by a later score decline. Asset-level SMC breakout selection is not used. All eligible candidates are ranked by the uncalibrated 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas are removed. A candidate remains available while the Engine 2 persistence rule keeps it inside its original 1H support/resistance box and all required asset gates remain valid. Engine 3 uses simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored. Candidate lifetime follows Engine 2 list persistence; there is no independent two-hour deadline.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)

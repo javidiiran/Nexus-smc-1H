@@ -2633,6 +2633,8 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         symbol = "PF_LIVEUSD"
         candidate = {
             "candidate_id": "old-candidate-id",
+            "selection_origin": "persistent_incumbent",
+            "opportunity": {"quality_passed": False},
             "symbol": symbol,
             "direction": "bullish",
             "daily_return_24h_pct": 1.5,
