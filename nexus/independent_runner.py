@@ -3453,7 +3453,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         and isinstance(plan.get("stop_loss"), (int, float))
         and bool(plan.get("targets"))
     )
-    signal_count = sum(1 for plan in published_plans if plan.get("status") == "signal_issued")
+    signal_count = sum(
+        1 for plan in published_plans
+        if plan.get("status") == "signal_issued"
+        or (plan.get("status") == "cooldown" and plan.get("resolution_reason") == "signal_issued")
+    )
     # "Ready" means every gate has passed and a final signal was recorded in
     # this same cycle; a merely technical-ready plan is still waiting.
     setup_ready_count = signal_count
