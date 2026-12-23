@@ -91,6 +91,17 @@ class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
         self.assertAlmostEqual(result["PF_TESTUSD"]["until_ts"],
                                (now + timedelta(minutes=40)).timestamp())
 
+    def test_recent_signal_issued_resolution_restores_lock_even_if_archive_was_cleared(self):
+        now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
+        records = [{"symbol": "PF_EGLDUSD", "reason": "signal_issued",
+                    "resolved_at": (now - timedelta(minutes=12)).isoformat()}]
+        result = _reconcile_symbol_signal_cooldowns(
+            {}, records, now, cleared_at=(now - timedelta(minutes=5)).isoformat(),
+        )
+        self.assertIn("PF_EGLDUSD", result)
+        self.assertAlmostEqual(result["PF_EGLDUSD"]["until_ts"],
+                               (now + timedelta(minutes=48)).timestamp())
+
     def test_expired_and_cleared_signal_records_do_not_restore_lock(self):
         now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
         records = [
