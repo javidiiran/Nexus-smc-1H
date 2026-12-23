@@ -650,7 +650,8 @@ def render_asset_chart(
     # TradingView chart panels use the last 20 closed 1H candles only.
     # Indicator and SMC calculations above retain their independent full windows.
     tradingview_panel(
-        1265, 1500, "BTC  •  TREND VIEW 1H  •  LAST 20 CANDLES", btc_h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], BTC_SYMBOL,
+        1265, 1500, "BTC  •  TREND VIEW 1H  •  LAST 20 CANDLES",
+        btc_h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], BTC_SYMBOL, btc_h1_all,
     )
     if not is_btc:
         tradingview_panel(
