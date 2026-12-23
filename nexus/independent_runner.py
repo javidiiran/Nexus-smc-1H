@@ -1094,6 +1094,15 @@ def _signal_cooldown_active(events: list[dict[str, Any]], symbol: str,
     return False
 
 
+def _symbol_cooldown_active(
+    cooldowns: dict[str, Any], symbol: str, now: datetime | None = None,
+) -> bool:
+    """Persist the one-hour per-symbol lock independently of the visible signal archive."""
+    now = now or utc_now()
+    stamp = parse_time(cooldowns.get(str(symbol or "").strip().upper()))
+    return bool(stamp is not None and 0 <= (now - stamp).total_seconds() < 3600)
+
+
 def _pending_event_is_current_candidate(
     event: dict[str, Any], candidates: list[dict[str, Any]],
 ) -> bool:
@@ -2550,6 +2559,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": state.get("resolved_candidates") or {},
             "candidate_windows": {},
+            "symbol_signal_cooldowns": state.get("symbol_signal_cooldowns") or {},
         }
         _save_engine3_state_if_changed(
             inactive_state, state, token, repository,
@@ -2699,8 +2709,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                          if isinstance(item, dict) and item.get("reason") in ("signal_issued", "signal_already_archived"))
     previous_candidate_windows = dict(state.get("candidate_windows") or {})
     candidate_windows = {}
+    symbol_signal_cooldowns = dict(state.get("symbol_signal_cooldowns") or {})
     now = utc_now()
     now_ts = now.timestamp()
+    # Retain only active one-hour locks; these survive Telegram archive clearing.
+    for cooldown_symbol, cooldown_stamp in list(symbol_signal_cooldowns.items()):
+        parsed_cooldown = parse_time(cooldown_stamp)
+        if parsed_cooldown is None or not 0 <= (now - parsed_cooldown).total_seconds() < 3600:
+            symbol_signal_cooldowns.pop(cooldown_symbol, None)
     # Engine 3 is strictly scoped to the current Engine 2 handoff.
     # A candidate remains eligible while Engine 2's persistence rule keeps it listed.
     merged_candidates = []
@@ -2983,13 +2999,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
         # the permanent archive, independent of candidate ID or source row.
-        if _signal_cooldown_active(archive_events, symbol, direction):
+        if (
+            _signal_cooldown_active(archive_events, symbol, direction)
+            or _symbol_cooldown_active(symbol_signal_cooldowns, symbol, now)
+        ):
             plan["status"] = "waiting_confirmation"
             plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
             plan["plan_status"] = "one_hour_duplicate_signal_cooldown"
             plan["reason"] = (
-                "برای همین ارز و همین جهت در یک ساعت گذشته سیگنال نهایی ثبت شده؛ "
-                "تا پایان مهلت یک‌ساعته از صدور تکراری جلوگیری شد."
+                "برای این ارز در یک ساعت گذشته سیگنال نهایی صادر شده؛ "
+                "صرف‌نظر از جهت و حتی پس از پاک‌سازی آرشیو، تا پایان مهلت یک‌ساعته سیگنال جدید ممنوع است."
             )
             continue
         # The asset's own 1H fatigue guard runs only after all three current
@@ -3146,6 +3165,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "delivery_status": "pending",
         }
         new_events.append(event)
+        symbol_signal_cooldowns[symbol] = event["signal_at"]
         signalled_ids.add(candidate_id)
         resolved[candidate_id] = {
             "symbol": symbol, "direction": candidate.get("direction"),
@@ -3202,6 +3222,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
         "candidate_windows": candidate_windows,
+        "symbol_signal_cooldowns": symbol_signal_cooldowns,
         "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
     }
     save_json(ENGINE3_STATE_PATH, state, token, repository,
