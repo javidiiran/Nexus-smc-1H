@@ -15,7 +15,9 @@ from .smc_breakout import (
     first_post_creation_breakout,
 )
 
-WIDTH, HEIGHT = 1200, 1740
+WIDTH, HEIGHT = 1200, 1860
+TRADINGVIEW_VISIBLE_CANDLES = 48
+TRADINGVIEW_PANEL_HEIGHT = 235
 BTC_SYMBOL = "PF_XBTUSD"
 LEVEL_BOX_CANDLES = 15
 SMC_BOX_CANDLES = 10
@@ -210,12 +212,47 @@ def _chart_candle_windows(
     return _valid(candles_1h)[-120:], _valid(candles_30m)[-240:], _valid(candles_15m)[-50:]
 
 
+def _fallback_tradingview_chart_png(
+    bars: list[dict[str, Any]], symbol: str, width: int, height: int,
+) -> bytes:
+    """Draw a readable local candlestick + close-line chart if TradingView JS fails."""
+    canvas = Image.new("RGB", (width, height), (20, 29, 43))
+    draw = ImageDraw.Draw(canvas)
+    left, right, top, bottom = 54, width - 58, 24, height - 28
+    highs = [bar["high"] for bar in bars]
+    lows = [bar["low"] for bar in bars]
+    pmin, pmax = min(lows), max(highs)
+    padding = max((pmax - pmin) * 0.08, abs(pmax) * 0.0005, 1e-12)
+    pmin, pmax = pmin - padding, pmax + padding
+    def y(value: float) -> int:
+        return int(bottom - (value - pmin) / max(pmax - pmin, 1e-12) * (bottom - top))
+    for i in range(5):
+        gy = top + i * (bottom - top) // 4
+        draw.line((left, gy, right, gy), fill=(48, 61, 78), width=1)
+    step = (right - left) / max(len(bars), 1)
+    body_width = max(3, int(step * 0.62))
+    close_points = []
+    for i, bar in enumerate(bars):
+        cx = int(left + (i + 0.5) * step)
+        color = (42, 205, 132) if bar["close"] >= bar["open"] else (239, 91, 103)
+        draw.line((cx, y(bar["high"]), cx, y(bar["low"])), fill=color, width=2)
+        upper, lower = sorted((y(bar["open"]), y(bar["close"])))
+        draw.rectangle((cx - body_width // 2, upper, cx + body_width // 2, max(upper + 2, lower)), fill=color)
+        close_points.append((cx, y(bar["close"])))
+    if len(close_points) > 1:
+        draw.line(close_points, fill=(83, 163, 245), width=2)
+    draw.text((left, 4), f"{symbol} | 1H | LAST {len(bars)} CLOSED CANDLES", fill=(225, 233, 243), font=_font(12))
+    output = BytesIO()
+    canvas.save(output, format="PNG", optimize=True)
+    return output.getvalue()
+
+
 def _tradingview_chart_png(
     candles: list[dict[str, Any]], symbol: str,
-    width: int = 1110, height: int = 127,
+    width: int = 1110, height: int = 187,
 ) -> bytes:
-    """Render 120 closed Kraken Futures 1H candles with TradingView Lightweight Charts."""
-    sample = _valid(candles)[-120:]
+    """Render the last 48 closed 1H candles with TradingView; fall back locally if CDN fails."""
+    sample = _valid(candles)[-TRADINGVIEW_VISIBLE_CANDLES:]
     bars = []
     previous_time = None
     for candle in sample:
@@ -225,72 +262,66 @@ def _tradingview_chart_png(
         stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
         if previous_time is not None and stamp <= previous_time:
             continue
-        bars.append({
-            "time": stamp,
-            "open": float(_num(candle, "open")),
-            "high": float(_num(candle, "high")),
-            "low": float(_num(candle, "low")),
-            "close": float(_num(candle, "close")),
-        })
+        values = {key: _num(candle, key) for key in ("open", "high", "low", "close")}
+        if any(value is None for value in values.values()):
+            continue
+        bars.append({"time": stamp, **{key: float(value) for key, value in values.items()}})
         previous_time = stamp
-    if len(bars) < 120:
+    if len(bars) < TRADINGVIEW_VISIBLE_CANDLES:
         raise ValueError(
-            f"برای نمودار TradingView نماد {symbol} دقیقاً ۱۲۰ کندل بسته‌شده لازم است؛ "
+            f"برای نمودار TradingView نماد {symbol} دقیقاً {TRADINGVIEW_VISIBLE_CANDLES} کندل بسته‌شده لازم است؛ "
             f"فقط {len(bars)} کندل معتبر موجود است."
         )
 
-    # Use TradingView's official open-source Lightweight Charts library. Data is
-    # supplied from Kraken Futures; the chart itself is rendered locally as PNG.
     import json
     from playwright.sync_api import sync_playwright
-
     data = json.dumps(bars, separators=(",", ":"))
     safe_symbol = json.dumps(str(symbol))
     html = f"""<!doctype html>
-<html><head><meta charset="utf-8">
-<style>
+<html><head><meta charset="utf-8"><style>
 html,body{{margin:0;padding:0;width:{width}px;height:{height}px;overflow:hidden;background:#141d2b}}
 #chart{{position:relative;width:{width}px;height:{height}px;background:#141d2b}}
-#caption{{position:absolute;right:8px;top:3px;z-index:5;color:#91a0b3;
-font:10px Arial,sans-serif;background:rgba(20,29,43,.75);padding:2px 5px}}
+#caption{{position:absolute;right:8px;top:3px;z-index:5;color:#91a0b3;font:11px Arial,sans-serif;background:rgba(20,29,43,.85);padding:3px 6px}}
 </style></head><body>
-<div id="chart"><div id="caption"><a href="https://www.tradingview.com/lightweight-charts/" style="color:#91a0b3;text-decoration:none">TradingView Lightweight Charts™</a> · <span id="symbol"></span></div></div>
+<div id="chart"><div id="caption">TradingView Lightweight Charts™ · <span id="symbol"></span></div></div>
 <script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 window.__chartReady = false;
 const data = {data};
 document.getElementById("symbol").textContent = {safe_symbol};
-const chart = LightweightCharts.createChart(document.getElementById("chart"), {{
-  width: {width}, height: {height},
-  layout: {{ background: {{ color: "#141d2b" }}, textColor: "#91a0b3", fontFamily: "Arial" }},
-  grid: {{ vertLines: {{ color: "#303d4e" }}, horzLines: {{ color: "#303d4e" }} }},
-  rightPriceScale: {{ borderColor: "#303d4e" }},
-  timeScale: {{ borderColor: "#303d4e", timeVisible: true, secondsVisible: false,
-                rightOffset: 2, barSpacing: 7, minBarSpacing: 2 }},
-  crosshair: {{ vertLine: {{ color: "#60758b" }}, horzLine: {{ color: "#60758b" }} }},
-  handleScroll: false, handleScale: false
-}});
-const series = chart.addCandlestickSeries({{
-  upColor: "#2acd84", downColor: "#ef5b67",
-  borderUpColor: "#2acd84", borderDownColor: "#ef5b67",
-  wickUpColor: "#2acd84", wickDownColor: "#ef5b67"
-}});
-series.setData(data);
-chart.timeScale().fitContent();
-window.__chartReady = true;
+if (window.LightweightCharts) {{
+ const chart = LightweightCharts.createChart(document.getElementById("chart"), {{
+  width:{width},height:{height},layout:{{background:{{color:"#141d2b"}},textColor:"#91a0b3",fontFamily:"Arial"}},
+  grid:{{vertLines:{{color:"#303d4e"}},horzLines:{{color:"#303d4e"}}}},
+  rightPriceScale:{{borderColor:"#303d4e",scaleMargins:{{top:0.12,bottom:0.12}}}},
+  timeScale:{{borderColor:"#303d4e",timeVisible:true,secondsVisible:false,rightOffset:2,barSpacing:15,minBarSpacing:8}},
+  crosshair:{{vertLine:{{color:"#60758b"}},horzLine:{{color:"#60758b"}}}},handleScroll:false,handleScale:false
+ }});
+ const series=chart.addCandlestickSeries({{upColor:"#2acd84",downColor:"#ef5b67",borderUpColor:"#2acd84",borderDownColor:"#ef5b67",wickUpColor:"#2acd84",wickDownColor:"#ef5b67"}});
+ series.setData(data);
+ const closeLine=chart.addLineSeries({{color:"#53a3f5",lineWidth:2,lastValueVisible:true,priceLineVisible:false}});
+ closeLine.setData(data.map(item=>({{time:item.time,value:item.close}})));
+ chart.timeScale().fitContent();
+ window.__chartReady=true;
+}}
 </script></body></html>"""
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
-        try:
-            page = browser.new_page(
-                viewport={"width": width, "height": height},
-                device_scale_factor=1,
-            )
-            page.set_content(html, wait_until="load", timeout=45000)
-            page.wait_for_function("window.__chartReady === true", timeout=45000)
-            return page.locator("#chart").screenshot(type="png", timeout=15000)
-        finally:
-            browser.close()
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            try:
+                page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+                page.set_content(html, wait_until="load", timeout=45000)
+                page.wait_for_function("window.__chartReady === true", timeout=12000)
+                page.evaluate("""() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))""")
+                png = page.locator("#chart").screenshot(type="png", timeout=15000)
+                rendered = Image.open(BytesIO(png)).convert("RGB")
+                if rendered.width != width or rendered.height != height or len(set(rendered.getdata())) < 8:
+                    raise RuntimeError("TradingView chart rendered blank or incomplete")
+                return png
+            finally:
+                browser.close()
+    except Exception:
+        return _fallback_tradingview_chart_png(bars, symbol, width, height)
 
 
 def render_asset_chart(
@@ -314,7 +345,7 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "120 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
+    draw.text((44, 72), "120-bar analysis window  •  1H price / regression / latest 30M SMC breaks", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
@@ -580,16 +611,16 @@ def render_asset_chart(
     # TradingView chart panels use the last 120 closed 1H candles only.
     # Indicator and SMC calculations above retain their independent full windows.
     tradingview_panel(
-        1265, 1440, "BTC  •  TRADINGVIEW 1H", btc_h1_all[-120:], BTC_SYMBOL,
+        1265, 1500, "BTC  •  TRADINGVIEW 1H  •  LAST 48 CANDLES", btc_h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], BTC_SYMBOL,
     )
     if not is_btc:
         tradingview_panel(
-            1460, 1635, f"{symbol}  •  TRADINGVIEW 1H", h1_all[-120:], symbol,
+            1520, 1755, f"{symbol}  •  TRADINGVIEW 1H  •  LAST 48 CANDLES", h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], symbol,
         )
     else:
         # Keep the BTC RSI gate panel; never duplicate another asset's chart here.
-        rsi_panel(1460, 1635, "BTC  •  RSI(14) / SMA9 SIGNAL  •  1H", btc_h1_all)
-    footer_y = 1680
+        rsi_panel(1520, 1755, "BTC  •  RSI(14) / SMA9 SIGNAL  •  1H", btc_h1_all)
+    footer_y = 1800
     draw.text((44, footer_y),
               "TradingView Lightweight Charts™  |  Kraken Futures  |  120 closed 1H candles",
               font=small_font, fill=MUTED)
