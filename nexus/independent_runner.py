@@ -209,22 +209,6 @@ def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
     return value * 1000 if value < 10_000_000_000 else value
 
 
-def _candidate_smc_deadline_ms(candidate: dict[str, Any]) -> int | None:
-    """Return the stored two-hour deadline from first Engine 2 list admission."""
-    deadline = _number(candidate.get("retention_expires_at_ms"))
-    if deadline is not None and deadline > 0:
-        return int(deadline)
-    event = candidate.get("smc_15m_breakout") or {}
-    candle_time = _number(event.get("candle_time"))
-    if candle_time is None or candle_time <= 0:
-        return None
-    if candle_time < 10_000_000_000:
-        candle_time *= 1000
-    # candle_time is the 15M candle open: add 15M to confirm the close,
-    # then use confirmation as a conservative fallback for legacy rows.
-    return int(candle_time + 135 * 60 * 1000)
-
-
 def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
     """Identify missing Engine 1 market fields that can be recovered from Kraken Futures."""
     if not isinstance(asset, dict) or asset.get("data_status") != "ok":
@@ -1097,7 +1081,7 @@ def _merge_smc_candidate_retention(
     btc_direction: str | None,
     now_ms: int,
 ) -> list[dict[str, Any]]:
-    """Keep each admitted 15m SMC breakout for two hours while BTC permission stays open."""
+    """Retain candidates without a timer while their original 1H level box remains valid."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
@@ -1113,64 +1097,48 @@ def _merge_smc_candidate_retention(
         candidate = dict(item)
         symbol = str(candidate.get("symbol") or "").upper()
         candidate_direction = str(candidate.get("direction") or "").lower()
-        event = candidate.get("smc_15m_breakout") or {}
-        event_id = str(event.get("event_id") or event.get("candle_time") or "")
-        try:
-            event_time_ms = int(event.get("candle_time"))
-        except (TypeError, ValueError, OverflowError):
+        if not symbol or candidate_direction != direction:
             return None
-        if not symbol or candidate_direction != direction or not event_id:
+        asset = assets_by_symbol.get(symbol)
+        if not isinstance(asset, dict) or asset.get("data_status") != "ok":
             return None
-        # Scanner-1 timestamps are candle-open milliseconds. The two-hour
-        # clock starts when this exact breakout first enters the selected list,
-        # not on every refresh and not from a later repeated scan cycle.
-        confirmed_at_ms = event_time_ms + 15 * 60 * 1000
-        candidate_id = hashlib.sha256(
-            f"{symbol}|{direction}|{event_id}".encode("utf-8")
-        ).hexdigest()[:32]
-        prior_same_breakout = pool.get(symbol) or {}
-        prior_same_id = str(prior_same_breakout.get("candidate_id") or "") == candidate_id
-        entered_at_raw = candidate.get("list_entered_at_ms")
-        if entered_at_raw is None and prior_same_id:
-            entered_at_raw = prior_same_breakout.get("list_entered_at_ms")
-        if entered_at_raw is None:
-            # Legacy retained rows have no immutable list-entry timestamp;
-            # anchor them to breakout confirmation so deployment cannot extend
-            # an already-running candidate's lifetime.
-            entered_at_raw = confirmed_at_ms if retained or prior_same_id else now_ms
-        try:
-            entered_at_ms = int(float(entered_at_raw))
-        except (TypeError, ValueError, OverflowError):
+        zone = candidate.get("swing_setup") or {}
+        if not isinstance(zone, dict) or zone.get("timeframe") != "1h" or zone.get("qualified") is not True:
             return None
-        expires_at_ms = entered_at_ms + 2 * 60 * 60 * 1000
-        if now_ms >= expires_at_ms or now_ms < confirmed_at_ms or entered_at_ms > now_ms:
+        expected_location = "1h_support" if direction == "bullish" else "1h_resistance"
+        if zone.get("location") != expected_location:
+            return None
+        low = _number(zone.get("allowed_price_box_low"))
+        high = _number(zone.get("allowed_price_box_high"))
+        price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
+        if low is None or high is None or low >= high or price is None or price <= 0:
+            return None
+        # Persistence is strictly tied to the candidate's original 1H box.
+        # No two-hour clock and no 15m SMC breakout/touch event participates.
+        if not low <= price <= high:
             return None
 
-        asset = assets_by_symbol.get(symbol) or {}
-        # The three asset-admission gates are checked when Engine 2 first
-        # selects this breakout. During its two-hour lifetime, membership is
-        # governed by the unchanged BTC window/direction, expiry, and opposite
-        # box invalidation; current RSI/fatigue drift does not reset admission.
-        # Engine 3 still applies its own live safety checks before a signal.
+        candles = _hourly_candles(asset)
+        hourly_fresh = _hourly_candles_fresh(candles, now_ms)
+        if not hourly_fresh:
+            return None
+        rsi_value, rsi_signal = _rsi_signal_pair(candles)
+        rsi_ok = bool(
+            rsi_value is not None and rsi_signal is not None and (
+                rsi_value > rsi_signal if direction == "bullish" else rsi_value < rsi_signal
+            )
+        )
+        fatigue = evaluate_hourly_fatigue(candles, direction)
+        fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
+        if not rsi_ok or not fatigue_ok:
+            return None
+
         current_rating = asset.get("technical_rating")
         current_values = (current_rating.get("ratings") or {}) if isinstance(current_rating, dict) else {}
         if isinstance(current_values, dict) and any(value is not None for value in current_values.values()):
             candidate["technical_rating"] = current_rating
         elif not candidate.get("technical_rating") and isinstance(current_rating, dict):
             candidate["technical_rating"] = current_rating
-        touch_status = str(asset.get("smc_15m_box_touch_events_status") or "ok").lower()
-        if retained and touch_status != "ok":
-            return None
-        opposite_direction = "bearish" if direction == "bullish" else "bullish"
-        for touch in asset.get("smc_15m_box_touch_events") or []:
-            try:
-                touch_time = int(touch.get("candle_time"))
-            except (TypeError, ValueError, OverflowError):
-                continue
-            if touch_time > event_time_ms and touch_time <= now_ms and str(
-                touch.get("box_direction") or ""
-            ).lower() == opposite_direction:
-                return None
 
         daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
         momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
@@ -1179,19 +1147,42 @@ def _merge_smc_candidate_retention(
             candidate["daily_return_24h_pct"] = daily
         if six_hour is not None:
             candidate["change_6h_pct"] = six_hour
+
+        # Preserve the admission-time box; refresh only its live observation.
+        zone = dict(zone)
+        zone["current_price"] = price
+        zone["price_position"] = "inside_box"
+        level_position = dict(zone.get("level_position") or {})
+        level_position.update({"eligible": True, "state": "inside_box"})
+        zone["level_position"] = level_position
+        candidate["swing_setup"] = zone
+        candidate["last_price"] = price
+        candidate["asset_1h_rsi"] = {
+            "status": "ok", "value": round(rsi_value, 4), "signal": round(rsi_signal, 4),
+            "allowed": True, "timeframe": "1h",
+        }
+        candidate["asset_1h_fatigue_guard"] = fatigue
+        candidate["asset_1h_fatigue_allowed"] = True
+        candidate["asset_gate"] = {
+            "support_resistance_1h": True, "rsi_1h": True, "fatigue_1h": True,
+            "hourly_data_fresh": True, "passed": True,
+        }
+        zone_key = f"{low:.12g}|{high:.12g}"
+        candidate_id = hashlib.sha256(
+            f"{symbol}|{direction}|{zone_key}".encode("utf-8")
+        ).hexdigest()[:32]
+        prior_same_id = str((pool.get(symbol) or {}).get("candidate_id") or "") == candidate_id
         candidate["candidate_id"] = candidate_id
-        candidate["breakout_confirmed_at_ms"] = confirmed_at_ms
-        candidate["list_entered_at_ms"] = entered_at_ms
-        candidate["retention_expires_at_ms"] = expires_at_ms
-        # A same-ID breakout refreshed by the current Engine 2 scan is still
-        # the already-admitted candidate, not a newly selected signal window.
+        candidate.pop("retention_expires_at_ms", None)
+        candidate.pop("list_entered_at_ms", None)
+        candidate.pop("breakout_confirmed_at_ms", None)
+        candidate.pop("smc_15m_breakout", None)
         candidate["retained"] = bool(retained or prior_same_id)
         candidate["last_selected_at"] = utc_now().isoformat()
         candidate["btc_direction"] = direction
+        candidate["retention_policy"] = "while_price_inside_original_1h_level_box"
         return candidate
 
-    # A fresh breakout for a symbol replaces its earlier candidate and resets
-    # the two-hour retention clock. Otherwise a still-live prior event survives.
     for item in previous_candidates:
         prepared = prepare(item, True)
         if prepared:
@@ -1237,7 +1228,7 @@ def _merge_smc_candidate_retention(
         item["selection_priority"] = (
             "daily_top10" if rank <= len(daily_selected) else
             "six_hour_top10" if rank <= len(daily_selected) + len(six_hour_selected) else
-            "remaining_smc_breakouts"
+            "remaining_level_zone_candidates"
         )
     return selected[:MAX_ACTIVE_CANDIDATES]
 
@@ -1314,40 +1305,48 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         _set_engine2_workflow_output(False)
         return
 
-    # Expire each admitted breakout at its own immutable two-hour list-entry
-    # deadline, without waiting for the next ten-minute Engine 1 publication.
+    # Revalidate every incumbent against its original 1H level box using
+    # the latest fresh Engine 1 snapshot. There is deliberately no time expiry.
     now_ms = int(utc_now().timestamp() * 1000)
     current = list(document.get("selected_top_20") or [])
-    live_candidates = [
-        item for item in current
-        if (_candidate_smc_deadline_ms(item) is None
-            or now_ms < int(_candidate_smc_deadline_ms(item)))
-    ]
-    if len(live_candidates) != len(current):
-        updated = dict(document)
-        updated_at = utc_now().isoformat()
-        updated.update({
-            "generated_at": updated_at,
-            "selected_top_20": live_candidates,
-            "active_candidates": live_candidates,
-            "selected_count": len(live_candidates),
-            "candidate_count": len(live_candidates),
-            "expired_by_two_hour_deadline_count": len(current) - len(live_candidates),
-            "candidate_set_hash": _candidate_set_hash(live_candidates, gate),
-        })
-        save_json(
-            ENGINE2_PATH, updated, token, repository,
-            "Expire NEXUS Engine 2 candidates at their two-hour list-entry deadline",
+    engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
+    engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
+    snapshot_at = parse_time(engine1_context.get("generated_at"))
+    snapshot_fresh = bool(
+        snapshot_at is not None
+        and -60 <= (utc_now() - snapshot_at).total_seconds() <= MAX_ENGINE1_AGE_SECONDS
+    )
+    if snapshot_fresh:
+        live_candidates = _merge_smc_candidate_retention(
+            [], current, engine1_context, direction, now_ms,
         )
-        document = updated
-        _set_engine2_workflow_output(bool(live_candidates))
-        print(json.dumps({
-            "engine": "engine2", "status": "candidate_window_expired",
-            "expired": len(current) - len(live_candidates),
-            "remaining": len(live_candidates),
-        }, ensure_ascii=False), flush=True)
-        if live_candidates:
-            _ensure_engine3_monitor(token, repository)
+        current_ids = {str(x.get("candidate_id") or "") for x in current}
+        live_ids = {str(x.get("candidate_id") or "") for x in live_candidates}
+        if live_ids != current_ids:
+            updated = dict(document)
+            updated_at = utc_now().isoformat()
+            updated.update({
+                "generated_at": updated_at,
+                "selected_top_20": live_candidates,
+                "active_candidates": live_candidates,
+                "selected_count": len(live_candidates),
+                "candidate_count": len(live_candidates),
+                "removed_outside_level_box_or_asset_gate_count": len(current) - len(live_candidates),
+                "candidate_set_hash": _candidate_set_hash(live_candidates, gate),
+            })
+            save_json(
+                ENGINE2_PATH, updated, token, repository,
+                "Remove NEXUS Engine 2 candidates outside their original 1H level boxes",
+            )
+            document = updated
+            _set_engine2_workflow_output(bool(live_candidates))
+            print(json.dumps({
+                "engine": "engine2", "status": "level_box_membership_updated",
+                "removed": len(current) - len(live_candidates),
+                "remaining": len(live_candidates),
+            }, ensure_ascii=False), flush=True)
+            if live_candidates:
+                _ensure_engine3_monitor(token, repository)
     live = _btc_final_signal_gate(KrakenPublicClient(), direction)
     live_direction = str(live.get("btc_direction") or "").lower()
     if live.get("allowed") is not True or live_direction != direction:
