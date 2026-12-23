@@ -60,7 +60,7 @@ def valid_zone(direction="bullish"):
 
 
 class Engine2LevelSelectionTests(unittest.TestCase):
-    def _run(self, data, zone=None, rsi=(60.0, 50.0), fatigue=None):
+    def _run(self, data, zone=None, rsi=(60.0, 50.0), fatigue=None, score_fn=None):
         direction = data["btc"]["smc_30m_latest_breakout"]["direction"]
         fatigue = fatigue or {"status": "healthy", "blocked": False, "score": 0}
         with patch.object(TrendIntelligenceEngine, "_btc_gate",
@@ -69,11 +69,13 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                    return_value=zone or valid_zone(direction)), \
              patch("nexus.engine2._rsi_signal_pair", return_value=rsi), \
              patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue), \
-             patch("nexus.engine2._nexus_12h_opportunity_score", return_value={
-                 "score": 55.0, "score_type": "uncalibrated_12h_opportunity_score",
-                 "forward_opportunity_score": 30.0, "quality_passed": True,
-                 "components": {"structural_room": 5.0},
-             }):
+             patch("nexus.engine2._nexus_12h_opportunity_score", side_effect=score_fn or (
+                 lambda *args: {
+                     "score": 55.0, "score_type": "uncalibrated_12h_opportunity_score",
+                     "forward_opportunity_score": 30.0, "quality_passed": True,
+                     "components": {"structural_room": 5.0},
+                 }
+             )):
             return TrendIntelligenceEngine().run(data)
 
     def test_structural_opportunity_uses_confirmed_intact_swing_pivots(self):
@@ -104,6 +106,22 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         )
         self.assertFalse(result["quality_passed"])
         self.assertIn("insufficient_12h_structural_room", result["quality_rejection_reasons"])
+
+    def test_engine2_leaves_list_empty_when_no_candidate_meets_12h_quality_floor(self):
+        def low_quality(*args):
+            return {
+                "score": 99.0, "score_type": "uncalibrated_12h_opportunity_score",
+                "forward_opportunity_score": 65.0, "quality_passed": False,
+                "quality_rejection_reasons": ["potential_reward_risk_below_1r"],
+                "components": {"structural_room": 9.0},
+            }
+        result = self._run(
+            context("bullish", {"PF_LOWQUALITY": asset("PF_LOWQUALITY")}),
+            score_fn=low_quality,
+        )
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertEqual(result["selection_diagnostics"]["opportunity_quality_passed_count"], 0)
+        self.assertEqual(result["selection_diagnostics"]["opportunity_quality_rejected_count"], 1)
 
     def test_asset_is_selected_without_any_15m_smc_breakout(self):
         result = self._run(context("bullish", {"PF_BUY": asset("PF_BUY")}))
@@ -154,8 +172,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                 "components": {"structural_room": score / 2},
                 "quality_passed": True,
             }
-        with patch("nexus.engine2._nexus_12h_opportunity_score", side_effect=scored):
-            result = self._run(context("bullish", assets))
+        result = self._run(context("bullish", assets), score_fn=scored)
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 20)
         self.assertEqual([x["symbol"] for x in selected],

@@ -621,6 +621,17 @@ def _classify_market_state(bull_pct: float, bear_pct: float, btc_1h: dict, btc_4
     return "range"
 
 
+def _annotate_btc_smc_permission_on_assets(
+    assets: dict[str, dict[str, Any]], direction: str | None,
+) -> None:
+    """Attach BTC market permission separately without overwriting each asset's Model B trend."""
+    for asset in assets.values():
+        if not isinstance(asset, dict):
+            continue
+        asset["btc_smc_permission_direction"] = direction
+        asset["btc_smc_permission_source"] = "Scanner_1_SMC_30m_latest_breakout"
+
+
 def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
               btc_momentum: float | None, ticker: dict[str, Any], c1d: list[dict] | None = None) -> dict[str, Any]:
     closes = [x["close"] for x in c1]
@@ -768,8 +779,9 @@ class MarketIntelligenceEngine:
         btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(
             btc1, btc_scan_direction
         )
-        # SMC is the sole source of market permission and asset admission.
-        # Fetch every asset's 15m candles; old 1h/4h trend alignment is not a filter.
+        # BTC 30m SMC is the market-permission source. Asset 15m SMC below is
+        # retained as context only; Engine 2 admits assets by their own 1H level boxes,
+        # RSI and fatigue, not by an asset 15m breakout.
         from .smc_breakout import candles_from_rows, latest_smc_breakout, scan_smc_symbol, recent_smc_box_touch_events
         swing_scan_symbols = sorted(assets)
         candles15, fail15 = {}, []
@@ -833,11 +845,8 @@ class MarketIntelligenceEngine:
             btc_state["smc_permission_direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
         # Re-evaluate BTC fatigue only after the latest SMC 30m direction is known.
         btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(btc1, btc_scan_direction)
-        for sym, asset in assets.items():
-            # Preserve each asset's own Model B 1H/4H trend and stage metadata.
-            # BTC SMC permission is a separate market gate, never an asset trend.
-            asset["btc_smc_permission_direction"] = btc_scan_direction
-            asset["btc_smc_permission_source"] = "Scanner_1_SMC_30m_latest_breakout"
+        # Preserve asset Model B 1H/4H trends; attach BTC permission as separate metadata.
+        _annotate_btc_smc_permission_on_assets(assets, btc_scan_direction)
         # Model B is the sole source of BTC 1H/4H trend and stage reporting.
         # SMC 30m permission remains independent and must not overwrite Model B.
         regime_frames = btc_regime.get("timeframes") or {}

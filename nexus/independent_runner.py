@@ -1345,19 +1345,35 @@ def _revalidate_level_box_candidates_live(
     direction: str, now_ms: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Revalidate incumbents with current Kraken quotes and fresh 1H candles, never an old Engine 1 price."""
-    symbols = list(dict.fromkeys(
-        str(item.get("symbol") or "").upper()
-        for item in candidates if item.get("symbol")
-    ))
+    valid_candidates = []
+    rejected_before_fetch = []
+    for candidate in candidates:
+        zone = candidate.get("swing_setup") or {}
+        low = _number(zone.get("allowed_price_box_low")) if isinstance(zone, dict) else None
+        high = _number(zone.get("allowed_price_box_high")) if isinstance(zone, dict) else None
+        direction_location = "1h_support" if direction == "bullish" else "1h_resistance"
+        if (not isinstance(zone, dict) or zone.get("timeframe") != "1h"
+                or zone.get("qualified") is not True
+                or zone.get("location") != direction_location
+                or low is None or high is None or low >= high
+                or not candidate.get("symbol")):
+            rejected_before_fetch.append(str(candidate.get("symbol") or "unknown").upper())
+            continue
+        valid_candidates.append(candidate)
+    symbols = list(dict.fromkeys(str(item.get("symbol") or "").upper() for item in valid_candidates))
     if not symbols:
-        return [], {"status": "ok", "checked": 0, "retained": 0, "rejected": 0}
+        return [], {
+            "status": "ok", "checked": len(candidates), "retained": 0,
+            "rejected": len(candidates), "rejected_symbols": rejected_before_fetch,
+            "market_fetch_skipped": True,
+        }
     try:
         live_prices = _load_ticker_prices(client, symbols)
         raw_candles, failed = client.get_many_1h(symbols, lookback_hours=240)
         failed_symbols = {str(symbol).upper() for symbol in (failed or [])}
         live_assets: dict[str, dict[str, Any]] = {}
         stale_or_missing = []
-        for candidate in candidates:
+        for candidate in valid_candidates:
             symbol = str(candidate.get("symbol") or "").upper()
             price = live_prices.get(symbol)
             if symbol in failed_symbols or price is None:
@@ -1384,16 +1400,18 @@ def _revalidate_level_box_candidates_live(
                 },
             }
         retained = _merge_level_box_candidate_retention(
-            [], candidates, {"assets": live_assets}, direction, now_ms,
+            [], valid_candidates, {"assets": live_assets}, direction, now_ms,
         )
         retained_symbols = {str(item.get("symbol") or "").upper() for item in retained}
         return retained, {
             "status": "ok",
-            "checked": len(symbols),
+            "checked": len(candidates),
             "retained": len(retained),
-            "rejected": len(symbols) - len(retained),
+            "rejected": len(candidates) - len(retained),
             "missing_live_data": stale_or_missing,
-            "rejected_symbols": [symbol for symbol in symbols if symbol not in retained_symbols],
+            "rejected_symbols": list(dict.fromkeys(
+                rejected_before_fetch + [symbol for symbol in symbols if symbol not in retained_symbols]
+            )),
         }
     except Exception as exc:
         return [], {
@@ -1745,25 +1763,30 @@ def _final_signal_geometry(
 
     entry = float(live_price)
     raw_stop = plan.get("stop_loss")
+    swing_key = "swing_low_15m" if side == "long" else "swing_high_15m"
+    swing = plan.get(swing_key)
+    buffer = plan.get("stop_atr_buffer_15m")
     stop = None
-    if (isinstance(raw_stop, (int, float)) and not isinstance(raw_stop, bool)
-            and isfinite(float(raw_stop)) and raw_stop > 0):
-        candidate_stop = float(raw_stop)
-        if candidate_stop < entry if side == "long" else candidate_stop > entry:
-            stop = candidate_stop
-    # Re-anchor the protective stop to the original 15M swing structure when
-    # the provisional stop has been crossed by price before final confirmation.
-    if stop is None:
-        swing_key = "swing_low_15m" if side == "long" else "swing_high_15m"
-        swing = plan.get(swing_key)
-        buffer = plan.get("stop_atr_buffer_15m")
-        if (isinstance(swing, (int, float)) and not isinstance(swing, bool)
-                and isfinite(float(swing)) and float(swing) > 0
-                and isinstance(buffer, (int, float)) and not isinstance(buffer, bool)
-                and isfinite(float(buffer)) and float(buffer) >= 0):
-            candidate_stop = float(swing) - float(buffer) if side == "long" else float(swing) + float(buffer)
-            if candidate_stop > 0 and (candidate_stop < entry if side == "long" else candidate_stop > entry):
-                stop = candidate_stop
+    if (isinstance(swing, (int, float)) and not isinstance(swing, bool)
+            and isfinite(float(swing)) and float(swing) > 0
+            and isinstance(buffer, (int, float)) and not isinstance(buffer, bool)
+            and isfinite(float(buffer)) and float(buffer) > 0):
+        structural_stop = float(swing) - float(buffer) if side == "long" else float(swing) + float(buffer)
+        raw_stop_valid = (
+            isinstance(raw_stop, (int, float)) and not isinstance(raw_stop, bool)
+            and isfinite(float(raw_stop)) and float(raw_stop) > 0
+        )
+        if structural_stop > 0 and (structural_stop < entry if side == "long" else structural_stop > entry):
+            if raw_stop_valid:
+                candidate_stop = float(raw_stop)
+                # A supplied stop is accepted only if it is at least as
+                # protective as the buffered 15M swing boundary.
+                if candidate_stop < structural_stop if side == "long" else candidate_stop > structural_stop:
+                    stop = candidate_stop
+                else:
+                    stop = structural_stop
+            else:
+                stop = structural_stop
 
     # Keep only original intact 1H structural targets that remain ahead of
     # the actual live entry. Never fall back to stale targets behind market.
@@ -1845,8 +1868,6 @@ def _signal_message(event: dict[str, Any]) -> str:
     display_item = {
         "symbol": event.get("symbol"), "direction": event.get("direction"),
         "technical_rating": event.get("technical_rating"),
-        "daily_mover_top10_aligned": event.get("daily_mover_top10_aligned", False),
-        "six_hour_mover_top10_aligned": event.get("six_hour_mover_top10_aligned", False),
         "hourly_fatigue_guard": event.get("hourly_fatigue_guard") or {},
         "hourly": event.get("hourly") or {},
         "daily_return_24h_pct": event.get("daily_return_24h_pct"),
@@ -2821,7 +2842,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         )
         plan["live_price_in_level_entry_window"] = swing_box_status
         plan["swing_box_active"] = swing_box_status
-        # 1H swing-box position is display-only; candidate invalidation is handled solely by an opposite 15m SMC box touch.
+        # The displayed 1H level state is diagnostic; Engine 2 removes a candidate on exit from its original box,
+        # and the final signal gate independently rechecks the live quote against that same immutable box.
         # All three current MACD slope checks passed in this cycle; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto them.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
@@ -2959,9 +2981,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "candidate_score": candidate.get("score"),
             "candidate_rank": candidate.get("rank"),
             "candidate_phase": candidate.get("phase"),
-            "daily_mover_top10_aligned": candidate.get("daily_mover_top10_aligned", False),
-            "six_hour_mover_top10_aligned": candidate.get("six_hour_mover_top10_aligned", False),
-            "priority_bonus": candidate.get("priority_bonus", 0),
             "technical_rating": candidate.get("technical_rating") or {},
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),

@@ -107,7 +107,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("FULL DETAIL", send.call_args.args[0])
         charts.assert_called_once_with(
             ["PF_TESTUSD"],
-            "جزئیات PF_TESTUSD | پنج باکس آخر SMC پانزده‌دقیقه‌ای",
+            "جزئیات PF_TESTUSD | پنج باکس آخر شکست SMC نیم‌ساعته",
             include_menu=True,
         )
 
@@ -353,7 +353,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertNotIn("PF_TESTUSD", report)
         self.assertIn("بدون اسکن جدید", report)
         self.assertIn("آخرین شکست SMC نیم‌ساعته", report)
-        self.assertIn("آخرین شکست SMC پانزده‌دقیقه‌ای", report)
+        self.assertIn("آخرین شکست SMC نیم‌ساعته", report)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]", report)
         self.assertIn("MACD [5m,15m,30m,1h,4h,1d]", report)
         self.assertIn("btc-30m-1", report)

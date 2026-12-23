@@ -1,7 +1,8 @@
 import unittest
 from nexus.engine1 import (_closed_candles,_correlation,_rsi,_rsi_signal_pair,_macd,_dmi_adx,
                            _bollinger,_snapshot,_structure,_efficiency_ratio,_daily_trend_profile,
-                           _classify_market_state,_sqzmom,_swing_trigger_15m)
+                           _classify_market_state,_sqzmom,_swing_trigger_15m,
+                           _annotate_btc_smc_permission_on_assets)
 
 
 def candles_from_closes(closes):
@@ -140,6 +141,20 @@ class EngineOneTests(unittest.TestCase):
         self.assertTrue(result["swing_trigger"]["qualified"])
         self.assertIn("momentum_confirmation_count", result["swing_trigger"])
         self.assertEqual(result["swing_trigger"]["pivot_confirmation_bars"], 2)
+
+    def test_btc_smc_permission_never_overwrites_asset_model_b_trends(self):
+        assets = {
+            "PF_TESTUSD": {
+                "timeframes": {
+                    "1h": {"direction": "bullish", "stage": "developing"},
+                    "4h": {"direction": "neutral", "stage": "range"},
+                }
+            }
+        }
+        _annotate_btc_smc_permission_on_assets(assets, "bearish")
+        self.assertEqual(assets["PF_TESTUSD"]["timeframes"]["1h"]["direction"], "bullish")
+        self.assertEqual(assets["PF_TESTUSD"]["timeframes"]["4h"]["direction"], "neutral")
+        self.assertEqual(assets["PF_TESTUSD"]["btc_smc_permission_direction"], "bearish")
 
     def test_snapshot_has_two_timeframes_and_indicators(self):
         c1=candles_from_closes([100+i*.3 for i in range(90)])

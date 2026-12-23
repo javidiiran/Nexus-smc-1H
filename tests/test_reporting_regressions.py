@@ -34,6 +34,8 @@ class ReportingRegressionTests(unittest.TestCase):
     def test_high_score_warning_is_embedded_once_in_engine2_report(self):
         ranked = {
             "generated_at": "2026-12-15T11:00:00Z",
+            "btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m",
+                         "stage_fa": "شکست SMC نیم‌ساعته"},
             "universe_count": 100,
             "eligible_count": 2,
             "selected_top_20": [{

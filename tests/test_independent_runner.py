@@ -2282,7 +2282,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
     def test_final_signal_geometry_reports_but_does_not_gate_rr_or_margin_loss(self):
         from nexus.independent_runner import _final_signal_geometry
         low_rr = {
-            "stop_loss": 90.0, "targets": {"tp1": 100.5},
+            "stop_loss": 90.0, "swing_low_15m": 95.0,
+            "stop_atr_buffer_15m": 1.0, "targets": {"tp1": 100.5},
             "recommended_leverage": 10.0,
         }
         low_rr_result = _final_signal_geometry(low_rr, 100.0, "bullish")
@@ -2290,12 +2291,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertLess(low_rr_result["nearest_target_reward_risk"], 1.0)
 
         wide_stop = {
-            "stop_loss": 50.0, "targets": {"tp1": 101.0},
+            "stop_loss": 50.0, "swing_low_15m": 60.0,
+            "stop_atr_buffer_15m": 1.0, "targets": {"tp1": 101.0},
             "recommended_leverage": 10.0,
         }
         wide_stop_result = _final_signal_geometry(wide_stop, 100.0, "bullish")
         self.assertTrue(wide_stop_result["valid"], wide_stop_result)
         self.assertGreater(wide_stop_result["margin_loss_pct_at_recommended_leverage"], 30.0)
+
+    def test_final_signal_geometry_never_accepts_stop_inside_15m_swing(self):
+        from nexus.independent_runner import _final_signal_geometry
+        plan = {
+            "stop_loss": 99.5, "swing_low_15m": 98.0,
+            "stop_atr_buffer_15m": 0.5,
+            "targets": {"tp1": 104.0},
+        }
+        geometry = _final_signal_geometry(plan, 100.0, "bullish")
+        self.assertTrue(geometry["valid"], geometry)
+        self.assertEqual(geometry["stop_loss"], 97.5)
 
     def test_final_signal_geometry_reanchors_stop_and_filters_targets_at_live_price(self):
         from nexus.independent_runner import _final_signal_geometry
@@ -2539,7 +2552,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         })
         self.assertIn("RSI(14) یک‌ساعته ارز PF_ETCUSD: 64.2", message)
         self.assertIn("RSI(14) یک‌ساعته بیت‌کوین: 72.0 (اشباع خرید)", message)
-        self.assertIn("🟢🟡🟣 PF_ETCUSD", message)
+        self.assertIn("🟢 PF_ETCUSD", message)
+        self.assertNotIn("🟡🟣 PF_ETCUSD", message)
 
 if __name__ == "__main__":
     unittest.main()
@@ -2604,6 +2618,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         self.assertEqual(updated["active_candidates"], [])
         self.assertEqual(updated["selected_count"], 0)
         self.assertEqual(updated["removed_outside_level_box_or_asset_gate_count"], 1)
+        self.assertTrue(updated["live_asset_revalidation"]["market_fetch_skipped"])
         output.assert_called_once_with(False)
         ensure.assert_not_called()
 

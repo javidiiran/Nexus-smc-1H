@@ -640,10 +640,27 @@ def _nexus_12h_opportunity_score(
         target_space_score = 10.0 * _clamp(room_pct / expected_12h_range_pct)
     if reward_risk is not None:
         risk_reward_score = 5.0 * _clamp(reward_risk / 3.0)
-    prior_move_consumed_pct = _number(structural.get("risk_pct"))
-    if prior_move_consumed_pct is not None and expected_12h_range_pct > 0:
-        remaining_pct = max(0.0, expected_12h_range_pct - prior_move_consumed_pct)
-        unused_move_score = 5.0 * _clamp(remaining_pct / max(expected_12h_range_pct * 0.67, 0.1))
+    if price and price > 0 and expected_12h_range_pct > 0 and candles:
+        recent = candles[-24:]
+        if direction == "bullish":
+            directional_origin = min(
+                (_number(row.get("low")) for row in recent if _number(row.get("low")) is not None),
+                default=None,
+            )
+        else:
+            directional_origin = max(
+                (_number(row.get("high")) for row in recent if _number(row.get("high")) is not None),
+                default=None,
+            )
+        consumed_move_pct = (
+            abs(price - directional_origin) / price * 100.0
+            if directional_origin is not None else None
+        )
+        if consumed_move_pct is not None:
+            remaining_pct = max(0.0, expected_12h_range_pct - consumed_move_pct)
+            unused_move_score = 5.0 * _clamp(
+                remaining_pct / max(expected_12h_range_pct * 0.67, 0.1)
+            )
 
     # Reward contracts with room to move over the requested 12h horizon.
     # The absolute 0.5% hourly-range reference prevents a uniformly quiet

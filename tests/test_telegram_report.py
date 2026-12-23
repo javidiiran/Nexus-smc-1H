@@ -10,6 +10,8 @@ class TelegramReportTests(unittest.TestCase):
     def test_report_contains_selected_candidate_and_selection_evidence(self):
         ranked = {
             "universe_count": 120, "eligible_count": 14,
+            "btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m",
+                         "stage": "smc_breakout", "stage_fa": "شکست SMC نیم‌ساعته"},
             "selected_top_20": [{
                 "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
                 "phase": "leader_wave2_early", "score": 91.2,
@@ -36,7 +38,9 @@ class TelegramReportTests(unittest.TestCase):
                     "status": "ok", "direction": "bullish", "stage": "early",
                 }}}}}
         )
-        self.assertIn("🟢🟡🟣 PF_TESTUSD", report)
+        self.assertIn("🟢 PF_TESTUSD", report)
+        self.assertNotIn("🟡🟣 PF_TESTUSD", report)
+        self.assertIn("مجوز نیم‌ساعته BTC: فعال", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertNotIn("شروع موج دوم", report)
         self.assertIn("⚪⚪⚪⚪⚪⚪", report)

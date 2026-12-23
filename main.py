@@ -194,14 +194,17 @@ def format_final_direction_permission_lines(
 ) -> list[str]:
     """Show the actual scanner BTC gate, not a direction inferred from a different timeframe."""
     gate = gate or {}
-    direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "بدون جهت مجاز")
+    active = gate.get("active")
+    direction = (
+        {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "بدون جهت مجاز")
+        if active is True else "بدون جهت مجاز"
+    )
     timeframe = str(gate.get("timeframe") or "").lower()
     timeframe_label = {"30m": "نیم‌ساعته", "1h": "یک‌ساعته", "4h": "چهارساعته", "1d": "روزانه"}.get(timeframe, "نامشخص")
-    active = gate.get("active")
     status = "فعال" if active is True and direction != "بدون جهت مجاز" else "بسته" if active is False else "نامشخص"
     stage = gate.get("stage_fa") or _btc_report_stage({"stage": gate.get("stage")})
     return [
-        f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله (اطلاعاتی): {stage}"
+        f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله پنجره: {stage}"
     ]
 
 
@@ -321,9 +324,8 @@ def build_telegram_report(
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
     gate = ranked.get("btc_gate") or (market_context or {}).get("btc_gate") or {}
-    timeframe = str(gate.get("timeframe") or ("4h" if btc.get("four_hour_trend") else "1h")).lower()
-    permission_frame = _btc_report_frame(btc, timeframe)
-    permitted_direction = gate.get("direction") or permission_frame.get("direction")
+    timeframe = str(gate.get("timeframe") or "30m").lower()
+    permitted_direction = gate.get("direction") if gate.get("active") is True else None
     permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(
         permitted_direction, permitted_direction
     )
@@ -342,7 +344,7 @@ def build_telegram_report(
         previous_scan_text = f"فهرست قبلی در این چرخه به‌روزرسانی شد؛ عمر پیش از بازسازی: {previous_age:.0f} دقیقه."
     else:
         previous_scan_text = "این نخستین فهرست ثبت‌شده است یا زمان فهرست قبلی موجود نیست."
-    permission_timeframe = {"1h": "یک‌ساعته", "4h": "چهارساعته", "1d": "روزانه"}.get(timeframe, "نامشخص")
+    permission_timeframe = {"30m": "نیم‌ساعته", "1h": "یک‌ساعته", "4h": "چهارساعته", "1d": "روزانه"}.get(timeframe, "نامشخص")
     lines = [
         *format_final_direction_permission_lines(gate),
         *format_btc_regime_report_lines(btc),
@@ -359,7 +361,7 @@ def build_telegram_report(
         previous_scan_text,
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۲۰",
-        f"مجوز اصلی انتخاب فهرست فقط بر اساس جهت روند {permission_timeframe} BTC است؛ مرحله عمر روند صرفاً اطلاعاتی است و مانع انتخاب نمی‌شود. نبود جهت صعودی/نزولی یا داده قدیمی/نامعتبر، انتخاب را متوقف می‌کند. همه ارزهای منتخب باید دقیقاً هم‌جهت با جهت مجاز BTC باشند.",
+        "مجوز اصلی انتخاب فهرست فقط بر اساس شکست معتبر SMC نیم‌ساعتهٔ BTC، هم‌جهتی RSI یک‌ساعته و عبور از محافظ خستگی یک‌ساعته است؛ روند Model B در 1H/4H/1D صرفاً برای گزارش نگهداری می‌شود. بسته‌بودن هر شرط، دادهٔ قدیمی یا جهت نامشخص، انتخاب را متوقف می‌کند. همهٔ ارزهای منتخب باید دقیقاً هم‌جهت با مجوز BTC باشند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست بیست ارز منتخب:",
