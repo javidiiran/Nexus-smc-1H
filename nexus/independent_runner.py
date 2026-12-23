@@ -1854,9 +1854,9 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     if not signal_symbol:
         print("signal delivery: signal symbol is missing; chart delivery remains pending.", flush=True)
         return False
-    symbols = list(dict.fromkeys(
-        [item for item in (BTC_SYMBOL, "PF_XAUTUSD") if item != signal_symbol] + [signal_symbol]
-    ))
+    # Signal photos contain BTC plus the signalled asset only. A BTC signal
+    # gets its own BTC chart once; XAUT is no longer added to every photo.
+    symbols = list(dict.fromkeys([BTC_SYMBOL, signal_symbol]))
     delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
     remaining = [symbol for symbol in symbols if symbol not in delivered]
     if not remaining:
