@@ -1108,7 +1108,7 @@ def _merge_level_box_candidate_retention(
     }
     volumes = [
         _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
-        for asset in assets.values() if isinstance(asset, dict)
+        for asset in assets.values() if isinstance(asset, dict) and asset.get("data_status") == "ok"
     ]
     max_quote_volume = max((value for value in volumes if value is not None and value > 0), default=0.0)
 
@@ -1164,10 +1164,8 @@ def _merge_level_box_candidate_retention(
         daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
         momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
         six_hour = _number(momentum.get("6bar"))
-        if daily is not None:
-            candidate["daily_return_24h_pct"] = daily
-        if six_hour is not None:
-            candidate["change_6h_pct"] = six_hour
+        candidate["daily_return_24h_pct"] = daily
+        candidate["change_6h_pct"] = six_hour
 
         # Preserve the admission-time box; refresh only its live observation.
         zone = dict(zone)
@@ -1211,6 +1209,11 @@ def _merge_level_box_candidate_retention(
     for item in fresh_candidates:
         prepared = prepare(item, False)
         if prepared:
+            existing = pool.get(prepared["symbol"])
+            # An already-retained candidate keeps its admission-time box.
+            # A recalculated box cannot silently move the persistence boundary.
+            if existing and existing.get("candidate_id") != prepared.get("candidate_id"):
+                continue
             pool[prepared["symbol"]] = prepared
 
     candidates = list(pool.values())
