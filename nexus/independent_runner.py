@@ -209,6 +209,20 @@ def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
     return value * 1000 if value < 10_000_000_000 else value
 
 
+
+def _candidate_smc_deadline_ms(candidate: dict[str, Any]) -> int | None:
+    """Engine 3's existing trigger-window deadline; unrelated to Engine 2 list persistence."""
+    deadline = _number(candidate.get("retention_expires_at_ms"))
+    if deadline is not None and deadline > 0:
+        return int(deadline)
+    event = candidate.get("smc_15m_breakout") or {}
+    candle_time = _number(event.get("candle_time"))
+    if candle_time is None or candle_time <= 0:
+        return None
+    if candle_time < 10_000_000_000:
+        candle_time *= 1000
+    return int(candle_time + 135 * 60 * 1000)
+
 def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
     """Identify missing Engine 1 market fields that can be recovered from Kraken Futures."""
     if not isinstance(asset, dict) or asset.get("data_status") != "ok":
@@ -1339,7 +1353,6 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
                 "Remove NEXUS Engine 2 candidates outside their original 1H level boxes",
             )
             document = updated
-            _set_engine2_workflow_output(bool(live_candidates))
             print(json.dumps({
                 "engine": "engine2", "status": "level_box_membership_updated",
                 "removed": len(current) - len(live_candidates),
@@ -1387,6 +1400,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         _set_engine2_workflow_output(False)
         print("engine2: Engine 1 snapshot missing; market scan disabled and list cleared.", flush=True)
         return
+    if snapshot_fresh and not live_candidates:
+        _set_engine2_workflow_output(False)
     fresh = engine1_snapshot_is_fresh(context)
     if not fresh:
         gate = {
