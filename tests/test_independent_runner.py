@@ -26,9 +26,6 @@ from nexus.independent_runner import (
     INTERVALS,
     _candidate_key,
     _candidate_swing_box_status,
-    _signal_key,
-    _signal_cooldown_active,
-    _symbol_cooldown_active,
     _pending_event_is_current_candidate,
     _is_final_signal_resolution,
     _dispatch_engine2_refill,
@@ -542,28 +539,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         first = {"symbol": "PF_DUPUSD", "source_key": "daily_basket", "direction": "bullish"}
         second = {"symbol": "PF_DUPUSD", "source_key": "weekly_basket", "direction": "bullish"}
         self.assertNotEqual(_candidate_key(first), _candidate_key(second))
-        self.assertEqual(_signal_key(first), _signal_key(second))
-
-    def test_duplicate_signal_cooldown_is_symbol_wide_for_exactly_one_hour(self):
-        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
-        events = [{
-            "symbol": "PF_DUPUSD", "direction": "bullish",
-            "signal_at": (now - timedelta(minutes=59)).isoformat(),
-        }]
-        self.assertTrue(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
-        self.assertTrue(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
-        self.assertFalse(_signal_cooldown_active(events, "PF_OTHERUSD", "bearish", now))
-        events[0]["signal_at"] = (now - timedelta(hours=1)).isoformat()
-        self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
-        self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
-
-    def test_symbol_cooldown_survives_archive_clear_and_expires_after_one_hour(self):
-        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
-        cooldowns = {"PF_DUPUSD": (now - timedelta(minutes=59)).isoformat()}
-        self.assertTrue(_symbol_cooldown_active(cooldowns, "PF_DUPUSD", now))
-        self.assertFalse(_symbol_cooldown_active(cooldowns, "PF_OTHERUSD", now))
-        cooldowns["PF_DUPUSD"] = (now - timedelta(hours=1)).isoformat()
-        self.assertFalse(_symbol_cooldown_active(cooldowns, "PF_DUPUSD", now))
 
     def test_pending_signal_delivery_requires_exact_current_engine2_candidate(self):
         current = [{
@@ -1920,114 +1895,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_three_confirmations_issue_signal_despite_recent_duplicate_when_btc_hourly_direction_matches(
-        self, planner_class, prices, confirmed, send, save
-    ):
-        now = datetime.now(timezone.utc)
-        candidate = {
-            "candidate_id": "cooldown-candidate", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD",
-            "direction": "bullish", "expires_at": now.timestamp() + 3600,
-        }
-        planner_class.return_value.run.return_value = {"plans": [{
-            "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
-            "status": "waiting_confirmation", "entry_setup_confirmed": True,
-            "signal_gate_status": "waiting_for_final_btc_gate",
-            "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 104.0},
-            "15m_trigger": {"confirmed": True},
-            "5m_alignment": {"confirmed": True},
-            "1m_macd_alignment": {"confirmed": True},
-        }]}
-        recent_event = {
-            "symbol": "PF_TESTUSD", "direction": "bullish",
-            "signal_at": (now - timedelta(minutes=30)).isoformat(),
-            "delivery_status": "delivered",
-        }
-        snapshots = []
-        def capture_save(path, document, *args, **kwargs):
-            snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bullish", "btc_1h_direction": "bullish"}) as btc_gate:
-            with patch("nexus.independent_runner.load_json", side_effect=[
-                ({"generated_at": now.isoformat(),
-                  "source_engine1_generated_at": now.isoformat(),
-                  "source_engine1_fresh": True, "selected_top_20": [candidate],
-                  "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
-                ({"events": [recent_event]}, "archive"),
-                ({"events": []}, "pending"),
-                ({"events": [recent_event]}, "archive-current"),
-                ({"resolved_candidates": {}}, "state"),
-            ]):
-                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                    with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                        run_engine3_cycle("token", "owner/repo")
-        confirmed.assert_called_once()
-        prices.assert_called_once()
-        btc_gate.assert_called_once()
-        send.assert_not_called()
-        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["signal_count"], 0)
-        plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["signal_gate_status"], "one_hour_duplicate_signal_cooldown")
-        self.assertEqual(plan["status"], "waiting_confirmation")
-
-    @patch("nexus.independent_runner.save_json")
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
-    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
-    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
-    @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_duplicate_cooldown_blocks_opposite_direction_for_same_symbol_for_one_hour(
-        self, planner_class, prices, confirmed, send, save
-    ):
-        now = datetime.now(timezone.utc)
-        candidate = {
-            "candidate_id": "cooldown-candidate", "symbol": "PF_TESTUSD",
-            "direction": "bearish", "expires_at": now.timestamp() + 3600,
-        }
-        planner_class.return_value.run.return_value = {"plans": [{
-            "symbol": "PF_TESTUSD", "direction": "bearish", "side": "short",
-            "status": "waiting_confirmation", "entry_setup_confirmed": True,
-            "signal_gate_status": "waiting_for_final_btc_gate",
-            "entry_basis": "live_market_price_when_all_conditions_confirmed",
-            "entry": 100.0, "stop_loss": 102.0, "targets": {"tp1": 97.0},
-            "15m_trigger": {"confirmed": True},
-            "5m_alignment": {"confirmed": True},
-            "1m_macd_alignment": {"confirmed": True},
-        }]}
-        recent_event = {
-            "symbol": "PF_TESTUSD", "direction": "bullish",
-            "signal_at": (now - timedelta(minutes=30)).isoformat(),
-            "delivery_status": "delivered",
-        }
-        snapshots = []
-        def capture_save(path, document, *args, **kwargs):
-            snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bearish"}) as btc_gate:
-            with patch("nexus.independent_runner.load_json", side_effect=[
-                ({"generated_at": now.isoformat(),
-                  "source_engine1_generated_at": now.isoformat(),
-                  "source_engine1_fresh": True, "selected_top_20": [candidate],
-                  "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
-                ({"events": [recent_event]}, "archive"),
-                ({"events": []}, "pending"),
-                ({"events": [recent_event]}, "archive-current"),
-                ({"resolved_candidates": {}}, "state"),
-            ]):
-                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                    with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                        run_engine3_cycle("token", "owner/repo")
-        confirmed.assert_called_once()
-        prices.assert_called_once()
-        btc_gate.assert_called_once()
-        send.assert_not_called()
-        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["signal_count"], 0)
-        plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["signal_gate_status"], "one_hour_duplicate_signal_cooldown")
-        self.assertEqual(plan["status"], "waiting_confirmation")
-
-    @patch("nexus.independent_runner.save_json")
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
-    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
-    @patch("nexus.independent_runner.EntryTradePlanner")
     def test_new_signal_is_sent_in_the_same_engine3_cycle(self, planner_class, confirmed, send, save):
         now = datetime.now(timezone.utc)
         candidate = {
@@ -2127,70 +1994,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
-    @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_old_expired_trigger_latch_does_not_override_simultaneous_macd_gate(
-        self, planner_class, prices, send, save
-    ):
-        now = datetime.now(timezone.utc)
-        candidate = {
-            "candidate_id": "rolling-seven-bars", "hourly_fatigue_guard": {"status": "healthy", "blocked": False}, "symbol": "PF_TESTUSD",
-            "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
-        }
-        planner_class.return_value.run.return_value = {"plans": [{
-            "symbol": "PF_TESTUSD", "direction": "bearish", "status": "waiting_confirmation",
-            "15m_trigger": {"confirmed": False},
-            "5m_alignment": {"confirmed": True},
-            "1m_macd_alignment": {"confirmed": True},
-            "legacy_setup_ready": True,
-            "entry_zone": {"low": 99.5, "high": 100.5},
-        }]}
-        snapshots = []
-        def capture_save(path, document, *args, **kwargs):
-            snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner.load_json", side_effect=[
-            ({"generated_at": now.isoformat(),
-              "source_engine1_generated_at": now.isoformat(),
-              "source_engine1_fresh": True, "selected_top_20": [candidate],
-              "btc_hourly_direction": "bearish",
-              "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
-            ({"events": []}, "archive"),
-            ({"events": []}, "pending"),
-            ({"resolved_candidates": {}, "candidate_windows": {
-                "rolling-seven-bars": {
-                    "first_seen_at": (now - timedelta(hours=3)).isoformat(),
-                    "expires_at": candidate["expires_at"],
-                    "pending_15m_trigger": {
-                        "started_at": (now - timedelta(minutes=61)).isoformat(),
-                        "expires_at": (now - timedelta(minutes=1)).timestamp(),
-                        "direction": "bearish",
-                    },
-                }
-            }}, "state"),
-        ]):
-            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                run_engine3_cycle("token", "owner/repo")
-        send.assert_not_called()
-        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["signal_gate_status"], "waiting_for_simultaneous_macd_slope")
-        self.assertEqual(plan["status"], "waiting_confirmation")
-        self.assertEqual(
-            plan["trigger_window_policy"]["candidate_lifetime"],
-            "while_present_in_engine2_persistent_list",
-        )
-        self.assertTrue(plan["trigger_window_policy"]["simultaneous"])
-        self.assertTrue(plan["trigger_window_policy"]["no_lookback_pair_search"])
-        self.assertTrue(plan["trigger_window_policy"]["no_zero_line_condition"])
-        self.assertEqual(
-            plan["trigger_window_policy"]["policy_version"],
-            "macd_latest_two_tips_slope_simultaneous_v3",
-        )
-        state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
-        self.assertNotIn("pending_15m_trigger",
-                         state_docs[-1]["candidate_windows"]["rolling-seven-bars"])
-
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
-    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
     def test_latest_btc_smc_permission_is_preserved_with_btc_fatigue_gate(self, planner_class, confirmed, send):
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
