@@ -3437,7 +3437,9 @@ def main() -> int:
             # New snapshots trigger full selection immediately. If Engine 1
             # stops publishing, re-check the last snapshot every 30 seconds so
             # the BTC window and Telegram button fail closed as soon as stale.
-            should_run = has_new_snapshot or snapshot_stale
+            # Engine 3 rechecks every current Engine 2 candidate on every
+            # monitor cycle; it is not gated by a new Engine 1 publication.
+            should_run = args.engine == "engine3" or has_new_snapshot or snapshot_stale
             if not should_run:
                 print("engine2: latest Engine 1 snapshot is unchanged and fresh; checking only the live BTC permission gate.", flush=True)
         try:
