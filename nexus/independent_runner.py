@@ -383,6 +383,61 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
     return True
 
 
+ENGINE2_WINDOW_HISTORY_PATH = "data/btc_market_window_history.json"
+
+
+def _record_btc_market_window_transition(
+    document: dict[str, Any], token: str, repository: str,
+) -> None:
+    """Persist each contiguous BTC permission window once, across workflow runs."""
+    now = utc_now()
+    gate = document.get("btc_gate") or {}
+    active = bool(
+        document.get("source_engine1_fresh") is True
+        and gate.get("active") is True
+        and str(gate.get("direction") or "").lower() in ("bullish", "bearish")
+    )
+    direction = str(gate.get("direction") or "").lower() if active else None
+    history, _ = load_json(ENGINE2_WINDOW_HISTORY_PATH, token, repository, default={})
+    if not isinstance(history, dict):
+        history = {}
+    intervals = list(history.get("intervals") or [])
+    last = intervals[-1] if intervals else None
+    last_open = bool(isinstance(last, dict) and last.get("end_at") is None)
+    last_direction = str(last.get("direction") or "").lower() if last_open else None
+    changed = False
+    if last_open and (not active or direction != last_direction):
+        last["end_at"] = now.isoformat()
+        last["end_reason"] = "window_closed_or_direction_changed"
+        changed = True
+        last_open = False
+    if active and (not last_open or direction != last_direction):
+        intervals.append({
+            "start_at": now.isoformat(), "end_at": None,
+            "direction": direction,
+        })
+        changed = True
+    if not changed:
+        return
+    cutoff = now - timedelta(hours=24)
+    retained = []
+    for item in intervals:
+        start = parse_time(item.get("start_at")) if isinstance(item, dict) else None
+        end = parse_time(item.get("end_at")) if isinstance(item, dict) else None
+        if start is not None and (end is None or end >= cutoff):
+            retained.append(item)
+    history = {
+        "schema_version": "nexus.btc_market_window_history.v1",
+        "updated_at": now.isoformat(),
+        "tracking_started_at": history.get("tracking_started_at") or now.isoformat(),
+        "intervals": retained,
+    }
+    save_json(
+        ENGINE2_WINDOW_HISTORY_PATH, history, token, repository,
+        "Record NEXUS BTC market-window open/close intervals",
+    )
+
+
 def _close_engine2_handoff(
     document: dict[str, Any], token: str, repository: str,
     reason: str, live_check: dict[str, Any] | None = None,
@@ -408,6 +463,7 @@ def _close_engine2_handoff(
         "candidate_count": 0,
         "engine3_closed_reason": reason,
     })
+    _record_btc_market_window_transition(closed, token, repository)
     save_json(
         ENGINE2_PATH, closed, token, repository,
         "Fail-close NEXUS Engine 2 handoff after Engine 3 live BTC guard",
@@ -1323,6 +1379,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "universe_count": 0, "raw_eligible_count": 0,
             "selection_diagnostics": {},
         }
+        _record_btc_market_window_transition(closed, token, repository)
         save_json(
             ENGINE2_PATH, closed, token, repository,
             "Close NEXUS market window when Engine 1 snapshot is missing",
@@ -1453,6 +1510,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles, its own 1h RSI/signal alignment, and its own 1h directional-fatigue permission. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each admitted breakout remains on the latest list for two hours from its first list-entry timestamp, unless the BTC window closes, direction changes, or price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
+    _record_btc_market_window_transition(document, token, repository)
     save_json(
         ENGINE2_PATH, document, token, repository,
         "Publish NEXUS SMC-only Engine 2 candidate handoff",
