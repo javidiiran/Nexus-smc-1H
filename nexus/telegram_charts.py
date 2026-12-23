@@ -4,7 +4,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from io import BytesIO
-from math import isfinite
+from math import exp, isfinite, log
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
@@ -122,6 +122,40 @@ def _wavetrend_pair(candles: list[dict[str, Any]]) -> tuple[list[float], list[fl
     return wt1, _sma(wt1, 4)
 
 
+
+def _log_regression_channel(
+    candles: list[dict[str, Any]], length: int = 150, width: float = 1.5,
+) -> tuple[list[float], list[float], list[float], list[float], list[float]]:
+    """BigBeluga-style log regression channel with RSI(14) mapped onto price."""
+    sample = candles[-length:]
+    closes = [_num(c, "close") for c in sample]
+    if len(closes) < 3 or any(value is None or value <= 0 for value in closes):
+        return [], [], [], [], []
+    logs = [log(float(value)) for value in closes]
+    n = len(logs)
+    xs = list(range(n))
+    mean_x = sum(xs) / n
+    mean_y = sum(logs) / n
+    denom = sum((x - mean_x) ** 2 for x in xs)
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, logs)) / denom if denom else 0.0
+    intercept = mean_y - slope * mean_x
+    fitted = [intercept + slope * x for x in xs]
+    residual_std = (sum((y - fit) ** 2 for y, fit in zip(logs, fitted)) / n) ** 0.5
+    upper = [exp(value + width * residual_std) for value in fitted]
+    middle = [exp(value) for value in fitted]
+    lower = [exp(value - width * residual_std) for value in fitted]
+    rsi, _ = _rsi_pair(sample)
+    rsi_signal = _sma(rsi, 14)
+    oscillator = [
+        lo + (hi - lo) * (value - 30.0) / 40.0
+        for lo, hi, value in zip(lower, upper, rsi)
+    ]
+    signal = [
+        lo + (hi - lo) * (value - 30.0) / 40.0
+        for lo, hi, value in zip(lower, upper, rsi_signal)
+    ]
+    return upper, middle, lower, oscillator, signal
+
 def _valid(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result = []
     for candle in candles if isinstance(candles, list) else []:
@@ -138,7 +172,7 @@ def render_asset_chart(
 ) -> bytes:
     """Render the existing panels, then 1H WaveTrend for BTC and the signal asset."""
     h1_all = _valid(candles_1h)
-    h1, m30, m15 = h1_all[-50:], _valid(candles_30m)[-50:], _valid(candles_15m)[-50:]
+    h1, m30, m15 = h1_all[-150:], _valid(candles_30m)[-50:], _valid(candles_15m)[-50:]
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
     if not is_btc and len(btc_h1_all) < 20:
@@ -149,14 +183,16 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "50 closed 1H candles  •  SMC 15M box  •  Impulse MACD / RSI", font=small_font, fill=MUTED)
+    draw.text((44, 72), "150 closed 1H candles  •  Log Regression Channel  •  SMC 15M box", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
     draw.rounded_rectangle((28, 108, WIDTH - 24, 620), radius=18, fill=PANEL)
     highs = [float(_num(c, "high")) for c in h1]
     lows = [float(_num(c, "low")) for c in h1]
-    pmin, pmax = min(lows), max(highs)
+    log_upper, log_middle, log_lower, log_osc, log_signal = _log_regression_channel(h1)
+    pmin = min(lows + log_lower) if log_lower else min(lows)
+    pmax = max(highs + log_upper) if log_upper else max(highs)
     range_low = _num(level_range or {}, "low")
     range_high = _num(level_range or {}, "high")
     has_level_range = (
@@ -191,6 +227,31 @@ def render_asset_chart(
         draw.line((cx, py(hi), cx, py(lo)), fill=color, width=2)
         top, bottom = sorted((py(op), py(cl)))
         draw.rectangle((cx - body_w // 2, top, cx + body_w // 2, max(top + 2, bottom)), fill=color)
+
+    # Log Regression Oscillator Channel [BigBeluga] rendered over the 1H candles.
+    if len(log_upper) > 1:
+        upper_points, middle_points, lower_points = [], [], []
+        oscillator_points, signal_points = [], []
+        for i in range(len(log_upper)):
+            cx = int(x0 + (i + 0.5) * step)
+            upper_points.append((cx, py(log_upper[i])))
+            middle_points.append((cx, py(log_middle[i])))
+            lower_points.append((cx, py(log_lower[i])))
+            oscillator_points.append((cx, py(log_osc[i])))
+            signal_points.append((cx, py(log_signal[i])))
+        channel_layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        channel_draw = ImageDraw.Draw(channel_layer)
+        channel_draw.polygon(upper_points + list(reversed(lower_points)),
+                             fill=(126, 87, 194, 25))
+        image = Image.alpha_composite(image.convert("RGBA"), channel_layer).convert("RGB")
+        draw = ImageDraw.Draw(image)
+        draw.line(upper_points, fill=(180, 160, 220), width=3)
+        draw.line(middle_points, fill=(145, 145, 165), width=2)
+        draw.line(lower_points, fill=(180, 160, 220), width=3)
+        draw.line(oscillator_points, fill=(178, 90, 255), width=4)
+        draw.line(signal_points, fill=(255, 205, 65), width=3)
+        draw.text((x0 + 8, y0 + 8), "LOG REGRESSION CHANNEL 150 | RSI OSC / SMA 14",
+                  font=small_font, fill=(210, 190, 235))
 
     if has_level_range:
         range_top, range_bottom = py(range_high), py(range_low)
@@ -261,11 +322,9 @@ def render_asset_chart(
         draw.text((px1 - 230, top + 2), "━ line   ━ signal", font=small_font, fill=MUTED)
 
     h1_line, h1_signal = _impulse_pair(h1)
-    rsi, rsi_signal = _rsi_pair(h1)
     m30_line, m30_signal = _impulse_pair(m30)
     m15_line, m15_signal = _impulse_pair(m15)
     panel(650, 825, "1H  •  IMPULSE MACD  (line / signal)", h1_line, h1_signal)
-    panel(855, 1030, "1H  •  RSI 14  (RSI / signal)", rsi, rsi_signal, (0, 100))
     panel(1060, 1235, "30M  •  IMPULSE MACD  (line / signal)", m30_line, m30_signal)
 
     def wavetrend_panel(top: int, bottom: int, title: str,
