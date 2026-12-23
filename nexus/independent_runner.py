@@ -83,6 +83,8 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "level_position": (plan.get("level_position") or {}).get("state"),
             "signal_delivery_status": plan.get("signal_delivery_status"),
             "resolution_reason": plan.get("resolution_reason"),
+            "trigger_policy_version": (plan.get("trigger_window_policy") or {}).get("policy_version"),
+            "candidate_lifetime": (plan.get("trigger_window_policy") or {}).get("candidate_lifetime"),
         })
     gate = document.get("btc_gate") or {}
     freshness = document.get("report_freshness") or {}
