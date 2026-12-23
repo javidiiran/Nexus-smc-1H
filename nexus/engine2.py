@@ -665,10 +665,17 @@ class TrendIntelligenceEngine:
             "breakout_color": breakout_color,
             "event": event if valid else None,
             "last_closed_candle_time": event.get("candle_time"),
-            "rejection_reasons": [] if valid else (
-                ["btc_30m_smc_breakout_unavailable"] if not smc_ok else
-                ["btc_hourly_fatigue_blocked_or_unknown"] if not fatigue_ok else
-                ["btc_hourly_rsi_signal_misaligned_or_unknown"]
+            # Preserve every independently failed mandatory BTC gate condition.
+            # Direction-dependent RSI/fatigue checks are only meaningful after a
+            # valid directional 30m SMC breakout has been identified.
+            "rejection_reasons": (
+                []
+                if valid else
+                (
+                    (["btc_30m_smc_breakout_unavailable"] if not smc_ok else [])
+                    + (["btc_hourly_fatigue_blocked_or_unknown"] if smc_ok and not fatigue_ok else [])
+                    + (["btc_hourly_rsi_signal_misaligned_or_unknown"] if smc_ok and not rsi_aligned else [])
+                )
             ),
             "confidence": None,
         }
