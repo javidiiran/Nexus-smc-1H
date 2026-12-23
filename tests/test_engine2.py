@@ -10,11 +10,15 @@ def hourly_candles(direction="bullish"):
     start_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - 89 * 3600000
     for i in range(90):
         if direction == "bullish":
-            low, high, close = 99.5, 100.0, 100.0
+            low, high = 99.5, 100.0
+            close = 99.64 if i < 84 else 99.65 + (i - 84) * 0.01
+            open_price = close - 0.005
         else:
-            low, high, close = 100.0, 100.5, 100.0
+            low, high = 100.0, 100.5
+            close = 100.36 if i < 84 else 100.35 - (i - 84) * 0.01
+            open_price = close + 0.005
         rows.append({
-            "time": start_ms + i * 3600000, "open": close,
+            "time": start_ms + i * 3600000, "open": open_price,
             "close": close, "high": high, "low": low, "volume": 1000.0,
         })
     return rows
