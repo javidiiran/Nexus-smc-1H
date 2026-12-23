@@ -2653,6 +2653,28 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
             rows = _telegram_inline_keyboard(fresh)["inline_keyboard"]
         self.assertIn("⚪ پنجره بسته", rows[-1][0]["text"])
 
+    def test_closed_window_menu_lists_every_gate_failure_within_telegram_limit(self):
+        fresh = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "source_engine1_fresh": True,
+            "btc_gate": {
+                "active": False,
+                "rejection_reasons": [
+                    "btc_30m_smc_breakout_unavailable",
+                    "btc_hourly_fatigue_blocked_or_unknown",
+                    "btc_hourly_rsi_signal_misaligned_or_unknown",
+                ],
+            },
+        }
+        with patch.object(runner, "utc_now", return_value=datetime.now(timezone.utc)):
+            text = _telegram_inline_keyboard(fresh)["inline_keyboard"][-1][0]["text"]
+        self.assertLessEqual(len(text), 64)
+        self.assertIn("پنجره بسته", text)
+        self.assertIn("شکست 30m", text)
+        self.assertIn("خستگی 1h", text)
+        self.assertIn("RSI 1h", text)
+
     def test_missing_engine1_snapshot_publishes_closed_engine2_state_and_refreshes_menu(self):
         with patch.object(runner, "load_json", return_value=(None, None)), \
              patch.object(runner, "save_json") as save, \
