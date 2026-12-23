@@ -490,6 +490,38 @@ def render_asset_chart(
     m30_line, m30_signal = _impulse_pair(m30)
     m15_line, m15_signal = _impulse_pair(m15)
     panel(650, 825, "1H  •  IMPULSE MACD  (line / signal)", h1_line, h1_signal)
+
+    # WaveTrend is displayed as the classic two-line oscillator only; all
+    # historical candles remain available for calculation, but only 20 bars
+    # are plotted so the crossover is clear and readable.
+    def wavetrend_panel(top: int, bottom: int, candles_for_wt: list[dict[str, Any]], chart_symbol: str) -> None:
+        draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
+        draw.text((48, top - 4), f"{chart_symbol}  •  WAVETREND (WT1 / WT2)  •  LAST 20", font=label_font, fill=TEXT)
+        px0, px1 = 62, WIDTH - 42
+        chart_top, chart_bottom = top + 36, bottom - 12
+        wt1, wt2 = _wavetrend_pair(candles_for_wt)
+        wt1, wt2 = wt1[-20:], wt2[-20:]
+        if len(wt1) < 2 or len(wt2) < 2:
+            draw.text((px0, chart_top + 20), "WaveTrend data unavailable", font=small_font, fill=MUTED)
+            return
+        low = min(wt1 + wt2)
+        high = max(wt1 + wt2)
+        span = max(high - low, 1e-9)
+        low -= span * 0.12
+        high += span * 0.12
+        def wy(value: float) -> int:
+            return int(chart_bottom - (value - low) / max(high - low, 1e-9) * (chart_bottom - chart_top))
+        if low <= 0 <= high:
+            yzero = wy(0.0)
+            draw.line((px0, yzero, px1, yzero), fill=GRID, width=1)
+        def wpoints(values: list[float]):
+            return [(int(px0 + i * (px1 - px0) / max(len(values) - 1, 1)), wy(value))
+                    for i, value in enumerate(values)]
+        draw.line(wpoints(wt1), fill=BLUE, width=4)
+        draw.line(wpoints(wt2), fill=YELLOW, width=3)
+        draw.text((px1 - 210, top + 2), "━ WT1   ━ WT2", font=small_font, fill=MUTED)
+
+    wavetrend_panel(850, 1035, h1_calc, symbol)
     panel(1060, 1235, "30M  •  IMPULSE MACD  (line / signal)", m30_line, m30_signal)
 
     def rsi_panel(top: int, bottom: int, title: str,
