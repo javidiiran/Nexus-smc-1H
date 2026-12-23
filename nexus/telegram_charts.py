@@ -10,7 +10,10 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from .market_data import KrakenPublicClient
-from .smc_breakout import (\n    candles_from_rows, build_all_smc_boxes, ob_price_bounds,\n    first_post_creation_breakout,\n)
+from .smc_breakout import (
+    candles_from_rows, build_all_smc_boxes, ob_price_bounds,
+    first_post_creation_breakout,
+)
 
 WIDTH, HEIGHT = 1200, 1740
 BTC_SYMBOL = "PF_XBTUSD"
@@ -205,7 +208,7 @@ def render_asset_chart(
 ) -> bytes:
     """Render the existing panels, then 1H WaveTrend for BTC and the signal asset."""
     h1_all = _valid(candles_1h)
-    h1, m30, m15 = h1_all[-150:], _valid(candles_30m)[-240:], _valid(candles_15m)[-50:]
+    h1, m30, m15 = h1_all[-300:], _valid(candles_30m)[-240:], _valid(candles_15m)[-50:]
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
     if not is_btc and len(btc_h1_all) < 20:
@@ -216,7 +219,7 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "150 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
+    draw.text((44, 72), "300 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
@@ -251,7 +254,7 @@ def render_asset_chart(
         draw = ImageDraw.Draw(image)
 
     step = (x1 - x0) / len(h1)
-    body_w = max(5, int(step * 0.58))
+    body_w = max(2, int(step * 0.58))
     for i, c in enumerate(h1):
         cx = int(x0 + (i + 0.5) * step)
         op, cl = float(_num(c, "open")), float(_num(c, "close"))
@@ -265,8 +268,9 @@ def render_asset_chart(
     if len(log_upper) > 1:
         upper_points, middle_points, lower_points = [], [], []
         oscillator_points, signal_points = [], []
+        channel_offset = len(h1) - len(log_upper)
         for i in range(len(log_upper)):
-            cx = int(x0 + (i + 0.5) * step)
+            cx = int(x0 + (channel_offset + i + 0.5) * step)
             upper_points.append((cx, py(log_upper[i])))
             middle_points.append((cx, py(log_middle[i])))
             lower_points.append((cx, py(log_lower[i])))
@@ -456,12 +460,12 @@ def fetch_asset_chart(
     client = client or KrakenPublicClient(timeout=20, workers=3)
     from .engine1 import _closed_candles
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    h1 = _closed_candles(client.get_candles(symbol, "1h", 240), 3600, now_ms)
-    m30 = _closed_candles(client.get_candles(symbol, "30m", 36), 1800, now_ms)
+    h1 = _closed_candles(client.get_candles(symbol, "1h", 480), 3600, now_ms)
+    m30 = _closed_candles(client.get_candles(symbol, "30m", 480), 1800, now_ms)
     m15 = _closed_candles(client.get_candles(symbol, "15m", 18), 900, now_ms)
     btc_h1 = None
     if str(symbol).upper() != BTC_SYMBOL:
-        btc_h1 = _closed_candles(client.get_candles(BTC_SYMBOL, "1h", 240), 3600, now_ms)
+        btc_h1 = _closed_candles(client.get_candles(BTC_SYMBOL, "1h", 480), 3600, now_ms)
     return render_asset_chart(
         symbol, h1, m30, m15, level_range=level_range,
         btc_candles_1h=btc_h1,
