@@ -62,6 +62,8 @@ class TelegramReportTests(unittest.TestCase):
         }
         ranked = {
             "generated_at": "2026-12-15T12:00:00Z",
+            "btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m",
+                         "stage_fa": "شکست SMC نیم‌ساعته"},
             "universe_count": 120, "eligible_count": 2,
             "selected_top_20": [
                 {"rank": 1, "symbol": "PF_BUYUSD", "direction": "bullish",
@@ -137,7 +139,9 @@ class TelegramReportTests(unittest.TestCase):
                            "4h": {"direction": "bullish", "trend_score": 60}},
         }
         context = {"market": {}, "btc": btc, "assets": {}, "leaders": []}
-        ranked = {"universe_count": 0, "eligible_count": 0, "selected_top_20": []}
+        ranked = {"universe_count": 0, "eligible_count": 0,
+                  "btc_gate": {"active": True, "direction": "bearish", "timeframe": "30m"},
+                  "selected_top_20": []}
         reports = [
             build_engine1_report(context),
             build_telegram_report(ranked, market_context=context),
@@ -181,7 +185,9 @@ class TelegramReportTests(unittest.TestCase):
                  "macd_line": 1.2, "signal_line": 1.0, "rsi14": 61}
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         }}
-        ranked = {"universe_count": 1, "eligible_count": 1, "selected_top_20": [{
+        ranked = {"universe_count": 1, "eligible_count": 1,
+                  "btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
+                  "selected_top_20": [{
             "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}

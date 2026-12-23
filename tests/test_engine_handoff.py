@@ -117,6 +117,7 @@ class FinalSignalGeometryTests(unittest.TestCase):
         geometry = runner._final_signal_geometry(
             {
                 "stop_loss": 102.0,
+                "swing_high_15m": 101.5, "stop_atr_buffer_15m": 0.5,
                 "targets": {"tp1": 101.0, "tp2": 97.0},
                 "recommended_leverage": 10.0,
             },
@@ -132,7 +133,8 @@ class FinalSignalGeometryTests(unittest.TestCase):
 
     def test_signal_is_allowed_when_nearest_remaining_target_is_below_one_r(self):
         geometry = runner._final_signal_geometry(
-            {"stop_loss": 102.0, "targets": {"tp1": 99.0}},
+            {"stop_loss": 102.0, "swing_high_15m": 101.5,
+             "stop_atr_buffer_15m": 0.5, "targets": {"tp1": 99.0}},
             100.0,
             "bearish",
         )
@@ -150,7 +152,8 @@ class FinalSignalGeometryTests(unittest.TestCase):
 
     def test_signal_geometry_rejects_missing_target(self):
         geometry = runner._final_signal_geometry(
-            {"stop_loss": 98.0, "targets": {}}, 100.0, "bullish"
+            {"stop_loss": 98.0, "swing_low_15m": 98.5,
+             "stop_atr_buffer_15m": 0.5, "targets": {}}, 100.0, "bullish"
         )
         self.assertFalse(geometry["valid"], geometry)
         self.assertIn("هدف ساختاری معتبر", geometry["reason"])
@@ -164,6 +167,7 @@ class FinalSignalGeometryTests(unittest.TestCase):
         geometry = runner._final_signal_geometry(
             {
                 "stop_loss": 96.0,
+                "swing_low_15m": 96.5, "stop_atr_buffer_15m": 0.5,
                 "targets": {"tp1": 110.0},
                 "recommended_leverage": 10.0,
             },

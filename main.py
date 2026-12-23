@@ -204,7 +204,7 @@ def format_final_direction_permission_lines(
     status = "فعال" if active is True and direction != "بدون جهت مجاز" else "بسته" if active is False else "نامشخص"
     stage = gate.get("stage_fa") or _btc_report_stage({"stage": gate.get("stage")})
     return [
-        f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله پنجره: {stage}"
+        f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله مجوز: {stage}"
     ]
 
 
@@ -361,7 +361,7 @@ def build_telegram_report(
         previous_scan_text,
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۲۰",
-        "مجوز اصلی انتخاب فهرست فقط بر اساس شکست معتبر SMC نیم‌ساعتهٔ BTC، هم‌جهتی RSI یک‌ساعته و عبور از محافظ خستگی یک‌ساعته است؛ روند Model B در 1H/4H/1D صرفاً برای گزارش نگهداری می‌شود. بسته‌بودن هر شرط، دادهٔ قدیمی یا جهت نامشخص، انتخاب را متوقف می‌کند. همهٔ ارزهای منتخب باید دقیقاً هم‌جهت با مجوز BTC باشند.",
+        "مجوز اصلی انتخاب فهرست فقط بر اساس پنجرهٔ معتبر نیم‌ساعتهٔ BTC و دو کنترل تأییدی یک‌ساعته است؛ روند Model B در 1H/4H/1D صرفاً برای گزارش نگهداری می‌شود. بسته‌بودن هر شرط، دادهٔ قدیمی یا جهت نامشخص، انتخاب را متوقف می‌کند. همهٔ ارزهای منتخب باید دقیقاً هم‌جهت با مجوز BTC باشند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست بیست ارز منتخب:",
@@ -454,19 +454,19 @@ def build_entry_report(
         "no_setup": "ستاپ تشکیل نشده",
     }
     gate_labels = {
-        "waiting_for_15m_trigger": "منتظر تریگر ۱۵ دقیقه",
-        "waiting_for_5m_trigger": "تریگر ۱۵ دقیقه تأیید؛ منتظر تریگر ۵ دقیقه در هفت کندل اخیر",
-        "waiting_for_5m_alignment": "تریگر ۱۵ دقیقه فعال؛ منتظر هم‌جهتی ۵ دقیقه",
-        "waiting_for_1m_trend_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر هم‌جهتی روند یک‌دقیقه",
-        "waiting_for_asset_1h_trend_alignment": "منتظر هم‌جهتی روند زنده و طبقه‌بندی‌شده یک‌ساعته ارز",
-        "waiting_for_asset_4h_trend_alignment": "منتظر تأیید هم‌جهتی روند چهارساعته ارز",
-        "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی جهت یک‌ساعته BTC",
-        "waiting_for_btc_1h_direction": "سه تأیید فنی کامل؛ منتظر هم‌جهتی جهت یک‌ساعته BTC",
-        "waiting_for_valid_live_risk_geometry": "سه تأیید فنی و جهت BTC کامل؛ حد ضرر/هدف ساختاری در قیمت زنده معتبر نیست",
+        "waiting_for_15m_trigger": "منتظر شیب هم‌جهت دو نوک آخر هیستوگرام MACD پانزده‌دقیقه",
+        "waiting_for_5m_trigger": "منتظر شیب هم‌جهت دو نوک آخر هیستوگرام MACD پنج‌دقیقه",
+        "waiting_for_5m_alignment": "منتظر شیب هم‌جهت دو نوک آخر هیستوگرام MACD پنج‌دقیقه",
+        "waiting_for_1m_trend_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر شیب هم‌جهت دو نوک آخر هیستوگرام MACD یک‌دقیقه",
+        "waiting_for_asset_1h_trend_alignment": "منتظر کنترل زندهٔ یک‌ساعتهٔ ارز و ماندن قیمت در باکس اصلی 1H",
+        "waiting_for_asset_4h_trend_alignment": "وضعیت قدیمی؛ شرط فعال صدور نیست",
+        "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر مجوز زندهٔ BTC از SMC نیم‌ساعته و دو کنترل یک‌ساعته",
+        "waiting_for_btc_1h_direction": "وضعیت قدیمی؛ مجوز نهایی از SMC نیم‌ساعته و دو کنترل 1H می‌آید",
+        "waiting_for_valid_live_risk_geometry": "سه تأیید فنی و مجوز BTC کامل؛ حد ضرر ۱۵M یا هدف ساختاری ۱H معتبر نیست",
         "swing_box_exit": "قیمت از محدوده ثابت باکس خارج شده است",
         "level_departure_invalid": "قیمت بیش از حد از سطح دور شده یا حرکت وارد اصلاح خلاف جهت شده؛ نامزد حذف شد",
         "hourly_fatigue_guard_blocked": "خستگی/نشانه برگشت یک‌ساعته؛ صدور سیگنال متوقف شد",
-        "three_technical_confirmations_and_btc_1h_alignment": "سه تأیید فنی و جهت یک‌ساعته BTC کامل؛ سیگنال صادر شده",
+        "three_technical_confirmations_and_btc_1h_alignment": "وضعیت قدیمی؛ سیگنال فقط با مجوز زندهٔ BTC صادر می‌شود",
         "waiting_for_structural_target": "هدف ساختاری معتبر هنوز پیدا نشده",
         "waiting_for_15m_swing": "کف/سقف حفاظتی معتبر ۱۵ دقیقه هنوز در دسترس نیست",
         "waiting_for_valid_live_entry_price": "قیمت زنده خارج از محدوده معتبر بین حد ضرر و هدف است؛ ورود بازار فعلاً معتبر نیست",
