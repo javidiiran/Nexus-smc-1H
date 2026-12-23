@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "192152531002-17704b414220",
+  "sent_at": "2026-12-23T19:21:52.530987+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "جزئیات PF_JASMYUSD | پنج باکس آخر شکست SMC نیم‌ساعته | PF_JASMYUSD",
+  "telegram_message_id": 1098,
+  "telegram_date": 1798053712,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/23/192152531002-17704b414220.image.PF_JASMYUSD.png"
+}
