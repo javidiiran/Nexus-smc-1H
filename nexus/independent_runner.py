@@ -2612,6 +2612,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     queued_pending = [
         event for event in events
         if event.get("delivery_status") in ("pending", "charts_pending")
+        and _pending_event_is_current_candidate(event, candidates)
     ]
     if queued_pending:
         latest_handoff_for_delivery, _ = load_json(ENGINE2_PATH, token, repository, default={})
