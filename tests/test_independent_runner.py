@@ -2240,6 +2240,31 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(save.call_args.kwargs["compress"])
 
 
+    def test_structural_plan_failure_is_not_overwritten_by_macd_wait_state(self):
+        from nexus.independent_runner import _preserve_structural_plan_status
+        plan = {
+            "status": "insufficient_data",
+            "signal_gate_status": "waiting_for_simultaneous_macd_slope",
+            "reason": "15M/1H ATR is unavailable.",
+            "15m_trigger": {"confirmed": False},
+            "5m_alignment": {"confirmed": False},
+            "1m_macd_alignment": {"confirmed": False},
+        }
+        self.assertFalse(_preserve_structural_plan_status(plan))
+        self.assertEqual(plan["status"], "insufficient_data")
+        self.assertEqual(plan["signal_gate_status"], "structural_plan_unavailable")
+        self.assertEqual(plan["reason"], "15M/1H ATR is unavailable.")
+        self.assertEqual(plan["structural_plan_missing"], ["entry", "stop_loss", "targets"])
+
+    def test_complete_provisional_structure_can_wait_for_macd(self):
+        from nexus.independent_runner import _preserve_structural_plan_status
+        plan = {
+            "status": "waiting_confirmation", "entry": 100.0,
+            "stop_loss": 98.0, "targets": {"tp1": 104.0},
+        }
+        self.assertTrue(_preserve_structural_plan_status(plan))
+        self.assertNotIn("structural_plan_missing", plan)
+
     def test_signal_gate_requires_all_three_filters_and_live_price_not_entry_zone_touch(self):
         plan = {
             "status": "setup_ready",

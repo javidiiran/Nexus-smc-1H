@@ -2124,6 +2124,38 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         return False
     return True
 
+def _preserve_structural_plan_status(plan: dict[str, Any]) -> bool:
+    """Do not overwrite a missing provisional entry/SL/TP with a MACD-waiting status."""
+    missing = []
+    for field in ("entry", "stop_loss"):
+        value = plan.get(field)
+        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not isfinite(float(value)) or float(value) <= 0):
+            missing.append(field)
+    targets = plan.get("targets")
+    if not isinstance(targets, dict) or not any(
+        isinstance(value, (int, float)) and not isinstance(value, bool)
+        and isfinite(float(value)) and float(value) > 0
+        for value in targets.values()
+    ):
+        missing.append("targets")
+    if not missing:
+        return True
+
+    original_status = str(plan.get("status") or "waiting_confirmation")
+    if original_status not in ("insufficient_data", "data_fetch_failed", "no_setup"):
+        plan["status"] = "waiting_confirmation"
+    plan["signal_gate_status"] = "structural_plan_unavailable"
+    plan["plan_status"] = plan.get("plan_status") or "structural_plan_unavailable"
+    plan["structural_plan_missing"] = missing
+    if not plan.get("reason"):
+        plan["reason"] = (
+            "برنامه اولیه ساختاری کامل نیست؛ محاسبه معتبر ورود، حد ضرر ۱۵ دقیقه و هدف ۱ ساعته "
+            "برای این نامزد در دسترس نیست. تا تکمیل سطوح، حتی با تأیید MACD سیگنال صادر نمی‌شود."
+        )
+    return False
+
+
 def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
     """Persist the signal identity and complete decision snapshot for reliable rehydration."""
     fields = (
@@ -2801,6 +2833,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "candidate_lifetime": "while_present_in_engine2_persistent_list",
         }
         plan["entry_setup_confirmed"] = all_passed
+        # The planner must preserve a complete provisional entry/15M stop/1H
+        # target for every candidate before MACD status is allowed to replace
+        # its structural status. Never disguise missing levels as "waiting MACD".
+        if not _preserve_structural_plan_status(plan):
+            candidate_windows[cid] = window
+            continue
         if all_passed:
             plan.update({
                 "status": "waiting_confirmation",
