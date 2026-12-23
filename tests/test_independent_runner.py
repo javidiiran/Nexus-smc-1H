@@ -107,6 +107,38 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
             )
         self.assertEqual(selected, [])
 
+    def test_retained_candidates_use_nexus_1h_daily_then_overall_score_priority(self):
+        candidates = []
+        assets = {}
+        for symbol, daily, six_hour, zone_score in (
+            ("PF_AUSD", 1.0, 90.0, 95.0),
+            ("PF_BUSD", 3.0, 1.0, 10.0),
+            ("PF_CUSD", 2.0, 50.0, 40.0),
+        ):
+            row = copy.deepcopy(self.candidate)
+            row["symbol"] = symbol
+            row["swing_setup"]["zone_score"] = zone_score
+            row["daily_return_24h_pct"] = daily
+            row["change_6h_pct"] = six_hour
+            candidates.append(row)
+            asset_row = copy.deepcopy(self.context["assets"]["PF_KEEPUSD"])
+            asset_row.update({
+                "symbol": symbol, "daily_trend": {"return_24h_pct": daily},
+                "timeframes": {"1h": {"momentum_pct": {"6bar": six_hour}}},
+            })
+            assets[symbol] = asset_row
+        context = {"assets": assets}
+        with patch.object(runner, "utc_now", return_value=self.now):
+            selected = _merge_level_box_candidate_retention(
+                candidates, [], context, "bullish", self.now_ms
+            )
+        self.assertEqual([item["symbol"] for item in selected],
+                         ["PF_BUSD", "PF_CUSD", "PF_AUSD"])
+        self.assertTrue(all(
+            item["selection_priority"] == "aligned_daily_return_then_overall_score"
+            for item in selected
+        ))
+
     def test_asset_rsi_alignment_remains_required_during_persistence(self):
         with patch.object(runner, "utc_now", return_value=self.now), \
              patch("nexus.independent_runner._rsi_signal_pair", return_value=(45.0, 55.0)):
