@@ -22,6 +22,8 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Install Chromium for TradingView chart snapshots
+        run: python -m playwright install --with-deps chromium
       - name: Listen for Telegram commands and button clicks
         run: python telegram_controller.py
         env:
