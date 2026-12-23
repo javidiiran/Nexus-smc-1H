@@ -2902,6 +2902,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 ),
             })
             continue
+        # The asset's own 1H fatigue guard runs only after all three current
+        # 15M, 5M and 1M MACD slope checks pass simultaneously.
+        fatigue_guard = plan.get("hourly_fatigue_guard") or {}
+        fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
+        if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
+            plan.update({
+                "status": "blocked_fatigue",
+                "signal_gate_status": "asset_1h_fatigue_guard_blocked_or_unknown",
+                "plan_status": "asset_1h_fatigue_guard_blocked_or_unknown",
+                "reason": "سه فیلتر MACD عبور کرده‌اند، اما خستگی یک‌ساعته همین ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد.",
+            })
+            continue
         if latest_handoff_for_issuance is None:
             # Close the race where Engine 2 updates its list during Engine 3's
             # market-data fetch and planning phase.
@@ -2921,18 +2933,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         ):
             plan["signal_gate_status"] = "candidate_not_in_latest_engine2_list"
             plan["reason"] = "این ارز در آخرین فهرست معتبر موتور دوم حضور ندارد؛ صدور سیگنال انجام نشد."
-            continue
-        # The asset's own 1H fatigue guard runs only after all three current
-        # 15M, 5M and 1M MACD slope checks pass simultaneously.
-        fatigue_guard = plan.get("hourly_fatigue_guard") or {}
-        fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
-        if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
-            plan.update({
-                "status": "blocked_fatigue",
-                "signal_gate_status": "asset_1h_fatigue_guard_blocked_or_unknown",
-                "plan_status": "asset_1h_fatigue_guard_blocked_or_unknown",
-                "reason": "سه فیلتر MACD عبور کرده‌اند، اما خستگی یک‌ساعته همین ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد.",
-            })
             continue
         # The current Engine 2 handoff is authoritative for direction; the live
         # final gate rechecks BTC 30m SMC and BTC directional 1H fatigue.
