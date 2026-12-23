@@ -134,6 +134,7 @@ def asset_buttons(symbols: list[str]) -> dict[str, Any]:
 
 def send_asset_chart_photos(
     symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True,
+    reply_markup: dict[str, Any] | None = None,
 ) -> None:
     """Send chart images and keep the menu on the final report part, including failures."""
     if not BOT_TOKEN or not CHAT_ID:
@@ -146,8 +147,10 @@ def send_asset_chart_photos(
     for index, symbol in enumerate(available):
         payload = images[symbol]
         data = {"chat_id": CHAT_ID, "caption": f"{title} | {symbol}"}
-        if include_menu and not failures and not upload_failures and index == len(available) - 1:
-            data["reply_markup"] = json.dumps(keyboard(), ensure_ascii=False)
+        if not failures and not upload_failures and index == len(available) - 1:
+            final_markup = reply_markup if reply_markup is not None else (keyboard() if include_menu else None)
+            if final_markup is not None:
+                data["reply_markup"] = json.dumps(final_markup, ensure_ascii=False)
         try:
             response = requests.post(
                 f"{API}/bot{BOT_TOKEN}/sendPhoto",
@@ -972,8 +975,14 @@ def send_entry_points_report() -> None:
     if warnings:
         prefix += "\n".join(warnings) + "\n"
     symbols = [str(p.get("symbol") or "").upper() for p in plans if p.get("symbol")]
-    send_report(prefix + "\n" + report, include_menu=False, reply_markup=asset_buttons(symbols))
-    send_asset_chart_photos(["PF_XBTUSD"], "نقطه ورود ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر SMC پانزده‌دقیقه‌ای", include_menu=False)
+    send_report(prefix + "\n" + report, include_menu=False)
+    combined_markup = {
+        "inline_keyboard": asset_buttons(symbols)["inline_keyboard"] + keyboard()["inline_keyboard"]
+    }
+    send_asset_chart_photos(
+        ["PF_XBTUSD"], "نقطه ورود ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست نیم‌ساعته",
+        include_menu=False, reply_markup=combined_markup,
+    )
 
 
 def send_signal_archive_report() -> None:
