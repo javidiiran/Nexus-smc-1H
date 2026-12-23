@@ -21,8 +21,10 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import (TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh,
-                      _nexus_1h_priority_score, _number)
+from .engine2 import (
+    TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh,
+    _historical_hourly_range_pct, _nexus_12h_opportunity_score, _number,
+)
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
 from .pipeline_store import load_json, save_json
@@ -1233,22 +1235,37 @@ def _merge_level_box_candidate_retention(
 
     candidates = list(pool.values())
 
-    def signed(item: dict[str, Any], field: str) -> float | None:
-        value = _number(item.get(field))
-        if value is None:
-            return None
-        return value if direction == "bullish" else -value
-
-    # Recompute the same Nexus 1H composite priority for fresh and retained rows.
+    # Recompute the same 12h forward-opportunity score for incumbents and
+    # newly discovered candidates. Persistence still controls membership:
+    # valid incumbents keep their slots and new candidates fill only vacancies.
+    range_values = sorted(
+        value for value in (
+            _historical_hourly_range_pct(asset, 72)
+            for asset in assets.values()
+            if isinstance(asset, dict) and asset.get("data_status") == "ok"
+        ) if value is not None
+    )
+    universe_median_range = (
+        range_values[len(range_values) // 2] if range_values else None
+    )
     for item in candidates:
         asset = assets_by_symbol.get(str(item.get("symbol") or "").upper()) or {}
-        item.update(_nexus_1h_priority_score(
-            asset, direction, item.get("swing_setup") or {}, max_quote_volume
-        ))
-    def priority_key(item: dict[str, Any]) -> tuple[float, float]:
+        opportunity = _nexus_12h_opportunity_score(
+            asset, direction, item.get("swing_setup") or {},
+            max_quote_volume, universe_median_range,
+        )
+        item["opportunity"] = opportunity
+        item["score"] = opportunity["score"]
+        item["score_type"] = opportunity["score_type"]
+
+    def priority_key(item: dict[str, Any]) -> tuple[float, float, float, float]:
+        opportunity = item.get("opportunity") or {}
+        components = opportunity.get("components") or {}
         return (
-            signed(item, "daily_return_24h_pct") or 0.0,
             _number(item.get("score")) or 0.0,
+            _number(opportunity.get("forward_opportunity_score")) or 0.0,
+            _number(components.get("structural_room")) or 0.0,
+            _number(item.get("quote_volume_24h")) or 0.0,
         )
 
     # Conservation rule: an already-listed coin that still passes its original
@@ -1265,6 +1282,7 @@ def _merge_level_box_candidate_retention(
     selected = sorted(retained_candidates + new_candidates, key=priority_key, reverse=True)
     for rank, item in enumerate(selected, 1):
         item["rank"] = rank
+        item["selection_priority"] = "12h_forward_opportunity_score"
     return selected
 
 
