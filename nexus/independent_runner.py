@@ -1245,7 +1245,7 @@ def _merge_level_box_candidate_retention(
     )
     range_values = sorted(
         value for value in (
-            _historical_hourly_range_pct(asset, 72)
+            _historical_hourly_range_pct(asset, 168)
             for asset in candidate_assets
         ) if value is not None
     )
