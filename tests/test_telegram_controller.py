@@ -241,6 +241,35 @@ class TelegramControllerTests(unittest.TestCase):
              patch("telegram_controller.github_read_json", return_value=fresh):
             self.assertEqual(telegram_controller._market_window_button_state()[0], "⚪")
 
+    def test_closed_market_window_button_lists_all_causes_within_telegram_limit(self):
+        import telegram_controller
+        fresh = {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "source_engine1_fresh": True,
+            "btc_gate": {
+                "active": False,
+                "direction": None,
+                "rejection_reasons": [
+                    "btc_30m_smc_breakout_unavailable",
+                    "btc_hourly_fatigue_blocked_or_unknown",
+                    "btc_hourly_rsi_signal_misaligned_or_unknown",
+                ],
+            },
+        }
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/repo"}), \
+             patch("telegram_controller.github_read_json", return_value=fresh):
+            icon, label, explanation = telegram_controller._market_window_button_state()
+        self.assertEqual(icon, "⚪")
+        self.assertLessEqual(len(label), 64)
+        self.assertIn("پنجره بسته", label)
+        self.assertIn("شکست 30m", label)
+        self.assertIn("خستگی 1h", label)
+        self.assertIn("RSI 1h", label)
+        self.assertIn("شکست معتبر SMC نیم‌ساعته", explanation)
+        self.assertIn("خستگی یک‌ساعته", explanation)
+        self.assertIn("RSI یک‌ساعته", explanation)
+
     @patch("telegram_controller.send_market_window_status")
     def test_market_window_button_opens_saved_status_report_without_scanning(self, report):
         update = {"callback_query": {"id": "q-window", "data": "market_window_status",
