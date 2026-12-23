@@ -105,7 +105,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIn("asset_hourly_fatigue_blocked_or_unknown",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
-    def test_twenty_candidates_follow_nexus_1h_daily_return_priority(self):
+    def test_twenty_candidates_are_ranked_daily_then_six_hour(self):
         assets = {
             f"PF_A{i:02d}": asset(f"PF_A{i:02d}", float(i + 1), float(25 - i))
             for i in range(25)
@@ -113,37 +113,10 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         result = self._run(context("bullish", assets))
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 20)
-        self.assertEqual([x["symbol"] for x in selected],
-                         [f"PF_A{i:02d}" for i in range(24, 4, -1)])
-        self.assertTrue(all(
-            x["selection_priority"] == "aligned_daily_return_then_overall_score"
-            for x in selected
-        ))
-
-    def test_tie_break_uses_nexus_1h_composite_quality_score(self):
-        strong = asset("PF_STRONG", daily=1.0)
-        strong["daily_trend"].update({
-            "adx14": 40.0, "efficiency_ratio_14d": 1.0,
-            "plus_di14": 30.0, "minus_di14": 10.0,
-        })
-        weak = asset("PF_WEAK", daily=1.0)
-        weak["daily_trend"].update({
-            "adx14": 10.0, "efficiency_ratio_14d": 0.2,
-            "plus_di14": 10.0, "minus_di14": 30.0,
-        })
-        result = self._run(context("bullish", {
-            "PF_WEAK": weak, "PF_STRONG": strong,
-        }))
-        selected = result["selected_top_20"]
-        self.assertEqual([x["symbol"] for x in selected], ["PF_STRONG", "PF_WEAK"])
-        self.assertGreater(
-            selected[0]["components"]["daily_adx_er"],
-            selected[1]["components"]["daily_adx_er"],
-        )
-        self.assertEqual(
-            selected[0]["selection_priority"],
-            "aligned_daily_return_then_overall_score",
-        )
+        self.assertEqual([x["symbol"] for x in selected[:10]],
+                         [f"PF_A{i:02d}" for i in range(24, 14, -1)])
+        self.assertEqual([x["symbol"] for x in selected[10:]],
+                         [f"PF_A{i:02d}" for i in range(10)])
 
     def test_real_support_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bullish")
