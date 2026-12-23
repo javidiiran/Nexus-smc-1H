@@ -1390,8 +1390,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         _set_engine2_workflow_output(False)
         print("engine2: Engine 1 snapshot missing; market scan disabled and list cleared.", flush=True)
         return
-    if snapshot_fresh and not live_candidates:
-        _set_engine2_workflow_output(False)
     fresh = engine1_snapshot_is_fresh(context)
     if not fresh:
         gate = {
