@@ -1342,6 +1342,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }, "engine2-sha"),
             ({"events": []}, "archive-sha"),
             ({"events": []}, "pending-sha"),
+            ({}, "window-history-sha"),
             ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
         ]):
             run_engine3_cycle("token", "owner/repo")
@@ -1627,6 +1628,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"active_candidates": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
+            ({}, "window-history"),
             ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3_state"),
         ]):
             with patch("nexus.independent_runner.EntryTradePlanner") as planner:
@@ -2643,7 +2645,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         state = {"resolved_candidates": {}, "candidate_windows": {"old": {}}}
         with patch.object(runner, "load_json", side_effect=[
                 (document, None), ({"events": []}, None),
-                ({"events": []}, None), (state, None)]), \
+                ({"events": []}, None), ({}, None), (state, None)]), \
              patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
              patch.object(runner, "KrakenPublicClient"), \
              patch.object(runner, "_engine3_live_market_window", return_value=live), \
