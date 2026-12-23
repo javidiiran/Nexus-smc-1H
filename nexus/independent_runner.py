@@ -1094,6 +1094,23 @@ def _signal_cooldown_active(events: list[dict[str, Any]], symbol: str,
     return False
 
 
+def _pending_event_is_current_candidate(
+    event: dict[str, Any], candidates: list[dict[str, Any]],
+) -> bool:
+    """A queued signal is current only for the exact symbol, side and admitted box ID."""
+    symbol = str(event.get("symbol") or "").strip().upper()
+    direction = str(event.get("direction") or "").strip().lower()
+    candidate_id = str(event.get("candidate_id") or "")
+    if not symbol or direction not in ("bullish", "bearish") or not candidate_id:
+        return False
+    return any(
+        str(candidate.get("symbol") or "").strip().upper() == symbol
+        and str(candidate.get("direction") or "").strip().lower() == direction
+        and str(candidate.get("candidate_id") or "") == candidate_id
+        for candidate in candidates
+    )
+
+
 def _is_final_signal_resolution(item: dict[str, Any] | None) -> bool:
     """Mark only this candidate ID resolved after a signal; later re-entry is allowed."""
     return isinstance(item, dict) and item.get("reason") in (
@@ -2615,27 +2632,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # condition has closed or changed. Recheck live SMC, directional fatigue,
     # and RSI/signal alignment for each queued signal before Telegram delivery.
     allowed_pending_ids: set[str] = set()
-    current_candidate_keys = {
-        (
-            str(candidate.get("symbol") or "").strip().upper(),
-            str(candidate.get("direction") or "").strip().lower(),
-            str(candidate.get("candidate_id") or ""),
-        )
-        for candidate in candidates
-    }
     if btc_gate.get("active") is True and engine2_handoff_is_fresh(document):
         for pending_event in events:
             if pending_event.get("delivery_status") not in ("pending", "charts_pending"):
                 continue
             pending_direction = str(pending_event.get("direction") or "").lower()
-            pending_key = (
-                str(pending_event.get("symbol") or "").strip().upper(),
-                pending_direction,
-                str(pending_event.get("candidate_id") or ""),
-            )
             # A queued signal may be delivered only while its exact candidate
             # (symbol, direction and candidate_id) remains in Engine 2's current list.
-            if pending_key not in current_candidate_keys:
+            if not _pending_event_is_current_candidate(pending_event, candidates):
                 continue
             if pending_direction not in ("bullish", "bearish"):
                 continue
