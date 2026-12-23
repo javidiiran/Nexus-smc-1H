@@ -1340,6 +1340,71 @@ def _ensure_engine3_monitor(token: str, repository: str) -> bool:
     return False
 
 
+def _revalidate_level_box_candidates_live(
+    client: KrakenPublicClient, candidates: list[dict[str, Any]],
+    direction: str, now_ms: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Revalidate incumbents with current Kraken quotes and fresh 1H candles, never an old Engine 1 price."""
+    symbols = list(dict.fromkeys(
+        str(item.get("symbol") or "").upper()
+        for item in candidates if item.get("symbol")
+    ))
+    if not symbols:
+        return [], {"status": "ok", "checked": 0, "retained": 0, "rejected": 0}
+    try:
+        live_prices = _load_ticker_prices(client, symbols)
+        raw_candles, failed = client.get_many_1h(symbols, lookback_hours=240)
+        failed_symbols = {str(symbol).upper() for symbol in (failed or [])}
+        live_assets: dict[str, dict[str, Any]] = {}
+        stale_or_missing = []
+        for candidate in candidates:
+            symbol = str(candidate.get("symbol") or "").upper()
+            price = live_prices.get(symbol)
+            if symbol in failed_symbols or price is None:
+                stale_or_missing.append(symbol)
+                continue
+            candles = _closed_candles(raw_candles.get(symbol, []), 3600, now_ms)
+            if not _hourly_candles_fresh(candles, now_ms):
+                stale_or_missing.append(symbol)
+                continue
+            live_assets[symbol] = {
+                "symbol": symbol,
+                "data_status": "ok",
+                "last_price": price,
+                "discovery_1h_candles": candles,
+                "technical_rating": candidate.get("technical_rating") or {},
+                "daily_trend": {
+                    "return_24h_pct": candidate.get("daily_return_24h_pct"),
+                },
+                "timeframes": {
+                    "1h": {"momentum_pct": {"6bar": candidate.get("change_6h_pct")}},
+                },
+                "derivatives": {
+                    "quote_volume_24h": candidate.get("quote_volume_24h"),
+                },
+            }
+        retained = _merge_level_box_candidate_retention(
+            [], candidates, {"assets": live_assets}, direction, now_ms,
+        )
+        retained_symbols = {str(item.get("symbol") or "").upper() for item in retained}
+        return retained, {
+            "status": "ok",
+            "checked": len(symbols),
+            "retained": len(retained),
+            "rejected": len(symbols) - len(retained),
+            "missing_live_data": stale_or_missing,
+            "rejected_symbols": [symbol for symbol in symbols if symbol not in retained_symbols],
+        }
+    except Exception as exc:
+        return [], {
+            "status": "fetch_error",
+            "checked": len(symbols),
+            "retained": 0,
+            "rejected": len(symbols),
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+
 def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     """Recheck BTC permission and prune candidates that leave their original 1H level boxes."""
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
@@ -1367,7 +1432,8 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     # Revalidate the live BTC permission BEFORE reading or scanning the
     # asset universe. A stale Engine 1 snapshot must never authorize work after
     # the real-time BTC window has closed.
-    live = _btc_final_signal_gate(KrakenPublicClient(), direction)
+    market_client = KrakenPublicClient()
+    live = _btc_final_signal_gate(market_client, direction)
     live_direction = str(live.get("btc_direction") or "").lower()
     if live.get("allowed") is not True or live_direction != direction:
         reason = str(live.get("reason") or "btc_live_direction_changed")
@@ -1384,45 +1450,37 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     # Persistence has no clock expiry; the original 1H box and asset gates rule.
     now_ms = int(utc_now().timestamp() * 1000)
     current = list(document.get("selected_top_20") or [])
-    live_candidates: list[dict[str, Any]] = current
-    engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
-    engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
-    snapshot_at = parse_time(engine1_context.get("generated_at"))
-    snapshot_fresh = bool(
-        snapshot_at is not None
-        and -60 <= (utc_now() - snapshot_at).total_seconds() <= MAX_ENGINE1_AGE_SECONDS
+    live_candidates, live_asset_diagnostics = _revalidate_level_box_candidates_live(
+        market_client, current, direction, now_ms,
     )
-    if snapshot_fresh:
-        live_candidates = _merge_level_box_candidate_retention(
-            [], current, engine1_context, direction, now_ms,
+    current_ids = {str(x.get("candidate_id") or "") for x in current}
+    live_ids = {str(x.get("candidate_id") or "") for x in live_candidates}
+    if live_ids != current_ids or live_asset_diagnostics.get("status") != "ok":
+        updated = dict(document)
+        updated_at = utc_now().isoformat()
+        updated.update({
+            "generated_at": updated_at,
+            "selected_top_20": live_candidates,
+            "active_candidates": live_candidates,
+            "selected_count": len(live_candidates),
+            "candidate_count": len(live_candidates),
+            "removed_outside_level_box_or_asset_gate_count": len(current) - len(live_candidates),
+            "live_asset_revalidation": live_asset_diagnostics,
+            "candidate_set_hash": _candidate_set_hash(live_candidates, gate),
+        })
+        save_json(
+            ENGINE2_PATH, updated, token, repository,
+            "Revalidate NEXUS Engine 2 incumbents with live Kraken quotes and 1H candles",
         )
-        current_ids = {str(x.get("candidate_id") or "") for x in current}
-        live_ids = {str(x.get("candidate_id") or "") for x in live_candidates}
-        if live_ids != current_ids:
-            updated = dict(document)
-            updated_at = utc_now().isoformat()
-            updated.update({
-                "generated_at": updated_at,
-                "selected_top_20": live_candidates,
-                "active_candidates": live_candidates,
-                "selected_count": len(live_candidates),
-                "candidate_count": len(live_candidates),
-                "removed_outside_level_box_or_asset_gate_count": len(current) - len(live_candidates),
-                "candidate_set_hash": _candidate_set_hash(live_candidates, gate),
-            })
-            save_json(
-                ENGINE2_PATH, updated, token, repository,
-                "Remove NEXUS Engine 2 candidates outside their original 1H level boxes",
-            )
-            document = updated
-            print(json.dumps({
-                "engine": "engine2", "status": "level_box_membership_updated",
-                "removed": len(current) - len(live_candidates),
-                "remaining": len(live_candidates),
-            }, ensure_ascii=False), flush=True)
-            if live_candidates:
-                _ensure_engine3_monitor(token, repository)
-    if snapshot_fresh and not live_candidates:
+        document = updated
+        print(json.dumps({
+            "engine": "engine2", "status": "live_asset_revalidation_completed",
+            "diagnostics": live_asset_diagnostics,
+            "remaining": len(live_candidates),
+        }, ensure_ascii=False), flush=True)
+        if live_candidates:
+            _ensure_engine3_monitor(token, repository)
+    if not live_candidates:
         _set_engine2_workflow_output(False)
 
 
@@ -2532,10 +2590,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         candidate.pop("expires_at", None)
         resolution = resolved.get(cid) or {}
         if isinstance(resolution, dict) and resolution.get("reason") in (
-            "level_departure_invalid", "engine3_invalidated", "swing_box_exit"
+            "level_departure_invalid", "engine3_invalidated", "swing_box_exit",
+            "smc_breakout_one_hour_window_expired",
+            "smc_breakout_two_hour_window_expired",
+            "one_hour_window_expired", "two_hour_window_expired",
         ):
-            # Legacy level invalidations are not authoritative; current Engine 2
-            # membership and the immutable original 1H box govern persistence.
+            # Legacy level invalidations and removed 1h/2h timers are not
+            # authoritative; current Engine 2 membership and the immutable
+            # original 1H box govern persistence.
             resolved.pop(cid, None)
         if cid in resolved:
             merged_candidates.append(candidate)
@@ -2782,16 +2844,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         )
         plan["asset_live_final_gate"] = asset_live_gate
         if asset_live_gate.get("allowed") is not True:
-            asset_gate_reason = str(asset_live_gate.get("reason") or "asset_live_final_gate_blocked")
-            fatigue_block = "fatigue" in asset_gate_reason
             plan.update({
-                "status": "blocked_fatigue" if fatigue_block else "waiting_confirmation",
-                "signal_gate_status": asset_gate_reason,
-                "reason": (
-                    "محافظ خستگی یک‌ساعتهٔ ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد."
-                    if fatigue_block else
-                    "اعتبارسنجی زندهٔ باکس اصلی یک‌ساعته یا RSI ارز تأیید نشد؛ سیگنال صادر نشد."
-                ),
+                "status": "waiting_confirmation",
+                "signal_gate_status": str(asset_live_gate.get("reason") or "asset_live_final_gate_blocked"),
+                "reason": "اعتبارسنجی زندهٔ باکس اصلی یک‌ساعته، RSI یا خستگی ارز تأیید نشد؛ سیگنال صادر نشد.",
             })
             continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
