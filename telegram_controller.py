@@ -397,6 +397,40 @@ def send_current_assets_report() -> None:
         buy_window = snapshot_fresh and smc_buy_ok and rsi_buy_ok and fatigue_buy_ok
         sell_window = snapshot_fresh and smc_sell_ok and rsi_sell_ok and fatigue_sell_ok
 
+        # Historical contiguous open windows, recorded by Engine 2 across workflow restarts.
+        try:
+            history = github_read_json("data/btc_market_window_history.json")
+            intervals = history.get("intervals") or []
+            cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+            visible = []
+            for interval in intervals:
+                start = datetime.fromisoformat(str(interval.get("start_at") or "").replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=timezone.utc)
+                end_raw = interval.get("end_at")
+                end = datetime.fromisoformat(str(end_raw).replace("Z", "+00:00")) if end_raw else None
+                if end is not None and end.tzinfo is None:
+                    end = end.replace(tzinfo=timezone.utc)
+                if (end or datetime.now(timezone.utc)) >= cutoff:
+                    visible.append((interval, start, end))
+            lines.extend(["", "━━━━━━━━━━━━━━━━━━", "🕒 تاریخچه بازبودن پنجره BTC در ۲۴ ساعت گذشته (تهران):"])
+            if not visible:
+                lines.append("در بازه ثبت‌شدهٔ موجود، پنجره بازی ثبت نشده است.")
+            else:
+                for index, (interval, start, end) in enumerate(visible, 1):
+                    direction_label = "BUY 🟢" if interval.get("direction") == "bullish" else "SELL 🔴"
+                    start_local = start.astimezone(ZoneInfo("Asia/Tehran")).strftime("%H:%M:%S")
+                    end_local = end.astimezone(ZoneInfo("Asia/Tehran")).strftime("%H:%M:%S") if end else "همچنان باز"
+                    lines.append(f"پنجره {index}: {start_local} تا {end_local} | {direction_label}")
+            tracking_started = history.get("tracking_started_at")
+            if tracking_started:
+                tracked = datetime.fromisoformat(str(tracking_started).replace("Z", "+00:00"))
+                if tracked.tzinfo is None:
+                    tracked = tracked.replace(tzinfo=timezone.utc)
+                lines.append("توجه: ثبت تاریخچه از " + tracked.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S") + " تهران آغاز شده؛ داده پیش از آن در دسترس نیست.")
+        except Exception as history_exc:
+            lines.extend(["", "🕒 تاریخچه پنجره‌های ۲۴ ساعت گذشته: در دسترس نیست (" + type(history_exc).__name__ + ")."])
+
         lines.extend([
             "",
             "━━━━━━━━━━━━━━━━━━",
