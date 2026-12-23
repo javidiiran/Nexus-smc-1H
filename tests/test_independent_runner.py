@@ -48,9 +48,36 @@ from nexus.independent_runner import (
     live_entry_confirmed,
     run_engine3_cycle,
     _reconcile_symbol_signal_cooldowns,
+    _signal_chart_level_range,
     supplement_missing_engine1_futures_data,
 )
 
+
+
+class SignalChartLevelRangeTests(unittest.TestCase):
+    def test_sell_signal_carries_original_one_hour_resistance_box_to_chart(self):
+        event = {
+            "symbol": "PF_TESTUSD", "direction": "bearish",
+            "swing_setup": {
+                "allowed_price_box_low": 101.25,
+                "allowed_price_box_high": 103.75,
+            },
+        }
+        self.assertEqual(_signal_chart_level_range(event), {
+            "low": 101.25, "high": 103.75, "direction": "SELL",
+        })
+
+    def test_buy_signal_carries_original_one_hour_support_box_to_chart(self):
+        event = {
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "swing_setup": {
+                "allowed_price_box_low": 98.25,
+                "allowed_price_box_high": 99.75,
+            },
+        }
+        self.assertEqual(_signal_chart_level_range(event), {
+            "low": 98.25, "high": 99.75, "direction": "BUY",
+        })
 
 
 class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
