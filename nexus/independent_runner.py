@@ -2637,6 +2637,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         allowed_signal_ids=allowed_pending_ids,
     )
     resolved = state.get("resolved_candidates") or {}
+    symbol_signal_cooldowns = dict(state.get("symbol_signal_cooldowns") or {})
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
@@ -2815,8 +2816,21 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     latest_candidates_for_issuance: list[dict[str, Any]] = []
     new_events = []
     for candidate, plan in zip(candidates, result.get("plans") or []):
-        symbol = str(plan.get("symbol") or "")
+        symbol = str(plan.get("symbol") or "").strip().upper()
         candidate_id = str(candidate.get("candidate_id") or "")
+        cooldown = symbol_signal_cooldowns.get(symbol) or {}
+        try:
+            cooldown_until = float(cooldown.get("until_ts", 0))
+        except (TypeError, ValueError):
+            cooldown_until = 0.0
+        if cooldown_until > now_ts:
+            plan.update({
+                "status": "cooldown",
+                "signal_gate_status": "symbol_one_hour_signal_cooldown",
+                "signal_cooldown_until": cooldown.get("until"),
+                "reason": "این ارز پس از سیگنال قبلی در دوره خاموشی یک‌ساعته است؛ بررسی آن ادامه دارد اما سیگنال جدید صادر نمی‌شود.",
+            })
+            continue
         if not candidate_id:
             continue
         candidate_window = candidate_windows.get(candidate_id) or {}
@@ -3079,6 +3093,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "delivery_status": "pending",
         }
         new_events.append(event)
+        cooldown_until_ts = signal_issued_at.timestamp() + 60 * 60
+        symbol_signal_cooldowns[symbol] = {
+            "symbol": symbol,
+            "signal_id": signal_id,
+            "signal_at": signal_issued_at.isoformat(),
+            "until_ts": cooldown_until_ts,
+            "until": datetime.fromtimestamp(cooldown_until_ts, tz=timezone.utc).isoformat(),
+        }
         # Keep the final-signal marker for report rehydration only. It is not
         # consulted as a lock: the same listed candidate is evaluated next cycle.
         resolved[candidate_id] = {
