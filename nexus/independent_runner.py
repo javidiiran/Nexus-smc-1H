@@ -2528,8 +2528,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         trigger15 = plan.get("15m_trigger") or {}
         trigger5 = plan.get("5m_alignment") or {}
         trigger1 = plan.get("1m_macd_alignment") or {}
-        now = utc_now()
-
         # A previous sequential/zero-side latch must never authorize a signal.
         window = candidate_windows.get(cid) or {}
         window.pop("macd_sequence", None)
@@ -2946,7 +2944,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         else:
             signal_gate_status = str(plan.get("status") or "unknown")
             signal_gate_reason = plan.get("reason") or "شرایط صدور سیگنال کامل نیست."
-        candidate_window = candidate_windows.get(str(candidate.get("candidate_id") or "")) or {}
         published.update({
             "candidate_id": candidate.get("candidate_id"),
             "source_engine2_generated_at": document.get("generated_at"),
