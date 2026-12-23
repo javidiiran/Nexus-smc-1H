@@ -83,8 +83,6 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "level_position": (plan.get("level_position") or {}).get("state"),
             "signal_delivery_status": plan.get("signal_delivery_status"),
             "resolution_reason": plan.get("resolution_reason"),
-            "trigger_policy_version": (plan.get("trigger_window_policy") or {}).get("policy_version"),
-            "candidate_lifetime": (plan.get("trigger_window_policy") or {}).get("candidate_lifetime"),
         })
     gate = document.get("btc_gate") or {}
     freshness = document.get("report_freshness") or {}
@@ -2577,7 +2575,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "updated_at": utc_now().isoformat(),
                 "resolved_candidates": state.get("resolved_candidates") or {},
                 "candidate_windows": {},
-                "symbol_signal_cooldowns": state.get("symbol_signal_cooldowns") or {},
             }
             _save_engine3_state_if_changed(
                 inactive_state, state, token, repository,
@@ -3142,7 +3139,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
         "candidate_windows": candidate_windows,
-        "symbol_signal_cooldowns": symbol_signal_cooldowns,
         "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
     }
     save_json(ENGINE3_STATE_PATH, state, token, repository,
@@ -3172,10 +3168,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             and isinstance(zone.get("high"), (int, float))
             and zone["low"] <= live_price <= zone["high"]
         )
-        if plan.get("signal_gate_status") == "one_hour_duplicate_signal_cooldown":
-            signal_gate_status = "one_hour_duplicate_signal_cooldown"
-            signal_gate_reason = plan.get("reason") or "برای همین ارز و جهت در یک ساعت اخیر سیگنال صادر شده است."
-        elif live_price is None or live_price <= 0:
+        if live_price is None or live_price <= 0:
             signal_gate_status = "live_ticker_unavailable"
             signal_gate_reason = "قیمت زنده از Kraken دریافت نشده است."
         elif plan.get("entry_basis") == "live_market_price_when_all_conditions_confirmed" and plan.get("status") == "setup_ready":
