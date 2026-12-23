@@ -6,6 +6,7 @@ uses its own 1H support/resistance box, 1H RSI/SMA9 alignment and 1H fatigue.
 from __future__ import annotations
 
 from typing import Any
+from math import log1p
 from datetime import datetime, timezone
 
 from .fatigue_guard import evaluate_hourly_fatigue
@@ -363,6 +364,260 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         return {"qualified": False, "reason": reason}
     return max(candidates, key=lambda x: x["selection_score"])
 
+
+
+def _e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str, float | None]:
+    if len(candles) < period * 2 + 1:
+        return {"plus_di": None, "minus_di": None, "adx": None}
+    plus_dm, minus_dm, tr = [], [], []
+    for i in range(1, len(candles)):
+        c, p = candles[i], candles[i - 1]
+        up, down = c["high"] - p["high"], p["low"] - c["low"]
+        plus_dm.append(up if up > down and up > 0 else 0.0)
+        minus_dm.append(down if down > up and down > 0 else 0.0)
+        tr.append(max(c["high"] - c["low"], abs(c["high"] - p["close"]),
+                      abs(c["low"] - p["close"])))
+    ps, ms, ts = sum(plus_dm[:period]), sum(minus_dm[:period]), sum(tr[:period])
+    dx = []
+    for i in range(period, len(tr)):
+        ps += plus_dm[i] - ps / period
+        ms += minus_dm[i] - ms / period
+        ts += tr[i] - ts / period
+        pdi, mdi = (100 * ps / ts, 100 * ms / ts) if ts else (0.0, 0.0)
+        dx.append(100 * abs(pdi - mdi) / (pdi + mdi) if pdi + mdi else 0.0)
+    if len(dx) < period:
+        return {"plus_di": None, "minus_di": None, "adx": None}
+    adx = sum(dx[:period]) / period
+    for value in dx[period:]:
+        adx = (adx * (period - 1) + value) / period
+    return {
+        "plus_di": 100 * ps / ts if ts else 0.0,
+        "minus_di": 100 * ms / ts if ts else 0.0,
+        "adx": adx,
+    }
+
+def _e2_efficiency_ratio(closes: list[float], period: int = 14) -> float | None:
+    if len(closes) < period + 1:
+        return None
+    w = closes[-period-1:]
+    path = sum(abs(w[i] - w[i-1]) for i in range(1, len(w)))
+    return abs(w[-1] - w[0]) / path if path else 0.0
+
+def _e2_rsi(closes: list[float], period: int = 14) -> float | None:
+    if len(closes) <= period:
+        return None
+    changes = [closes[i] - closes[i-1] for i in range(1, len(closes))]
+    gains, losses = [max(x, 0.0) for x in changes], [max(-x, 0.0) for x in changes]
+    ag, al = sum(gains[:period]) / period, sum(losses[:period]) / period
+    for i in range(period, len(gains)):
+        ag = (ag * (period-1) + gains[i]) / period
+        al = (al * (period-1) + losses[i]) / period
+    return 100.0 if al == 0 and ag > 0 else 50.0 if al == 0 else 100 - 100/(1 + ag/al)
+
+def _ema(values: list[float], period: int) -> list[float]:
+    if len(values) < period:
+        return []
+    alpha = 2.0 / (period + 1.0)
+    value = sum(values[:period]) / period
+    result = [value]
+    for x in values[period:]:
+        value = alpha*x + (1-alpha)*value
+        result.append(value)
+    return result
+
+def _e2_macd(closes: list[float]) -> dict[str, float | None]:
+    if len(closes) < 35:
+        return {"line": None, "signal": None, "histogram": None, "histogram_previous": None}
+    fast, slow = _ema(closes, 12), _ema(closes, 26)
+    line = [a-b for a, b in zip(fast[-len(slow):], slow)]
+    sig = _ema(line, 9)
+    if not sig:
+        return {"line": None, "signal": None, "histogram": None, "histogram_previous": None}
+    return {"line": line[-1], "signal": sig[-1], "histogram": line[-1]-sig[-1],
+            "histogram_previous": line[-2]-sig[-2] if len(sig) > 1 else None}
+
+def _e2_cmf(candles: list[dict[str, Any]], period: int = 20) -> float | None:
+    rows = candles[-period:]
+    if len(rows) < period:
+        return None
+    volume_sum = sum(row.get("volume") or 0.0 for row in rows)
+    if volume_sum <= 0:
+        return None
+    flow = 0.0
+    for row in rows:
+        span = row["high"] - row["low"]
+        multiplier = ((2*row["close"] - row["high"] - row["low"]) / span) if span > 0 else 0.0
+        flow += multiplier * (row.get("volume") or 0.0)
+    return flow / volume_sum
+
+def _aligned(direction: str, plus: Any, minus: Any) -> bool | None:
+    p, m = _number(plus), _number(minus)
+    if p is None or m is None:
+        return None
+    return p > m if direction == "bullish" else m > p
+
+def _hourly_reversal(asset: dict[str, Any], direction: str,
+                     zone: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Moderate 1H directional-turn confirmation; at least 2 of 4 clues."""
+    candles = _hourly_candles(asset)
+    if len(candles) < 40:
+        return {"qualified": False, "continuation_confirmed": False, "reason": "insufficient_confirmation_history"}
+    closes = [x["close"] for x in candles]
+    last, prev = candles[-1], candles[-2]
+    rsi_now, rsi_prev = _e2_rsi(closes, 14), _e2_rsi(closes[:-1], 14)
+    macd_now, macd_prev = _e2_macd(closes), _e2_macd(closes[:-1])
+    cmf = _e2_cmf(candles, 20)
+    # Candle must show directional response, but a small body is not disqualifying.
+    candle_ok = last["close"] > prev["close"] if direction == "bullish" else last["close"] < prev["close"]
+    rsi_ok = (rsi_now is not None and rsi_prev is not None and
+              (rsi_now > rsi_prev and rsi_now >= 35 if direction == "bullish"
+               else rsi_now < rsi_prev and rsi_now <= 65))
+    hist, old_hist = macd_now.get("histogram"), macd_now.get("histogram_previous")
+    macd_ok = (hist is not None and old_hist is not None and
+               (hist > old_hist if direction == "bullish" else hist < old_hist))
+    cmf_ok = cmf is not None and (cmf > -0.05 if direction == "bullish" else cmf < 0.05)
+    checks = {"price_action": bool(candle_ok), "rsi_turn": bool(rsi_ok),
+              "macd_histogram_turn": bool(macd_ok), "cmf_pressure": bool(cmf_ok)}
+    momentum_count = int(checks["rsi_turn"])+int(checks["macd_histogram_turn"])
+    count = sum(checks.values())
+    confirmed = count >= 2 and momentum_count >= 1
+    return {
+        "qualified": confirmed, "continuation_confirmed": confirmed,
+        "confirmation_count": count, "confirmations": checks,
+        "rsi14": rsi_now, "cmf20": cmf,
+        "macd_histogram": hist, "macd_histogram_previous": old_hist,
+        "reason": None if confirmed else "waiting_for_two_moderate_turn_confirmations",
+    }
+
+def _intraday_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
+    """15m/30m swings are optional confluence, never a discovery gate."""
+    tfs = asset.get("timeframes") or {}
+    expected = "low" if direction == "bullish" else "high"
+    found = []
+    for tf in ("15m", "30m"):
+        frame = tfs.get(tf) or {}
+        swing = frame.get("swing_trigger") or {}
+        if frame.get("status") == "ok" and swing.get("qualified") is True and swing.get("pivot_type") == expected:
+            found.append({"timeframe": tf, "qualified": True, "pivot_price": swing.get("pivot_price")})
+    return found[0] if found else {"qualified": False}
+
+def _aggregate_six_hour_candles(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate complete, contiguous closed 1H candles into UTC-aligned 6H bars."""
+    buckets: dict[int, list[dict[str, Any]]] = {}
+    six_hours_ms = 6 * 60 * 60 * 1000
+    for candle in candles:
+        stamp = int(candle["time"])
+        buckets.setdefault(stamp // six_hours_ms, []).append(candle)
+    aggregated = []
+    for bucket, rows in sorted(buckets.items()):
+        rows = sorted(rows, key=lambda row: row["time"])
+        if len(rows) != 6 or any(
+            rows[index]["time"] - rows[index - 1]["time"] != ONE_HOUR_MS
+            for index in range(1, len(rows))
+        ):
+            continue
+        aggregated.append({
+            "time": bucket * six_hours_ms,
+            "open": rows[0]["open"],
+            "high": max(row["high"] for row in rows),
+            "low": min(row["low"] for row in rows),
+            "close": rows[-1]["close"],
+            "volume": sum(row.get("volume") or 0.0 for row in rows),
+        })
+    return aggregated
+
+def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
+    daily = asset.get("daily_trend") or {}
+    h1 = (asset.get("timeframes") or {}).get("1h") or {}
+    h4 = (asset.get("timeframes") or {}).get("4h") or {}
+    daily_adx = _number(daily.get("adx14") or (daily.get("dmi_adx14") or {}).get("adx"))
+    daily_er = _number(daily.get("efficiency_ratio_14d") or daily.get("efficiency_ratio_7d"))
+    h1_dmi = h1.get("dmi_adx14") or {}
+    h1_adx = _number(h1_dmi.get("adx"))
+    h1_er = _number(h1.get("efficiency_ratio_14"))
+    six_hour_candles = _aggregate_six_hour_candles(_hourly_candles(asset))
+    six_hour_dmi = _e2_dmi_adx(six_hour_candles, 14)
+    six_hour_closes = [row["close"] for row in six_hour_candles]
+    six_hour_adx = _number(six_hour_dmi.get("adx"))
+    six_hour_er = _e2_efficiency_ratio(six_hour_closes, 14)
+    d_align = _aligned(direction, daily.get("plus_di14", (daily.get("dmi_adx14") or {}).get("plus_di")),
+                       daily.get("minus_di14", (daily.get("dmi_adx14") or {}).get("minus_di")))
+    h_align = _aligned(direction, h1_dmi.get("plus_di"), h1_dmi.get("minus_di"))
+    six_hour_align = _aligned(direction, six_hour_dmi.get("plus_di"), six_hour_dmi.get("minus_di"))
+    daily_strength = 0.5*_clamp((daily_adx or 0)/40)+0.5*(daily_er or 0)
+    six_hour_strength = 0.5*_clamp((six_hour_adx or 0)/40)+0.5*(six_hour_er or 0)
+    hourly_strength = 0.5*_clamp((h1_adx or 0)/40)+0.5*(h1_er or 0)
+    daily_strength *= 1.0 if d_align is True else 0.55 if d_align is None else 0.25
+    six_hour_strength *= 1.0 if six_hour_align is True else 0.55 if six_hour_align is None else 0.25
+    hourly_strength *= 1.0 if h_align is True else 0.55 if h_align is None else 0.25
+    smoothness = 0.40*daily_strength + 0.30*six_hour_strength + 0.30*hourly_strength
+    return {
+        "score": round(100*smoothness, 2),
+        "daily": {"adx": daily_adx, "er": daily_er, "di_aligned": d_align},
+        "6h": {"adx": six_hour_adx, "er": six_hour_er, "di_aligned": six_hour_align,
+               "closed_candles": len(six_hour_candles)},
+        "1h": {"adx": h1_adx, "er": h1_er, "di_aligned": h_align},
+        "4h": {"direction": h4.get("direction"), "trend_score": h4.get("trend_score")},
+    }
+
+def _nexus_1h_priority_score(asset: dict[str, Any], direction: str,
+                              zone: dict[str, Any], max_quote_volume: float) -> dict[str, Any]:
+    """Nexus 1H ranking score only; it adds no asset admission conditions."""
+    quality = _timeframe_quality(asset, direction)
+    reversal = _hourly_reversal(asset, direction, zone)
+    tfs = asset.get("timeframes") or {}
+    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
+    daily = asset.get("daily_trend") or {}
+    daily_return = _number(daily.get("return_24h_pct"))
+    aligned_return = (daily_return or 0.0) * (1 if direction == "bullish" else -1)
+    daily_adx_er = 0.5 * _clamp((quality["daily"].get("adx") or 0) / 40) + 0.5 * (quality["daily"].get("er") or 0)
+    six_hour_adx_er = 0.5 * _clamp((quality["6h"].get("adx") or 0) / 40) + 0.5 * (quality["6h"].get("er") or 0)
+    hourly_adx_er = 0.5 * _clamp((quality["1h"].get("adx") or 0) / 40) + 0.5 * (quality["1h"].get("er") or 0)
+    mover_score = 10.0 * _clamp(max(0.0, aligned_return) / 12.0)
+    adx_er_score = 18.0 * daily_adx_er + 6.0 * six_hour_adx_er + 6.0 * hourly_adx_er
+    zone_score = 25.0 * _clamp((_number(zone.get("zone_score")) or 0.0) / 100.0)
+    confirmation_score = 20.0 * _clamp((reversal.get("confirmation_count") or 0) / 4.0)
+    h1_direction = str(h1.get("direction") or "").lower()
+    h4_direction = str(h4.get("direction") or "").lower()
+    h1_confluence = 4.0 if h1_direction == direction else 2.0 if h1_direction not in ("bullish", "bearish") else 0.0
+    h4_confluence = 4.0 if h4_direction == direction else 2.0 if h4_direction not in ("bullish", "bearish") else 0.0
+    ratings = (asset.get("technical_rating") or {}).get("ratings") or {}
+    expected = "BULLISH" if direction == "bullish" else "BEARISH"
+    rating_score = 0.0
+    for tf, weight in (("1h", 1.5), ("4h", 1.0), ("1d", 0.5)):
+        value = str(ratings.get(tf) or "").upper()
+        rating_score += weight if value == expected else weight * 0.5 if value not in ("BULLISH", "BEARISH") else 0.0
+    rating_score = min(3.0, rating_score)
+    quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
+    liquidity_score = 5.0 * (_clamp(log1p(max(0.0, quote_volume)) / log1p(max_quote_volume))
+                              if quote_volume and max_quote_volume > 0 else 0.0)
+    micro = _intraday_swing_zone(asset, direction)
+    micro_bonus = 1.0 if micro.get("qualified") else 0.0
+    total = min(100.0, mover_score + adx_er_score + zone_score + confirmation_score
+                + h1_confluence + h4_confluence + liquidity_score + rating_score + micro_bonus)
+    components = {
+        "aligned_daily_return_24h": round(mover_score, 3),
+        "daily_adx_er": round(18.0 * daily_adx_er, 3),
+        "six_hour_adx_er": round(6.0 * six_hour_adx_er, 3),
+        "hourly_adx_er": round(6.0 * hourly_adx_er, 3),
+        "daily_adx_er_priority": round(100.0 * daily_adx_er, 3),
+        "multi_timeframe_adx_er_smoothness": quality["score"],
+        "aligned_24h_return_pct": round(aligned_return, 4),
+        "zone_quality": round(zone_score, 3),
+        "turn_confirmation": round(confirmation_score, 3),
+        "1h_trend_confluence": h1_confluence,
+        "4h_trend_confluence": h4_confluence,
+        "liquidity": round(liquidity_score, 3),
+        "technical_rating": round(rating_score, 3),
+        "15m_30m_swing_bonus": micro_bonus,
+        "daily_adx": quality["daily"].get("adx"), "daily_er": quality["daily"].get("er"),
+        "six_hour_adx": quality["6h"].get("adx"), "six_hour_er": quality["6h"].get("er"),
+        "hourly_adx": quality["1h"].get("adx"), "hourly_er": quality["1h"].get("er"),
+    }
+    return {"score": round(total, 2), "components": components,
+            "trend_quality": quality,
+            "selection_priority": "aligned_daily_return_then_overall_score",
+            "selection_evidence": [key for key, ok in (reversal.get("confirmations") or {}).items() if ok]}
 
 
 class TrendIntelligenceEngine:
