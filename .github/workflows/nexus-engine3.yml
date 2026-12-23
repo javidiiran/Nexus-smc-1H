@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: nexus-engine3-independent
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   engine3:
