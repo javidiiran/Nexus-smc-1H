@@ -1364,10 +1364,27 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         _set_engine2_workflow_output(False)
         return
 
-    # Revalidate every incumbent against its original 1H level box using
-    # the latest fresh Engine 1 snapshot. There is deliberately no time expiry.
+    # Revalidate the live BTC permission BEFORE reading or scanning the
+    # asset universe. A stale Engine 1 snapshot must never authorize work after
+    # the real-time BTC window has closed.
+    live = _btc_final_signal_gate(KrakenPublicClient(), direction)
+    live_direction = str(live.get("btc_direction") or "").lower()
+    if live.get("allowed") is not True or live_direction != direction:
+        reason = str(live.get("reason") or "btc_live_direction_changed")
+        _close_engine2_handoff(document, token, repository, reason, live)
+        _set_engine2_workflow_output(False)
+        print(json.dumps({
+            "engine": "engine2", "status": "market_window_closed",
+            "reason": reason, "market_scan_started": False,
+            "asset_revalidation_started": False,
+        }, ensure_ascii=False), flush=True)
+        return
+
+    # Only an open live BTC window may proceed to asset membership checks.
+    # Persistence has no clock expiry; the original 1H box and asset gates rule.
     now_ms = int(utc_now().timestamp() * 1000)
     current = list(document.get("selected_top_20") or [])
+    live_candidates: list[dict[str, Any]] = current
     engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
     engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
     snapshot_at = parse_time(engine1_context.get("generated_at"))
@@ -1405,17 +1422,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             }, ensure_ascii=False), flush=True)
             if live_candidates:
                 _ensure_engine3_monitor(token, repository)
-    live = _btc_final_signal_gate(KrakenPublicClient(), direction)
-    live_direction = str(live.get("btc_direction") or "").lower()
-    if live.get("allowed") is not True or live_direction != direction:
-        reason = str(live.get("reason") or "btc_live_direction_changed")
-        _close_engine2_handoff(document, token, repository, reason, live)
-        _set_engine2_workflow_output(False)
-        print(json.dumps({
-            "engine": "engine2", "status": "market_window_closed",
-            "reason": reason, "market_scan_started": False,
-        }, ensure_ascii=False), flush=True)
-    elif snapshot_fresh and not live_candidates:
+    if snapshot_fresh and not live_candidates:
         _set_engine2_workflow_output(False)
 
 
@@ -1621,10 +1628,56 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
     )
     return bool(technical and valid_price)
 
+def _live_asset_level_rsi_gate(
+    client: KrakenPublicClient, candidate: dict[str, Any],
+    live_price: float | None, direction: str,
+) -> dict[str, Any]:
+    """Fail closed unless the live quote remains in its original 1H box and fresh 1H RSI agrees."""
+    zone = candidate.get("swing_setup") or {}
+    low = _number(zone.get("allowed_price_box_low"))
+    high = _number(zone.get("allowed_price_box_high"))
+    if (low is None or high is None or low >= high
+            or not isinstance(live_price, (int, float))
+            or isinstance(live_price, bool) or not isfinite(float(live_price))
+            or not low <= float(live_price) <= high):
+        return {"allowed": False, "reason": "live_price_outside_original_1h_level_box"}
+    try:
+        now_ms = int(utc_now().timestamp() * 1000)
+        raw = client.get_candles(str(candidate.get("symbol") or ""), "1h", lookback_hours=240)
+        candles = _closed_candles(raw, 3600, now_ms)
+        if not _hourly_candles_fresh(candles, now_ms):
+            return {"allowed": False, "reason": "asset_1h_candles_stale_or_missing"}
+        rsi_value, rsi_signal = _rsi_signal_pair(candles)
+        if rsi_value is None or rsi_signal is None:
+            return {"allowed": False, "reason": "asset_1h_rsi_unavailable"}
+        aligned = rsi_value > rsi_signal if direction == "bullish" else rsi_value < rsi_signal
+        if not aligned:
+            return {
+                "allowed": False, "reason": "asset_1h_rsi_signal_misaligned",
+                "rsi": rsi_value, "rsi_signal": rsi_signal,
+            }
+        fatigue = evaluate_hourly_fatigue(candles, direction)
+        if fatigue.get("status") == "unknown" or fatigue.get("blocked") is True:
+            return {
+                "allowed": False, "reason": "asset_1h_fatigue_blocked_or_unknown",
+                "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
+            }
+        return {
+            "allowed": True, "reason": "live_asset_1h_box_rsi_fatigue_confirmed",
+            "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
+            "box_low": low, "box_high": high, "live_price": float(live_price),
+        }
+    except Exception as exc:
+        return {
+            "allowed": False, "reason": "live_asset_1h_validation_failed",
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+
 def _final_signal_geometry(
     plan: dict[str, Any], live_price: float | None, direction: str
 ) -> dict[str, Any]:
-    """Calculate optional structural SL/TP diagnostics without adding signal veto conditions."""
+    """Calculate mandatory protective-stop and structural-target geometry for final issuance."""
     if (not isinstance(live_price, (int, float)) or isinstance(live_price, bool)
             or not isfinite(float(live_price)) or live_price <= 0):
         return {"valid": False, "reason": "قیمت زنده معتبر برای ورود نهایی در دسترس نیست."}
@@ -1865,9 +1918,9 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     if not signal_symbol:
         print("signal delivery: signal symbol is missing; chart delivery remains pending.", flush=True)
         return False
-    # Signal photos contain BTC plus the signalled asset only. A BTC signal
-    # gets its own BTC chart once; XAUT is no longer added to every photo.
-    symbols = list(dict.fromkeys([BTC_SYMBOL, signal_symbol]))
+    # The signal report contract requires BTC, XAUT and the signalled
+    # asset. De-duplicate naturally for BTC/XAUT signals.
+    symbols = list(dict.fromkeys([BTC_SYMBOL, "PF_XAUTUSD", signal_symbol]))
     delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
     remaining = [symbol for symbol in symbols if symbol not in delivered]
     if not remaining:
@@ -1939,17 +1992,35 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     return True
 
 def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
-    """Create the permanent archive row; follow-up prices are filled asynchronously."""
-    return {
+    """Persist the signal identity and complete decision snapshot for reliable rehydration."""
+    fields = (
+        "candidate_id", "signal_id", "entry_price", "stop_loss", "targets",
+        "entry_zone", "planned_entry", "planned_entry_zone",
+        "swing_low_15m", "swing_high_15m", "stop_structure_timeframe",
+        "stop_structure_level_15m", "risk_distance", "risk_pct_price",
+        "risk_reward", "nearest_target_reward_risk",
+        "margin_loss_pct_at_recommended_leverage", "15m_trigger",
+        "5m_alignment", "1m_macd_alignment", "macd_sequence",
+        "hourly_fatigue_guard", "asset_live_final_gate",
+        "btc_direction_current", "btc_gate", "btc_final_check",
+        "source_engine1_generated_at", "source_engine2_generated_at",
+        "technical_rating", "hourly", "daily_return_24h_pct",
+        "signal_at_tehran", "delivery_status", "chart_delivered_symbols",
+    )
+    record = {
         "symbol": str(event.get("symbol") or event.get("asset_symbol") or "").upper(),
         "direction": str(event.get("direction") or "").lower(),
         "signal_at": event.get("signal_at"),
         "signal_price": event.get("live_price", event.get("signal_price")),
-                "price_after_1h": None, "price_after_1h_at": None, "price_after_1h_status": "pending",
+        "price_after_1h": None, "price_after_1h_at": None, "price_after_1h_status": "pending",
         "price_after_6h": None, "price_after_6h_at": None, "price_after_6h_status": "pending",
         "price_after_12h": None, "price_after_12h_at": None, "price_after_12h_status": "pending",
         "price_after_24h": None, "price_after_24h_at": None, "price_after_24h_status": "pending",
     }
+    for field in fields:
+        if field in event:
+            record[field] = event[field]
+    return record
 
 
 def _update_signal_archive_price_checkpoints(
@@ -2082,13 +2153,20 @@ def _deliver_pending_signal_events(
     """Deliver signal text once, then retry its three required chart images independently."""
     delivered_count = 0
     changed = False
+    cleared_time = parse_time(cleared_at)
+    retained_events = []
     for event in events:
+        event_time = parse_time(event.get("signal_at"))
+        if cleared_time is not None and (event_time is None or event_time <= cleared_time):
+            changed = True
+            continue
+        retained_events.append(event)
         if allowed_signal_ids is not None and str(event.get("signal_id") or "") not in allowed_signal_ids:
             continue
         delivery_status = event.get("delivery_status")
         if delivery_status == "pending":
             try:
-                if not send_telegram(_signal_message(event), include_menu=True):
+                if not send_telegram(_signal_message(event), include_menu=False):
                     continue
                 event["delivery_status"] = "charts_pending"
                 event["text_delivered_at"] = utc_now().isoformat()
@@ -2117,7 +2195,7 @@ def _deliver_pending_signal_events(
                     flush=True,
                 )
     if changed:
-        events[:] = [event for event in events if event.get("delivery_status") != "delivered"]
+        events[:] = [event for event in retained_events if event.get("delivery_status") != "delivered"]
         save_json(
             ENGINE3_PENDING_DELIVERY_PATH,
             {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
@@ -2388,7 +2466,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             if pending_gate.get("allowed") is True:
                 allowed_pending_ids.add(str(pending_event.get("signal_id") or ""))
     _deliver_pending_signal_events(
-        events, token, repository, allowed_signal_ids=allowed_pending_ids,
+        events, token, repository, cleared_at=archive_cleared_at,
+        allowed_signal_ids=allowed_pending_ids,
     )
     if not engine2_handoff_is_fresh(document):
         paused_status = {
@@ -2696,6 +2775,19 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "هر سه فیلتر MACD هم‌زمان تأیید شده‌اند؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
             continue
+        # Revalidate the asset's original 1H box and RSI with fresh Kraken
+        # candles at the actual signal decision, not only the Engine 1 handoff.
+        asset_live_gate = _live_asset_level_rsi_gate(
+            planner.client, candidate, live_price, direction,
+        )
+        plan["asset_live_final_gate"] = asset_live_gate
+        if asset_live_gate.get("allowed") is not True:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": str(asset_live_gate.get("reason") or "asset_live_final_gate_blocked"),
+                "reason": "اعتبارسنجی زندهٔ باکس اصلی یک‌ساعته، RSI یا خستگی ارز تأیید نشد؛ سیگنال صادر نشد.",
+            })
+            continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
         # the permanent archive, independent of candidate ID or source row.
         if _signal_cooldown_active(archive_events, symbol, direction):
@@ -2748,10 +2840,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "reason": reason_fa,
             })
             continue
-        # Entry geometry is diagnostic only: a formed setup with all technical
-        # confirmations and both asset/BTC fatigue plus direction gates passed must issue a signal even
-        # when a protective stop or structural target cannot be calculated.
+        # A final signal is not valid without a protective 15M swing stop
+        # and at least one intact 1H structural target beyond the live entry.
         geometry = _final_signal_geometry(plan, live_price, direction)
+        if geometry.get("valid") is not True:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "mandatory_stop_or_structural_target_unavailable",
+                "plan_status": "mandatory_stop_or_structural_target_unavailable",
+                "reason": geometry.get("reason") or "حد ضرر یا هدف ساختاری معتبر موجود نیست؛ سیگنال صادر نشد.",
+                "live_entry_geometry": geometry,
+            })
+            continue
         plan["live_entry_geometry"] = geometry
         plan.update({
             "live_entry_risk_reward": geometry.get("risk_reward") or {},
@@ -2765,8 +2865,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["live_entry_price"] = live_price
         plan["stop_loss"] = geometry.get("stop_loss")
         plan["targets"] = geometry.get("targets") or {}
-        if not geometry.get("valid"):
-            plan["entry_geometry_note"] = geometry.get("reason") or "سطوح ساختاری معتبر نسبت به قیمت لحظه صدور کامل نبودند."
         plan["status"] = "setup_ready"
         plan["signal_gate_status"] = "three_simultaneous_macd_slope_filters_asset_1h_fatigue_and_btc_30m_smc_permission"
         plan["plan_status"] = "three_simultaneous_macd_slope_filters_and_btc_30m_smc_permission_plus_fatigue_clear"
@@ -2789,6 +2887,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
             "hourly_fatigue_guard": plan.get("hourly_fatigue_guard") or {},
+            "asset_live_final_gate": asset_live_gate,
             "signal_at": signal_issued_at.isoformat(),
             "signal_at_tehran": signal_issued_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
             "btc_direction_current": handoff_btc_direction,
@@ -2886,7 +2985,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                    **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
                   token, repository, "Archive compact NEXUS final signals", compress=True)
         archive_events = latest_events
-        _deliver_pending_signal_events(events, token, repository)
+        _deliver_pending_signal_events(events, token, repository, cleared_at=archive_cleared_at)
 
     # Resolve any candidate whose signal was already archived before this cycle.
     for candidate in candidates:

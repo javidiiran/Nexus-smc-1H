@@ -824,17 +824,13 @@ class MarketIntelligenceEngine:
             btc_smc = {"status": "fetch_error", "direction": None, "color": None,
                        "event": None, "error": str(exc)}
         btc_state["smc_30m_latest_breakout"] = btc_smc
-        # Re-evaluate BTC fatigue in the SMC-permitted direction, not the legacy 1H classifier direction.
+        # Keep Model B's 1H/4H trend labels and lifecycle stages intact.
+        # The latest 30m SMC breakout is a separate permission source; it sets
+        # the scan/gate direction and the BTC fatigue evaluation only.
         if btc_smc.get("direction") in ("bullish", "bearish"):
             btc_scan_direction = btc_smc["direction"]
-            btc_state["direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
-            # Keep downstream interfaces stable without changing Engine 3 code.
-            for frame in ("1h", "4h"):
-                btc_state.setdefault("timeframes", {}).setdefault(frame, {})["direction"] = btc_scan_direction
-                btc_state["timeframes"][frame]["direction_source"] = "SMC_30m_latest_breakout"
-            btc_state.setdefault("regime_analysis", {}).setdefault("timeframes", {}).setdefault("1h", {})["direction"] = btc_scan_direction
-            btc_state["regime_analysis"]["timeframes"]["1h"]["status"] = "ok"
-            btc_state["regime_analysis"]["timeframes"]["1h"]["direction_source"] = "SMC_30m_latest_breakout"
+            btc_state["smc_permission_direction"] = btc_scan_direction
+            btc_state["smc_permission_direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
         # Re-evaluate BTC fatigue only after the latest SMC 30m direction is known.
         btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(btc1, btc_scan_direction)
         for sym, asset in assets.items():
@@ -847,28 +843,15 @@ class MarketIntelligenceEngine:
                     "نزولی" if btc_scan_direction == "bearish" else "نامشخص"
                 )
                 asset["timeframes"][frame]["direction_source"] = "BTC_SMC_30m_permission"
-        # Model B is the sole BTC direction and lifecycle source on both BTC timeframes.
-        # Replace the legacy _snapshot direction outputs rather than mixing two classifiers.
+        # Model B is the sole source of BTC 1H/4H trend and stage reporting.
+        # SMC 30m permission remains independent and must not overwrite Model B.
         regime_frames = btc_regime.get("timeframes") or {}
-        regime_1h = regime_frames.get("1h") or {}
-        regime_4h = regime_frames.get("4h") or {}
-        btc_state["timeframes"]["1h"] = dict(regime_1h)
-        btc_state["timeframes"]["4h"] = dict(regime_4h)
+        btc_state["timeframes"]["1h"] = dict(regime_frames.get("1h") or {})
+        btc_state["timeframes"]["4h"] = dict(regime_frames.get("4h") or {})
+        btc_state["regime_analysis"] = btc_regime
         btc_state["direction_source"] = "Model_B_only"
-        # Re-apply the Scanner-1 SMC permission after legacy regime fields are copied.
-        if btc_smc.get("direction") in ("bullish", "bearish"):
-            btc_scan_direction = btc_smc["direction"]
-            btc_state["direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
-            direction_fa = "صعودی" if btc_scan_direction == "bullish" else "نزولی"
-            for frame in ("1h", "4h"):
-                btc_state["timeframes"][frame]["direction"] = btc_scan_direction
-                btc_state["timeframes"][frame]["direction_fa"] = direction_fa
-                btc_state["timeframes"][frame]["direction_source"] = "SMC_30m_latest_breakout"
-                regime_frame = btc_state["regime_analysis"]["timeframes"].setdefault(frame, {})
-                regime_frame["direction"] = btc_scan_direction
-                regime_frame["direction_fa"] = direction_fa
-                regime_frame["status"] = "ok"
-                regime_frame["direction_source"] = "SMC_30m_latest_breakout"
+        btc_state["smc_permission_direction"] = btc_scan_direction
+        btc_state["smc_permission_direction_source"] = "Scanner_1_SMC_30m_latest_breakout"
         btc_1h = btc_state["timeframes"]["1h"]
         btc_4h = btc_state["timeframes"]["4h"]
         if hasattr(self.client, "get_many_15m"):

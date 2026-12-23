@@ -2,7 +2,7 @@ import json
 import copy
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from nexus import independent_runner as runner
 
@@ -2447,21 +2447,51 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "symbol": "pf_testusd", "direction": "bullish",
             "signal_at": "2026-12-17T16:00:00+00:00", "live_price": 100.25,
             "entry_price": 100.0, "stop_loss": 98.0, "targets": {"tp1": 104.0},
-            "technical_rating": {"1h": "BULLISH"}, "candidate_id": "must-not-persist",
+            "technical_rating": {"1h": "BULLISH"}, "hourly": {"1h": {"rsi": 55}},
+            "candidate_id": "persist-for-rehydration",
         })
-        self.assertEqual(set(record), {
+        self.assertTrue({
             "symbol", "direction", "signal_at", "signal_price",
+            "candidate_id", "entry_price", "stop_loss", "targets",
+            "technical_rating", "hourly",
             "price_after_1h", "price_after_1h_at", "price_after_1h_status",
             "price_after_6h", "price_after_6h_at", "price_after_6h_status",
             "price_after_12h", "price_after_12h_at", "price_after_12h_status",
             "price_after_24h", "price_after_24h_at", "price_after_24h_status",
-        })
+        }.issubset(record))
         self.assertEqual(record["symbol"], "PF_TESTUSD")
         self.assertEqual(record["direction"], "bullish")
         self.assertEqual(record["signal_price"], 100.25)
+        self.assertEqual(record["candidate_id"], "persist-for-rehydration")
         self.assertTrue(all(record[key] is None for key in (
             "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
         )))
+
+    def test_live_asset_final_gate_requires_original_box_and_fresh_aligned_rsi(self):
+        from nexus.independent_runner import _live_asset_level_rsi_gate
+
+        candidate = {
+            "symbol": "PF_TESTUSD",
+            "swing_setup": {"allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0},
+        }
+        client = MagicMock()
+        outside = _live_asset_level_rsi_gate(client, candidate, 102.0, "bullish")
+        self.assertFalse(outside["allowed"])
+        self.assertEqual(outside["reason"], "live_price_outside_original_1h_level_box")
+        client.get_candles.assert_not_called()
+
+        client.get_candles.return_value = [
+            {"time": int(datetime.now(timezone.utc).timestamp()) - (100 - i) * 3600,
+             "open": 100.0, "high": 100.5, "low": 99.5, "close": 100.0 + i * 0.01,
+             "volume": 1000.0}
+            for i in range(100)
+        ]
+        with patch("nexus.independent_runner._hourly_candles_fresh", return_value=True), \
+             patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0)), \
+             patch("nexus.independent_runner.evaluate_hourly_fatigue",
+                   return_value={"status": "healthy", "blocked": False}):
+            inside = _live_asset_level_rsi_gate(client, candidate, 100.0, "bullish")
+        self.assertTrue(inside["allowed"], inside)
 
     def test_signal_archive_records_first_closed_minute_price_at_each_checkpoint(self):
         now = datetime(2026, 12, 18, 17, 0, tzinfo=timezone.utc)

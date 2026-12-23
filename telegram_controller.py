@@ -1085,6 +1085,36 @@ def clear_final_signal_archive() -> int:
         saved.raise_for_status()
         if not (saved.json().get("content") or {}).get("sha"):
             raise RuntimeError("GitHub پاک‌سازی آرشیو را تأیید نکرد.")
+        # Cancel queued signal texts/photos as part of the same user-visible clear.
+        pending_path = "data/engine3_pending_signal_deliveries.json"
+        pending_url = f"{GITHUB_API}/repos/{REPO}/contents/{pending_path}"
+        pending_current = requests.get(
+            pending_url, headers=headers, params={"ref": "main"}, timeout=TIMEOUT
+        )
+        if pending_current.status_code != 404:
+            pending_current.raise_for_status()
+            pending_payload = pending_current.json()
+            pending_sha = pending_payload.get("sha")
+            empty_pending = {
+                "schema_version": "nexus.engine3.pending-deliveries.v1",
+                "events": [],
+                "cleared_at": cleared_at,
+            }
+            pending_body = {
+                "message": "Cancel pending NEXUS signal deliveries after archive clear",
+                "content": base64.b64encode(
+                    json.dumps(empty_pending, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                ).decode("ascii"),
+                "branch": "main",
+            }
+            if pending_sha:
+                pending_body["sha"] = pending_sha
+            pending_saved = requests.put(
+                pending_url, headers=headers, json=pending_body, timeout=TIMEOUT
+            )
+            pending_saved.raise_for_status()
+            if not (pending_saved.json().get("content") or {}).get("sha"):
+                raise RuntimeError("پاک‌سازی صف تحویل سیگنال‌های معوق تأیید نشد.")
         return len(previous_events)
     raise RuntimeError("پاک‌سازی آرشیو به‌دلیل تغییر هم‌زمان فایل انجام نشد؛ دوباره تلاش کنید.")
 

@@ -604,7 +604,12 @@ def _nexus_12h_opportunity_score(
     expected_range_score = 0.0
     low_range_penalty = 0.0
     if range_pct is not None:
-        expected_range_score = 15.0 * _clamp((range_pct * 12.0) / 6.0)
+        # Use a logarithmic 12h range response instead of a hard 6% cap.
+        # This preserves ranking differences among already-volatile contracts.
+        expected_12h_range_pct = max(0.0, range_pct * 12.0)
+        expected_range_score = 15.0 * _clamp(
+            log1p(expected_12h_range_pct) / log1p(12.0)
+        )
         if universe_median_range_pct and universe_median_range_pct > 0 and range_pct < universe_median_range_pct:
             low_range_penalty = 8.0 * _clamp(
                 (universe_median_range_pct - range_pct) / universe_median_range_pct
