@@ -105,7 +105,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIn("asset_hourly_fatigue_blocked_or_unknown",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
-    def test_twenty_candidates_are_ranked_daily_then_six_hour(self):
+    def test_twenty_candidates_follow_nexus_1h_daily_return_priority(self):
         assets = {
             f"PF_A{i:02d}": asset(f"PF_A{i:02d}", float(i + 1), float(25 - i))
             for i in range(25)
@@ -113,10 +113,12 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         result = self._run(context("bullish", assets))
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 20)
-        self.assertEqual([x["symbol"] for x in selected[:10]],
-                         [f"PF_A{i:02d}" for i in range(24, 14, -1)])
-        self.assertEqual([x["symbol"] for x in selected[10:]],
-                         [f"PF_A{i:02d}" for i in range(10)])
+        self.assertEqual([x["symbol"] for x in selected],
+                         [f"PF_A{i:02d}" for i in range(24, 4, -1)])
+        self.assertTrue(all(
+            x["selection_priority"] == "aligned_daily_return_then_overall_score"
+            for x in selected
+        ))
 
     def test_real_support_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bullish")
