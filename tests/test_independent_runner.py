@@ -6,6 +6,20 @@ from unittest.mock import patch
 
 from nexus import independent_runner as runner
 
+
+def _level_asset_fixture(now, price):
+    now_ms = int(now.timestamp() * 1000)
+    return {
+        "symbol": "PF_EXITUSD", "data_status": "ok", "last_price": price,
+        "daily_trend": {"return_24h_pct": 1.0},
+        "timeframes": {"1h": {"momentum_pct": {"6bar": 0.5}}},
+        "discovery_1h_candles": [
+            {"time": now_ms - 89 * 3600000 + i * 3600000, "open": 100.0,
+             "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+            for i in range(90)
+        ],
+    }
+
 from nexus.independent_runner import (
     MAX_ACTIVE_CANDIDATES,
     MAX_ENGINE1_AGE_SECONDS,
@@ -665,7 +679,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         original_box = {
-            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
                 "atr": 1.0, "level_position": {"state": "overextended", "moving_toward_signal": False},
@@ -682,13 +697,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
                 "late_or_extended": False, "range_like": False,
             }},
-            "assets": {"PF_EXITUSD": {"last_price": 102.0, "timeframes": {
-                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
-            }}},
+            "assets": {"PF_EXITUSD": _level_asset_fixture(now, 102.0)},
         }
         eligible_again = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
-            "eligible": True, "score": 90.0, "swing_setup": dict(original_box), "smc_15m_breakout": {"event_id": "test-breakout", "candle_time": int(now.timestamp() * 1000) - 15 * 60 * 1000, "direction": "bullish", "color": "green"},
+            "eligible": True, "score": 90.0, "swing_setup": dict(original_box),
         }
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
@@ -709,7 +722,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         documents = [call.args[1] for call in save.call_args_list
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
-        self.assertEqual(documents[-1]["selected_count"], 1)
+        self.assertEqual(documents[-1]["selected_count"], 0)
         self.assertEqual(documents[-1]["resolved_blocks"], {})
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -722,14 +735,15 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
         }
         candidate = {
             "candidate_id": "exit-from-engine3", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
-            "swing_setup": dict(old_box), "smc_15m_breakout": {"event_id": "test-breakout", "candle_time": int(now.timestamp() * 1000) - 15 * 60 * 1000, "direction": "bullish", "color": "green"},
+            "swing_setup": dict(old_box),
         }
         context = {
             "generated_at": now.isoformat(),
@@ -738,9 +752,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
                 "late_or_extended": False, "range_like": False,
             }},
-            "assets": {"PF_EXITUSD": {"last_price": 100.0, "timeframes": {
-                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
-            }}},
+            "assets": {"PF_EXITUSD": _level_asset_fixture(now, 100.0)},
         }
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
@@ -784,7 +796,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
             "pivot_price": 100.0, "pivot_age_bars": 7,
@@ -792,7 +805,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         new_box = dict(old_box, pivot_age_bars=2)
         evaluation = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
-            "eligible": True, "score": 90.0, "swing_setup": new_box, "smc_15m_breakout": {"event_id": "test-breakout", "candle_time": int(now.timestamp() * 1000) - 15 * 60 * 1000, "direction": "bullish", "color": "green"},
+            "eligible": True, "score": 90.0, "swing_setup": new_box,
         }
         context = {
             "generated_at": now.isoformat(),
@@ -1410,7 +1423,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"direction": "bullish", "swing_setup": {
-            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}
         self.assertTrue(_candidate_swing_box_status(candidate, 100.0))
