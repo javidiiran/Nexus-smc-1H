@@ -2667,7 +2667,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     handoff_btc_direction = str((document.get("btc_gate") or {}).get("direction") or
                                 document.get("btc_hourly_direction") or "").lower()
     handoff_candidate_count = len(candidates)
-    signalled_ids = {str(x.get("candidate_id")) for x in [*archive_events, *events] if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     previous_state_document = json.loads(json.dumps(state))
@@ -2675,8 +2674,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
-    signalled_ids.update(str(cid) for cid, item in resolved.items()
-                         if isinstance(item, dict) and item.get("reason") in ("signal_issued", "signal_already_archived"))
+    # Signal history is informational, not a candidate lock.
+    for cid, item in list(resolved.items()):
+        if isinstance(item, dict) and item.get("reason") in ("signal_issued", "signal_already_archived"):
+            resolved.pop(cid, None)
     previous_candidate_windows = dict(state.get("candidate_windows") or {})
     candidate_windows = {}
     now = utc_now()
@@ -2849,7 +2850,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     current_state_document = {
         "schema_version": "nexus.engine3.state.v1", "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved, "candidate_windows": candidate_windows,
-        "symbol_signal_cooldowns": symbol_signal_cooldowns,
     }
     _save_engine3_state_if_changed(
         current_state_document, previous_state_document, token, repository,
@@ -2863,10 +2863,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         candidate_id = str(candidate.get("candidate_id") or "")
         if not candidate_id:
             continue
-        if candidate_id in resolved:
-            # Keep resolved candidates in the manual twenty-plan report, but
-            # never reopen their automatic signal lifecycle.
-            continue
         candidate_window = candidate_windows.get(candidate_id) or {}
         if plan.get("direction") != candidate.get("direction"):
             continue
@@ -2874,13 +2870,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             resolved[candidate_id] = {
                 "symbol": symbol, "direction": candidate.get("direction"),
                 "reason": "engine3_invalidated", "resolved_at": utc_now().isoformat(),
-            }
-            candidate_windows.pop(candidate_id, None)
-            continue
-        if candidate_id in resolved or candidate_id in signalled_ids:
-            resolved[candidate_id] = {
-                "symbol": symbol, "direction": candidate.get("direction"),
-                "reason": "signal_already_archived", "resolved_at": utc_now().isoformat(),
             }
             candidate_windows.pop(candidate_id, None)
             continue
@@ -3113,12 +3102,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "delivery_status": "pending",
         }
         new_events.append(event)
-        signalled_ids.add(candidate_id)
-        resolved[candidate_id] = {
-            "symbol": symbol, "direction": candidate.get("direction"),
-            "reason": "signal_issued", "resolved_at": event["signal_at"],
-        }
-        candidate_windows.pop(candidate_id, None)
 
     if new_events:
         events.extend(new_events)
@@ -3153,16 +3136,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             events, token, repository, cleared_at=archive_cleared_at,
             allowed_signal_ids=allowed_pending_ids,
         )
-
-    # Resolve any candidate whose signal was already archived before this cycle.
-    for candidate in candidates:
-        cid = str(candidate.get("candidate_id") or "")
-        if cid and cid in signalled_ids and cid not in resolved:
-            resolved[cid] = {
-                "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
-                "reason": "signal_already_archived", "resolved_at": utc_now().isoformat(),
-            }
-            candidate_windows.pop(cid, None)
 
     state = {
         "schema_version": "nexus.engine3.state.v1",
