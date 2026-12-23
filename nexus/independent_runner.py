@@ -485,15 +485,43 @@ def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> 
         age = (utc_now() - generated_at).total_seconds() if generated_at is not None else None
         gate = (status or {}).get("btc_gate") or {}
         direction = str(gate.get("direction") or "").lower()
-        fresh = (
-            age is not None and -5 * 60 <= age <= 15 * 60
-            and status.get("source_engine1_fresh") is True
-        )
-        if fresh and gate.get("active") is True:
+        fresh = age is not None and -5 * 60 <= age <= 15 * 60
+        if (fresh and status.get("source_engine1_fresh") is True
+                and gate.get("active") is True):
             if direction == "bullish":
                 icon, label = "🟢", "پنجره باز | BUY مجاز"
             elif direction == "bearish":
                 icon, label = "🔴", "پنجره باز | SELL مجاز"
+        elif fresh:
+            # Show all closed-gate causes on the persistent Telegram menu.
+            # Keep the button under Telegram's 64-character text limit.
+            reasons = gate.get("rejection_reasons") or [
+                status.get("engine3_closed_reason") or "window_closed_unknown"
+            ]
+            short_labels = {
+                "btc_30m_smc_breakout_unavailable": "شکست 30m",
+                "btc_30m_smc_direction_unavailable": "شکست 30m",
+                "btc_30m_smc_data_unavailable": "داده شکست 30m",
+                "btc_30m_smc_data_stale": "داده شکست 30m قدیمی",
+                "btc_30m_smc_direction_mismatch": "جهت شکست 30m",
+                "btc_30m_smc_color_mismatch": "رنگ شکست 30m",
+                "btc_hourly_fatigue_blocked": "خستگی 1h",
+                "btc_hourly_fatigue_blocked_or_unknown": "خستگی 1h",
+                "btc_hourly_fatigue_data_unavailable": "داده خستگی 1h",
+                "btc_hourly_fatigue_data_stale": "داده خستگی 1h قدیمی",
+                "btc_hourly_rsi_signal_misaligned": "RSI 1h",
+                "btc_hourly_rsi_signal_misaligned_or_unknown": "RSI 1h",
+                "btc_hourly_rsi_signal_unavailable": "داده RSI 1h",
+                "engine1_snapshot_missing": "داده موتور 1",
+                "engine1_snapshot_stale": "داده موتور 1 قدیمی",
+                "engine2_handoff_stale": "داده موتور 2 قدیمی",
+                "engine2_btc_market_window_closed": "مجوز BTC بسته",
+                "btc_live_direction_changed_since_engine2_handoff": "تغییر جهت BTC",
+            }
+            compact = [short_labels.get(str(reason), "علت نامشخص") for reason in reasons]
+            label = "پنجره بسته | " + "، ".join(compact or ["علت نامشخص"])
+            if len(label) > 64:
+                label = label[:64]
     except Exception:
         pass
     return {"inline_keyboard": [
