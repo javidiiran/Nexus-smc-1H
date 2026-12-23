@@ -3146,6 +3146,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "schema_version": "nexus.engine3.state.v1",
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
+        "symbol_signal_cooldowns": symbol_signal_cooldowns,
         "candidate_windows": candidate_windows,
         "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
     }
