@@ -21,7 +21,8 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh, _number
+from .engine2 import (TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh,
+                      _nexus_1h_priority_score, _number)
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
 from .pipeline_store import load_json, save_json
@@ -1105,6 +1106,12 @@ def _merge_level_box_candidate_retention(
         str((asset or {}).get("symbol") or key).upper(): asset
         for key, asset in assets.items() if isinstance(asset, dict)
     }
+    volumes = [
+        _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
+        for asset in assets.values() if isinstance(asset, dict)
+    ]
+    max_quote_volume = max((value for value in volumes if value is not None and value > 0), default=0.0)
+
     pool: dict[str, dict[str, Any]] = {}
 
     def prepare(item: dict[str, Any], retained: bool) -> dict[str, Any] | None:
@@ -1214,13 +1221,12 @@ def _merge_level_box_candidate_retention(
             return None
         return value if direction == "bullish" else -value
 
-    # Match Nexus 1H: sort the complete eligible pool by aligned 24h return,
-    # then by the overall setup score. Six-hour momentum is display-only.
+    # Recompute the same Nexus 1H composite priority for fresh and retained rows.
     for item in candidates:
-        aligned_daily = signed(item, "daily_return_24h_pct")
-        zone_score = _number((item.get("swing_setup") or {}).get("zone_score")) or 0.0
-        item["score"] = round(max(0.0, aligned_daily or 0.0) * 2.0 + zone_score, 3)
-        item["selection_priority"] = "aligned_daily_return_then_overall_score"
+        asset = assets_by_symbol.get(str(item.get("symbol") or "").upper()) or {}
+        item.update(_nexus_1h_priority_score(
+            asset, direction, item.get("swing_setup") or {}, max_quote_volume
+        ))
     selected = sorted(
         candidates,
         key=lambda item: (
