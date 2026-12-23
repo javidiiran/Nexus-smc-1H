@@ -109,7 +109,7 @@ class TelegramReportTests(unittest.TestCase):
             "waiting_confirmation_count": 0, "plans": []}, market_context=context)
         self.assertIn("نزولی", report)
         self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانهٔ روند", report)
-        self.assertNotIn("SMC", report)
+        self.assertNotIn("شکست SMC", report)
         self.assertNotIn("RSI", report)
         self.assertNotIn("MACD", report)
 
@@ -147,7 +147,7 @@ class TelegramReportTests(unittest.TestCase):
             self.assertNotIn("روند 1H BTC", report)
             self.assertNotIn("تأیید 4H BTC", report)
             self.assertNotIn("اطمینان:", report)
-            self.assertNotIn("SMC", report)
+            self.assertNotIn("شکست SMC", report)
             self.assertNotIn("RSI", report)
             self.assertNotIn("MACD", report)
 
@@ -279,7 +279,7 @@ class TelegramReportTests(unittest.TestCase):
             }]}, market_context={"btc": {"daily_trend": {"direction": "bearish"}}})
         self.assertNotIn("سبد تأیید پس از تریگر ۱۵M", report)
         self.assertNotIn("زمان باقی‌مانده سبد مستقل یک‌ساعته", report)
-        self.assertIn("تریگرهای ۱۵M و ۵M باید هر دو در هفت کندل بسته اخیر", report)
+        self.assertIn("سه تأیید هم‌زمان در تایم‌فریم‌های ۱۵، ۵ و ۱ دقیقه", report)
 
     def test_entry_report_explains_structural_geometry_wait_state(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,

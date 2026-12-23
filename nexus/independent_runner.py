@@ -2782,10 +2782,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         )
         plan["asset_live_final_gate"] = asset_live_gate
         if asset_live_gate.get("allowed") is not True:
+            asset_gate_reason = str(asset_live_gate.get("reason") or "asset_live_final_gate_blocked")
+            fatigue_block = "fatigue" in asset_gate_reason
             plan.update({
-                "status": "waiting_confirmation",
-                "signal_gate_status": str(asset_live_gate.get("reason") or "asset_live_final_gate_blocked"),
-                "reason": "اعتبارسنجی زندهٔ باکس اصلی یک‌ساعته، RSI یا خستگی ارز تأیید نشد؛ سیگنال صادر نشد.",
+                "status": "blocked_fatigue" if fatigue_block else "waiting_confirmation",
+                "signal_gate_status": asset_gate_reason,
+                "reason": (
+                    "محافظ خستگی یک‌ساعتهٔ ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد."
+                    if fatigue_block else
+                    "اعتبارسنجی زندهٔ باکس اصلی یک‌ساعته یا RSI ارز تأیید نشد؛ سیگنال صادر نشد."
+                ),
             })
             continue
         # Enforce the one-hour same-symbol + same-direction cooldown against
