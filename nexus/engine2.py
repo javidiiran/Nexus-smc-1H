@@ -489,7 +489,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
         "reason": None if confirmed else "waiting_for_two_moderate_turn_confirmations",
     }
 
-def _historical_hourly_range_pct(asset: dict[str, Any], lookback: int = 72) -> float | None:
+def _historical_hourly_range_pct(asset: dict[str, Any], lookback: int = 168) -> float | None:
     """Median hourly true-range percentage over closed 1H candles."""
     candles = _hourly_candles(asset)[-lookback:]
     if len(candles) < 24:
@@ -600,7 +600,7 @@ def _nexus_12h_opportunity_score(
 
     # Reward assets with room to move over 12h; penalize historically narrow
     # movers relative to the eligible universe rather than rewarding past pumps.
-    range_pct = _historical_hourly_range_pct(asset, 72)
+    range_pct = _historical_hourly_range_pct(asset, 168)
     expected_range_score = 0.0
     low_range_penalty = 0.0
     if range_pct is not None:
@@ -805,7 +805,7 @@ class TrendIntelligenceEngine:
         }
         valid_ranges = sorted(
             value for value in (
-                _historical_hourly_range_pct(asset_by_key.get(item["source_key"], {}), 72)
+                _historical_hourly_range_pct(asset_by_key.get(item["source_key"], {}), 168)
                 for item in eligible
             ) if value is not None
         )
