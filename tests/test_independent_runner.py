@@ -268,6 +268,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             runner._queue_and_deliver_btc_30m_breakouts(context, state)
         self.assertEqual(state["pending_btc_30m_breakout_reports"], [])
         self.assertEqual(state["last_btc_30m_breakout_event_id"], "breakout-new")
+        self.assertTrue(state["last_notification_delivered"])
+        self.assertEqual(state["last_btc_30m_breakout_delivery_status"], "delivered")
+        self.assertEqual(state["automatic_btc_30m_breakout_reports"], "enabled")
         self.assertEqual(send.call_count, 1)
 
     def test_btc_30m_breakout_notification_contains_breakout_and_six_tf_indicators(self):
