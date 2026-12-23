@@ -1817,7 +1817,16 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     remaining = [symbol for symbol in symbols if symbol not in delivered]
     if not remaining:
         return signal_symbol in delivered
-    images, failures = fetch_asset_charts(remaining)
+    level_ranges: dict[str, dict[str, Any]] = {}
+    level_box = candidate.get("swing_setup") or event.get("swing_setup") or {}
+    box_low = _number(level_box.get("allowed_price_box_low") or level_box.get("zone_low"))
+    box_high = _number(level_box.get("allowed_price_box_high") or level_box.get("zone_high"))
+    if box_low is not None and box_high is not None and 0 < box_low < box_high:
+        level_ranges[signal_symbol] = {
+            "low": box_low, "high": box_high,
+            "direction": "BUY" if str(event.get("direction") or candidate.get("direction") or "").lower() == "bullish" else "SELL",
+        }
+    images, failures = fetch_asset_charts(remaining, level_ranges=level_ranges)
     available = [symbol for symbol in remaining if images.get(symbol)]
     upload_failures: dict[str, str] = {}
     for index, symbol in enumerate(available):
