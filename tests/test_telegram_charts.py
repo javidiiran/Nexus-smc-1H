@@ -4,7 +4,7 @@ from PIL import Image
 from io import BytesIO
 from unittest.mock import patch
 
-from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair, _chart_candle_windows, _tradingview_chart_png
+from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair, _chart_candle_windows, _tradingview_chart_png, LEVEL_BOX_CANDLES, SMC_BOX_CANDLES
 
 
 def candles(count, base=100.0, step=3600):
@@ -25,6 +25,10 @@ def fake_tradingview_chart_png(candles_for_chart, symbol, width=1110, height=127
 
 
 class TelegramChartTests(unittest.TestCase):
+    def test_box_horizontal_lengths_are_fixed_in_visible_candles(self):
+        self.assertEqual(LEVEL_BOX_CANDLES, 15)
+        self.assertEqual(SMC_BOX_CANDLES, 10)
+
     def test_chart_separates_120_visible_1h_candles_from_calculation_windows(self):
         h1, m30, m15 = _chart_candle_windows(
             candles(480), candles(480, 98.0, 1800), candles(120, 99.0, 900),
