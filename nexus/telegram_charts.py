@@ -16,7 +16,7 @@ from .smc_breakout import (
 )
 
 WIDTH, HEIGHT = 1200, 1860
-TRADINGVIEW_VISIBLE_CANDLES = 48
+TRADINGVIEW_VISIBLE_CANDLES = 20
 TRADINGVIEW_PANEL_HEIGHT = 235
 BTC_SYMBOL = "PF_XBTUSD"
 LEVEL_BOX_CANDLES = 15
@@ -608,10 +608,10 @@ def render_asset_chart(
         chart_image = Image.open(BytesIO(chart_bytes)).convert("RGB")
         image.paste(chart_image, (45, top + 34))
 
-    # TradingView chart panels use the last 120 closed 1H candles only.
+    # TradingView chart panels use the last 20 closed 1H candles only.
     # Indicator and SMC calculations above retain their independent full windows.
     tradingview_panel(
-        1265, 1500, "BTC  •  TRADINGVIEW 1H  •  LAST 48 CANDLES", btc_h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], BTC_SYMBOL,
+        1265, 1500, "BTC  •  TRADINGVIEW 1H  •  LAST 20 HOURS", btc_h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], BTC_SYMBOL,
     )
     if not is_btc:
         tradingview_panel(
