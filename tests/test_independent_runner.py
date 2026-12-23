@@ -1983,11 +1983,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "direction": "bearish", "expires_at": now.timestamp() + 3600,
         }
         planner_class.return_value.run.return_value = {"plans": [{
-            "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
+            "symbol": "PF_TESTUSD", "direction": "bearish", "side": "short",
             "status": "waiting_confirmation", "entry_setup_confirmed": True,
             "signal_gate_status": "waiting_for_final_btc_gate",
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
-            "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 103.0},
+            "entry": 100.0, "stop_loss": 102.0, "targets": {"tp1": 97.0},
             "15m_trigger": {"confirmed": True},
             "5m_alignment": {"confirmed": True},
             "1m_macd_alignment": {"confirmed": True},
@@ -2000,12 +2000,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bullish"}) as btc_gate:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bearish"}) as btc_gate:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": now.isoformat(),
                   "source_engine1_generated_at": now.isoformat(),
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
-                  "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
+                  "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
                 ({"events": [recent_event]}, "archive"),
                 ({"events": []}, "pending"),
                 ({"events": [recent_event]}, "archive-current"),
