@@ -2791,6 +2791,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": resolved,
             "candidate_windows": candidate_windows,
+            "symbol_signal_cooldowns": symbol_signal_cooldowns,
         }
         _save_engine3_state_if_changed(
             empty_state, previous_state_document, token, repository,
@@ -2889,6 +2890,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     current_state_document = {
         "schema_version": "nexus.engine3.state.v1", "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved, "candidate_windows": candidate_windows,
+        "symbol_signal_cooldowns": symbol_signal_cooldowns,
     }
     _save_engine3_state_if_changed(
         current_state_document, previous_state_document, token, repository,
