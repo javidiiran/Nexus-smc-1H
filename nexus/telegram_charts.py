@@ -12,7 +12,8 @@ from PIL import Image, ImageDraw, ImageFont
 from .market_data import KrakenPublicClient
 from .smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds
 
-WIDTH, HEIGHT = 1200, 1540
+WIDTH, HEIGHT = 1200, 1740
+BTC_SYMBOL = "PF_XBTUSD"
 BG = (13, 19, 30)
 PANEL = (20, 29, 43)
 GRID = (48, 61, 78)
@@ -99,6 +100,28 @@ def _rsi_pair(candles: list[dict[str, Any]]) -> tuple[list[float], list[float]]:
     return rsi, _sma(rsi, 9)
 
 
+
+def _wavetrend_pair(candles: list[dict[str, Any]]) -> tuple[list[float], list[float]]:
+    """WaveTrend WT_X core: EMA(HLC3,10), CI, EMA(CI,21), signal SMA(4)."""
+    highs = [_num(c, "high") for c in candles]
+    lows = [_num(c, "low") for c in candles]
+    closes = [_num(c, "close") for c in candles]
+    if not candles or any(v is None for v in highs + lows + closes):
+        return [], []
+    ap = [
+        (float(h) + float(l) + float(cl)) / 3.0
+        for h, l, cl in zip(highs, lows, closes)
+    ]
+    esa = _ema(ap, 10)
+    deviation = _ema([abs(value - average) for value, average in zip(ap, esa)], 10)
+    ci = [
+        (value - average) / (0.015 * dev) if dev > 1e-12 else 0.0
+        for value, average, dev in zip(ap, esa, deviation)
+    ]
+    wt1 = _ema(ci, 21)
+    return wt1, _sma(wt1, 4)
+
+
 def _valid(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result = []
     for candle in candles if isinstance(candles, list) else []:
@@ -111,9 +134,15 @@ def render_asset_chart(
     symbol: str, candles_1h: list[dict[str, Any]],
     candles_30m: list[dict[str, Any]], candles_15m: list[dict[str, Any]],
     level_range: dict[str, Any] | None = None,
+    btc_candles_1h: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """Render 50 hourly candles and 1h/30m/15m indicator panels into one PNG."""
-    h1, m30, m15 = _valid(candles_1h)[-50:], _valid(candles_30m)[-50:], _valid(candles_15m)[-50:]
+    """Render the existing panels, then 1H WaveTrend for BTC and the signal asset."""
+    h1_all = _valid(candles_1h)
+    h1, m30, m15 = h1_all[-50:], _valid(candles_30m)[-50:], _valid(candles_15m)[-50:]
+    is_btc = str(symbol).upper() == BTC_SYMBOL
+    btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
+    if not is_btc and len(btc_h1_all) < 20:
+        raise ValueError("کندل یک‌ساعته کافی برای WaveTrend بیت‌کوین موجود نیست")
     if len(h1) < 20 or len(m30) < 15 or len(m15) < 15:
         raise ValueError(f"کندل کافی برای نمودار {symbol} موجود نیست")
     image = Image.new("RGB", (WIDTH, HEIGHT), BG)
@@ -238,9 +267,57 @@ def render_asset_chart(
     panel(650, 825, "1H  •  IMPULSE MACD  (line / signal)", h1_line, h1_signal)
     panel(855, 1030, "1H  •  RSI 14  (RSI / signal)", rsi, rsi_signal, (0, 100))
     panel(1060, 1235, "30M  •  IMPULSE MACD  (line / signal)", m30_line, m30_signal)
-    panel(1265, 1440, "15M  •  IMPULSE MACD  (line / signal)", m15_line, m15_signal)
-    draw.text((44, 1490), "Impulse MACD: ZLEMA(34) - SMMA(34), signal SMA(9)  |  RSI: 14, signal SMA(9)",
+
+    def wavetrend_panel(top: int, bottom: int, title: str,
+                        candles_for_wt: list[dict[str, Any]]) -> None:
+        draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
+        draw.text((48, top - 4), title, font=label_font, fill=TEXT)
+        px0, px1 = 62, WIDTH - 42
+        chart_top, chart_bottom = top + 36, bottom - 12
+        wt1, wt2 = _wavetrend_pair(candles_for_wt)
+        if len(wt1) < 2 or len(wt2) < 2:
+            draw.text((px0, chart_top + 20), "WaveTrend data unavailable", font=small_font, fill=MUTED)
+            return
+        wt1, wt2 = wt1[-50:], wt2[-50:]
+        low = min(min(wt1), min(wt2), -53.0)
+        high = max(max(wt1), max(wt2), 53.0)
+        pad = max((high - low) * 0.08, 5.0)
+        low, high = low - pad, high + pad
+        def wy(value: float) -> int:
+            return int(chart_bottom - (value - low) / max(high - low, 1e-9) * (chart_bottom - chart_top))
+        for level, color in ((53, RED), (0, MUTED), (-53, GREEN)):
+            y = wy(level)
+            draw.line((px0, y, px1, y), fill=color if level else GRID, width=2 if level else 1)
+            draw.text((px1 - 42, y - 18), f"{level:g}", font=small_font, fill=color)
+        for frac in (0.25, 0.75):
+            y = int(chart_top + frac * (chart_bottom - chart_top))
+            draw.line((px0, y, px1, y), fill=GRID, width=1)
+        def x_at(i: int, count: int) -> int:
+            return int(px0 + i * (px1 - px0) / max(count - 1, 1))
+        # WT1 follows the original WT_X direction rule: rising = vivid green,
+        # falling = vivid red. WT2 remains the SMA(4) signal line in orange.
+        for i in range(1, len(wt1)):
+            color = (0, 255, 19) if wt1[i] > wt1[i - 1] else (255, 0, 0) if wt1[i] < wt1[i - 1] else (0, 255, 19)
+            draw.line((x_at(i - 1, len(wt1)), wy(wt1[i - 1]),
+                       x_at(i, len(wt1)), wy(wt1[i])), fill=color, width=5)
+        signal_points = [(x_at(i, len(wt2)), wy(value)) for i, value in enumerate(wt2)]
+        draw.line(signal_points, fill=(255, 140, 0), width=4)
+        draw.text((px1 - 265, top + 2), "WT1  ━ green/red    WT2  ━ orange",
+                  font=small_font, fill=TEXT)
+
+    btc_wt_source = btc_h1_all
+    asset_wt_source = h1_all
+    wavetrend_panel(1265, 1440, "BTC  •  WAVETREND WT_X  •  1H", btc_wt_source)
+    if not is_btc:
+        wavetrend_panel(1460, 1635, f"{symbol}  •  WAVETREND WT_X  •  1H", asset_wt_source)
+        footer_y = 1680
+    else:
+        footer_y = 1490
+    draw.text((44, footer_y),
+              "WaveTrend WT_X: EMA(HLC3,10) → CI → EMA(21), signal SMA(4)  |  Histogram removed",
               font=small_font, fill=MUTED)
+    if is_btc:
+        image = image.crop((0, 0, WIDTH, 1540))
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
     return output.getvalue()
@@ -253,10 +330,16 @@ def fetch_asset_chart(
     client = client or KrakenPublicClient(timeout=20, workers=3)
     from .engine1 import _closed_candles
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    h1 = _closed_candles(client.get_candles(symbol, "1h", 72), 3600, now_ms)
+    h1 = _closed_candles(client.get_candles(symbol, "1h", 240), 3600, now_ms)
     m30 = _closed_candles(client.get_candles(symbol, "30m", 36), 1800, now_ms)
     m15 = _closed_candles(client.get_candles(symbol, "15m", 18), 900, now_ms)
-    return render_asset_chart(symbol, h1, m30, m15, level_range=level_range)
+    btc_h1 = None
+    if str(symbol).upper() != BTC_SYMBOL:
+        btc_h1 = _closed_candles(client.get_candles(BTC_SYMBOL, "1h", 240), 3600, now_ms)
+    return render_asset_chart(
+        symbol, h1, m30, m15, level_range=level_range,
+        btc_candles_1h=btc_h1,
+    )
 
 
 def fetch_asset_charts(
