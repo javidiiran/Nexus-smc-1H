@@ -4,7 +4,7 @@ from PIL import Image
 from io import BytesIO
 from unittest.mock import patch
 
-from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair, _chart_candle_windows
+from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair, _chart_candle_windows, _tradingview_chart_png
 
 
 def candles(count, base=100.0, step=3600):
@@ -80,6 +80,15 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual([len(call.args[0]) for call in tradingview.call_args_list], [120, 120])
         self.assertEqual([call.args[1] for call in tradingview.call_args_list], ["PF_XBTUSD", "PF_TESTUSD"])
         self.assertEqual([len(call.args[0]) for call in impulse.call_args_list], [300, 240, 50])
+
+    def test_tradingview_lightweight_chart_renders_a_real_png(self):
+        image_bytes = _tradingview_chart_png(
+            candles(120, 65000.0), "PF_XBTUSD", width=640, height=180,
+        )
+        self.assertTrue(image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        image = Image.open(BytesIO(image_bytes))
+        self.assertEqual(image.size, (640, 180))
+        self.assertEqual(image.format, "PNG")
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(ValueError):
