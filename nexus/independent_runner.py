@@ -2710,7 +2710,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                          if isinstance(item, dict) and item.get("reason") in ("signal_issued", "signal_already_archived"))
     previous_candidate_windows = dict(state.get("candidate_windows") or {})
     candidate_windows = {}
-    symbol_signal_cooldowns = dict(state.get("symbol_signal_cooldowns") or {})
+    symbol_signal_cooldowns = {
+        str(key or "").strip().upper(): value
+        for key, value in dict(state.get("symbol_signal_cooldowns") or {}).items()
+        if str(key or "").strip()
+    }
     now = utc_now()
     now_ts = now.timestamp()
     # Retain only active one-hour locks; these survive Telegram archive clearing.
@@ -3168,7 +3172,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "delivery_status": "pending",
         }
         new_events.append(event)
-        symbol_signal_cooldowns[symbol] = event["signal_at"]
+        symbol_signal_cooldowns[str(symbol or "").strip().upper()] = event["signal_at"]
         signalled_ids.add(candidate_id)
         resolved[candidate_id] = {
             "symbol": symbol, "direction": candidate.get("direction"),
