@@ -208,7 +208,8 @@ def render_asset_chart(
 ) -> bytes:
     """Render the existing panels, then 1H WaveTrend for BTC and the signal asset."""
     h1_all = _valid(candles_1h)
-    h1, m30, m15 = h1_all[-300:], _valid(candles_30m)[-240:], _valid(candles_15m)[-50:]
+    m30_all = _valid(candles_30m)[-240:]  # Keep enough history to detect the latest five SMC breaks.
+    h1, m30, m15 = h1_all[-150:], m30_all[-120:], _valid(candles_15m)[-25:]
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
     if not is_btc and len(btc_h1_all) < 20:
@@ -304,7 +305,7 @@ def render_asset_chart(
     # Draw up to the five newest confirmed 30m SMC first-close breakouts.
     # This is chart annotation only; it does not affect scanning or signals.
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    breakouts = _recent_smc_breakouts(m30, now_ms, limit=5)
+    breakouts = _recent_smc_breakouts(m30_all, now_ms, limit=5)
     h1_times = []
     for candle in h1:
         stamp = _num(candle, "time")
