@@ -2,6 +2,7 @@ import unittest
 
 from PIL import Image
 from io import BytesIO
+from unittest.mock import patch
 
 from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair, _chart_candle_windows
 
@@ -17,22 +18,29 @@ def candles(count, base=100.0, step=3600):
     return rows
 
 
+def fake_tradingview_chart_png(candles_for_chart, symbol, width=1110, height=127):
+    output = BytesIO()
+    Image.new("RGB", (width, height), (20, 29, 43)).save(output, format="PNG")
+    return output.getvalue()
+
+
 class TelegramChartTests(unittest.TestCase):
-    def test_chart_uses_doubled_1h_30m_and_15m_candle_windows(self):
+    def test_chart_separates_120_visible_1h_candles_from_calculation_windows(self):
         h1, m30, m15 = _chart_candle_windows(
             candles(480), candles(480, 98.0, 1800), candles(120, 99.0, 900),
         )
-        self.assertEqual(len(h1), 300)
+        self.assertEqual(len(h1), 120)
         self.assertEqual(len(m30), 240)
         self.assertEqual(len(m15), 50)
 
     def test_renders_nexus_1h_style_combined_png(self):
-        image_bytes = render_asset_chart(
-            "PF_TESTUSD", candles(60), candles(40, 98.0, 1800),
-            candles(40, 99.0, 900),
-            level_range={"low": 99.0, "high": 101.0, "direction": "BUY"},
-            btc_candles_1h=candles(120, 65000.0),
-        )
+        with patch("nexus.telegram_charts._tradingview_chart_png", side_effect=fake_tradingview_chart_png):
+            image_bytes = render_asset_chart(
+                "PF_TESTUSD", candles(60), candles(40, 98.0, 1800),
+                candles(40, 99.0, 900),
+                level_range={"low": 99.0, "high": 101.0, "direction": "BUY"},
+                btc_candles_1h=candles(120, 65000.0),
+            )
         self.assertTrue(image_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (1200, 1740))
@@ -51,12 +59,27 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual(len(wt2), 60)
 
     def test_btc_chart_has_rsi_gate_panel_and_matches_asset_dimensions(self):
-        image_bytes = render_asset_chart(
-            "PF_XBTUSD", candles(60, 65000.0),
-            candles(40, 65000.0, 1800), candles(40, 65000.0, 900),
-        )
+        with patch("nexus.telegram_charts._tradingview_chart_png", side_effect=fake_tradingview_chart_png) as tradingview:
+            image_bytes = render_asset_chart(
+                "PF_XBTUSD", candles(60, 65000.0),
+                candles(40, 65000.0, 1800), candles(40, 65000.0, 900),
+            )
+        self.assertEqual(tradingview.call_count, 1)
+        self.assertEqual(tradingview.call_args.args[1], "PF_XBTUSD")
+        self.assertEqual(len(tradingview.call_args.args[0]), 60)
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (1200, 1740))
+
+    def test_tradingview_charts_show_120_bars_but_indicators_keep_full_history(self):
+        with patch("nexus.telegram_charts._tradingview_chart_png", side_effect=fake_tradingview_chart_png) as tradingview, \
+             patch("nexus.telegram_charts._impulse_pair", wraps=_impulse_pair) as impulse:
+            render_asset_chart(
+                "PF_TESTUSD", candles(480), candles(480, 98.0, 1800),
+                candles(120, 99.0, 900), btc_candles_1h=candles(480, 65000.0),
+            )
+        self.assertEqual([len(call.args[0]) for call in tradingview.call_args_list], [120, 120])
+        self.assertEqual([call.args[1] for call in tradingview.call_args_list], ["PF_XBTUSD", "PF_TESTUSD"])
+        self.assertEqual([len(call.args[0]) for call in impulse.call_args_list], [300, 240, 50])
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(ValueError):
