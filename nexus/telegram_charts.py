@@ -231,8 +231,11 @@ def _tradingview_chart_png(
             "close": float(_num(candle, "close")),
         })
         previous_time = stamp
-    if len(bars) < 2:
-        raise ValueError(f"کندل بسته‌شدهٔ کافی برای نمودار TradingView نماد {symbol} موجود نیست")
+    if len(bars) < 120:
+        raise ValueError(
+            f"برای نمودار TradingView نماد {symbol} دقیقاً ۱۲۰ کندل بسته‌شده لازم است؛ "
+            f"فقط {len(bars)} کندل معتبر موجود است."
+        )
 
     # Use TradingView's official open-source Lightweight Charts library. Data is
     # supplied from Kraken Futures; the chart itself is rendered locally as PNG.
