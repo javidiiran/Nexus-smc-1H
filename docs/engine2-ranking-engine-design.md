@@ -178,3 +178,30 @@ Market Breadth یعنی سهم قراردادهای نقدشونده‌ای که
 7. کلید rollback تا تأیید رفتار تولیدی حفظ شود.
 
 **اصل نهایی:** ارز برتر، ارزی است که هنوز فضای کافی دارد، توان تاریخی حرکت در ۱۲ ساعت را دارد، احتمال و بازده خالص موردانتظارش در جهت مجاز بالاتر است و حرکت اصلی را قبلاً مصرف نکرده است. هیچ اندیکاتور یا پنجره BTC حرکت آینده را تضمین نمی‌کند؛ مزیت باید با آزمون خارج از نمونه ثابت شود.
+
+
+## Production wiring update — 2026-12-23
+
+The live Engine 2 selector now scores every asset only after the existing mandatory
+BTC permission, 1H support/resistance-box, asset RSI, hourly-fatigue and data-freshness
+gates pass. The former 10-daily + 10-six-hour mover quotas and past-return ranking
+are removed. The active selector orders up to 20 candidates by the 12-hour
+forward-opportunity score.
+
+The implemented score is explicitly an **uncalibrated opportunity score**, not a
+statistical probability. It allocates 35 points to trend quality (4H structure,
+1H ADX/DI, ER, slope/acceleration and CMF) and 65 points to forward opportunity
+(MACD pre-cross proximity, 1H box reaction, structural room, unused movement,
+potential reward/risk, historical 12h range capacity, liquidity and turn
+confirmation). Historically narrow hourly ranges receive an additional relative
+penalty against the eligible-universe median. This is a ranking heuristic until
+a causal walk-forward calibration study validates actual 12h target-before-stop
+probabilities.
+
+Engine 3 candidate lifetime is now exactly the lifetime of the candidate in the
+Engine 2 persistent list. The separate two-hour deadline and related expiry status
+have been removed. The current BTC permission window still gates planning/signals;
+Engine 2 persistence still governs list membership and original 1H-box retention.
+The active MACD rule remains simultaneous: only the latest two closed histogram
+tips are compared in 15m, 5m and 1m; BUY requires rising slope, SELL falling slope,
+and zero-line position is irrelevant.
