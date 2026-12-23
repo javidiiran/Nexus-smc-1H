@@ -2536,10 +2536,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": 0, "plans": [],
             "reason": (
-                "engine2_handoff_stale" if document.get("engine3_closed_reason") == "engine2_handoff_stale"
-                else "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
-                else "btc_market_window_closed" if btc_gate.get("active") is not True
-                else "engine2_handoff_stale"
+                "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
+                else "btc_market_window_closed"
             ),
         }
         _save_engine3_status_if_due(
