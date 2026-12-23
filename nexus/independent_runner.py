@@ -2609,28 +2609,30 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # condition has closed or changed. Recheck live SMC, directional fatigue,
     # and RSI/signal alignment for each queued signal before Telegram delivery.
     allowed_pending_ids: set[str] = set()
-    latest_handoff_for_delivery, _ = load_json(ENGINE2_PATH, token, repository, default={})
-    latest_handoff_for_delivery = latest_handoff_for_delivery if isinstance(latest_handoff_for_delivery, dict) else {}
-    latest_gate_for_delivery = latest_handoff_for_delivery.get("btc_gate") or {}
-    latest_candidates_for_delivery = (
-        list(latest_handoff_for_delivery.get("selected_top_20") or [])
-        if latest_gate_for_delivery.get("active") is True else []
-    )
-    if latest_gate_for_delivery.get("active") is True and engine2_handoff_is_fresh(latest_handoff_for_delivery):
-        for pending_event in events:
-            if pending_event.get("delivery_status") not in ("pending", "charts_pending"):
-                continue
-            pending_direction = str(pending_event.get("direction") or "").lower()
-            # Delivery is authorized only by the newest Engine 2 snapshot, not
-            # the candidate list captured when this Engine 3 cycle began.
-            if not _pending_event_is_current_candidate(pending_event, latest_candidates_for_delivery):
-                continue
-            if pending_direction not in ("bullish", "bearish"):
-                continue
-            pending_gate = _btc_final_signal_gate(market_client, pending_direction)
-            signal_id = str(pending_event.get("signal_id") or "")
-            if pending_gate.get("allowed") is True and signal_id:
-                allowed_pending_ids.add(signal_id)
+    queued_pending = [
+        event for event in events
+        if event.get("delivery_status") in ("pending", "charts_pending")
+    ]
+    if queued_pending:
+        latest_handoff_for_delivery, _ = load_json(ENGINE2_PATH, token, repository, default={})
+        latest_handoff_for_delivery = latest_handoff_for_delivery if isinstance(latest_handoff_for_delivery, dict) else {}
+        latest_gate_for_delivery = latest_handoff_for_delivery.get("btc_gate") or {}
+        latest_candidates_for_delivery = (
+            list(latest_handoff_for_delivery.get("selected_top_20") or [])
+            if latest_gate_for_delivery.get("active") is True else []
+        )
+        if latest_gate_for_delivery.get("active") is True and engine2_handoff_is_fresh(latest_handoff_for_delivery):
+            for pending_event in queued_pending:
+                pending_direction = str(pending_event.get("direction") or "").lower()
+                # Delivery is authorized only by the newest Engine 2 snapshot.
+                if not _pending_event_is_current_candidate(pending_event, latest_candidates_for_delivery):
+                    continue
+                if pending_direction not in ("bullish", "bearish"):
+                    continue
+                pending_gate = _btc_final_signal_gate(market_client, pending_direction)
+                signal_id = str(pending_event.get("signal_id") or "")
+                if pending_gate.get("allowed") is True and signal_id:
+                    allowed_pending_ids.add(signal_id)
     _deliver_pending_signal_events(
         events, token, repository, cleared_at=archive_cleared_at,
         allowed_signal_ids=allowed_pending_ids,
@@ -2849,31 +2851,15 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     )
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
-    # Re-read Engine 2 immediately before final issuance to close the race where
-    # its list changes while Engine 3 is fetching candles and building plans.
-    latest_handoff_for_issuance, _ = load_json(ENGINE2_PATH, token, repository, default={})
-    latest_handoff_for_issuance = latest_handoff_for_issuance if isinstance(latest_handoff_for_issuance, dict) else {}
-    latest_gate_for_issuance = latest_handoff_for_issuance.get("btc_gate") or {}
-    latest_candidates_for_issuance = (
-        list(latest_handoff_for_issuance.get("selected_top_20") or [])
-        if latest_gate_for_issuance.get("active") is True else []
-    )
+    # Re-read Engine 2 only when a plan is actually ready to issue a signal.
+    latest_handoff_for_issuance = None
+    latest_gate_for_issuance = {}
+    latest_candidates_for_issuance: list[dict[str, Any]] = []
     new_events = []
     for candidate, plan in zip(candidates, result.get("plans") or []):
         symbol = str(plan.get("symbol") or "")
         candidate_id = str(candidate.get("candidate_id") or "")
         if not candidate_id:
-            continue
-        if (
-            latest_gate_for_issuance.get("active") is not True
-            or not engine2_handoff_is_fresh(latest_handoff_for_issuance)
-            or not _pending_event_is_current_candidate({
-                "symbol": symbol, "direction": candidate.get("direction"),
-                "candidate_id": candidate_id,
-            }, latest_candidates_for_issuance)
-        ):
-            plan["signal_gate_status"] = "candidate_not_in_latest_engine2_list"
-            plan["reason"] = "این ارز در آخرین فهرست معتبر موتور دوم حضور ندارد؛ صدور سیگنال انجام نشد."
             continue
         candidate_window = candidate_windows.get(candidate_id) or {}
         if plan.get("direction") != candidate.get("direction"):
@@ -2940,6 +2926,27 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             else:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "هر سه فیلتر MACD هم‌زمان تأیید شده‌اند؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
+            continue
+        if latest_handoff_for_issuance is None:
+            # Close the race where Engine 2 updates its list during Engine 3's
+            # market-data fetch and planning phase.
+            latest_handoff_for_issuance, _ = load_json(ENGINE2_PATH, token, repository, default={})
+            latest_handoff_for_issuance = latest_handoff_for_issuance if isinstance(latest_handoff_for_issuance, dict) else {}
+            latest_gate_for_issuance = latest_handoff_for_issuance.get("btc_gate") or {}
+            latest_candidates_for_issuance = (
+                list(latest_handoff_for_issuance.get("selected_top_20") or [])
+                if latest_gate_for_issuance.get("active") is True else []
+            )
+        if (
+            latest_gate_for_issuance.get("active") is not True
+            or not engine2_handoff_is_fresh(latest_handoff_for_issuance)
+            or not _pending_event_is_current_candidate({
+                "symbol": symbol, "direction": candidate.get("direction"),
+                "candidate_id": candidate_id,
+            }, latest_candidates_for_issuance)
+        ):
+            plan["signal_gate_status"] = "candidate_not_in_latest_engine2_list"
+            plan["reason"] = "این ارز در آخرین فهرست معتبر موتور دوم حضور ندارد؛ صدور سیگنال انجام نشد."
             continue
         # Revalidate the asset's original 1H box and RSI with fresh Kraken
         # candles at the actual signal decision, not only the Engine 1 handoff.
