@@ -3,7 +3,7 @@ import unittest
 from PIL import Image
 from io import BytesIO
 
-from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair
+from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair
 
 
 def candles(count, base=100.0, step=3600):
@@ -23,10 +23,11 @@ class TelegramChartTests(unittest.TestCase):
             "PF_TESTUSD", candles(60), candles(40, 98.0, 1800),
             candles(40, 99.0, 900),
             level_range={"low": 99.0, "high": 101.0, "direction": "BUY"},
+            btc_candles_1h=candles(120, 65000.0),
         )
         self.assertTrue(image_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
         image = Image.open(BytesIO(image_bytes))
-        self.assertEqual(image.size, (1200, 1540))
+        self.assertEqual(image.size, (1200, 1740))
         self.assertEqual(image.format, "PNG")
 
     def test_impulse_macd_and_rsi_each_produce_two_lines(self):
@@ -37,6 +38,17 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual(len(impulse_signal), 60)
         self.assertEqual(len(rsi), 60)
         self.assertEqual(len(rsi_signal), 60)
+        wt1, wt2 = _wavetrend_pair(sample)
+        self.assertEqual(len(wt1), 60)
+        self.assertEqual(len(wt2), 60)
+
+    def test_btc_chart_contains_only_its_own_wavetrend_panel(self):
+        image_bytes = render_asset_chart(
+            "PF_XBTUSD", candles(60, 65000.0),
+            candles(40, 65000.0, 1800), candles(40, 65000.0, 900),
+        )
+        image = Image.open(BytesIO(image_bytes))
+        self.assertEqual(image.size, (1200, 1540))
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(ValueError):
