@@ -632,11 +632,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
             ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
-        ]), \\
+        ]), \
              patch("nexus.independent_runner._btc_final_signal_gate",
-                   return_value={"allowed": True, "btc_direction": "bullish"}), \\
-             patch("nexus.independent_runner.KrakenPublicClient"), \\
-             patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0)), \\
+                   return_value={"allowed": True, "btc_direction": "bullish"}), \
+             patch("nexus.independent_runner.KrakenPublicClient"), \
+             patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch("nexus.independent_runner.evaluate_hourly_fatigue",
                    return_value={"status": "healthy", "blocked": False, "score": 0}):
             run_engine2_cycle("token", "owner/repo")
