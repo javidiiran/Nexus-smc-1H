@@ -871,15 +871,25 @@ def _queue_and_deliver_btc_30m_breakouts(
         }
         report_context["btc"] = report_btc
         try:
-            if not send_telegram(_btc_30m_breakout_notification(report_context), include_menu=True):
+            delivered = send_telegram(_btc_30m_breakout_notification(report_context), include_menu=True)
+            if not delivered:
+                state["last_notification_delivered"] = False
+                state["last_btc_30m_breakout_delivery_status"] = "pending_credentials_or_telegram"
                 break
         except Exception as exc:
+            state["last_notification_delivered"] = False
+            state["last_btc_30m_breakout_delivery_status"] = "pending_telegram_error"
             print(f"BTC 30m breakout report pending retry: {type(exc).__name__}: {exc}", flush=True)
             break
+        state["last_notification_delivered"] = True
+        state["last_btc_30m_breakout_delivery_status"] = "delivered"
         state["last_btc_30m_breakout_event_id"] = str(queued_event.get("event_id"))
         state["last_btc_30m_breakout_reported_at"] = utc_now().isoformat()
         pending.pop(0)
 
+    state["automatic_telegram_reports"] = "enabled"
+    state["automatic_btc_30m_breakout_reports"] = "enabled"
+    state["automatic_engine3_final_signal_reports"] = "enabled"
     state["pending_btc_30m_breakout_reports"] = pending
 
 
@@ -1437,7 +1447,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
         "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles, its own 1h RSI/signal alignment, and its own 1h directional-fatigue permission. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each admitted breakout remains on the latest list for two hours from its first list-entry timestamp, unless the BTC window closes, direction changes, or price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
-        "automatic_telegram_report": "disabled",
+        "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     save_json(
         ENGINE2_PATH, document, token, repository,
@@ -2316,7 +2326,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "level_departure_invalid", "engine3_invalidated", "swing_box_exit"
         ):
             # Legacy 1H level invalidations are no longer authoritative; the
-            # candidate remains alive until one hour or an opposite 15m SMC box touch.
+            # candidate remains alive for the full two-hour window or until an opposite 15m SMC box touch.
             resolved.pop(cid, None)
         if cid in resolved:
             merged_candidates.append(candidate)
