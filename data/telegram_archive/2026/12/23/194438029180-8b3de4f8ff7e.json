@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "194438029180-8b3de4f8ff7e",
+  "sent_at": "2026-12-23T19:44:38.029166+00:00",
+  "source": "independent_runner",
+  "kind": "text",
+  "text": "⚠️ بخشی از تصاویر سیگنال هنوز ارسال نشده است؛ ارسال تصویر در چرخه بعدی تکرار می‌شود.\nPF_XBTUSD: TypeError: render_asset_chart.<locals>.tradingview_panel() missing 1 required positional argument: 'candles_for_wt' | PF_XAUTUSD: TypeError: render_asset_chart.<locals>.tradingview_panel() missing 1 required positional argument: 'candles_for_wt' | PF_FARTCOINUSD: TypeError: render_asset_chart.<locals>.tradingview_panel() missing 1 required positional argument: 'candles_for_wt'",
+  "caption": "",
+  "telegram_message_id": 1159,
+  "telegram_date": 1798055077,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}
