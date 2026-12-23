@@ -1088,7 +1088,7 @@ def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -
     return hashlib.sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()
 
 
-def _merge_smc_candidate_retention(
+def _merge_level_box_candidate_retention(
     fresh_candidates: list[dict[str, Any]],
     previous_candidates: list[dict[str, Any]],
     engine1_context: dict[str, Any],
@@ -1296,7 +1296,7 @@ def _ensure_engine3_monitor(token: str, repository: str) -> bool:
 
 
 def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
-    """Recheck BTC permission and expire two-hour list entries between full scans."""
+    """Recheck BTC permission and prune candidates that leave their original 1H level boxes."""
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     if not isinstance(document, dict):
         return
@@ -1331,7 +1331,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         and -60 <= (utc_now() - snapshot_at).total_seconds() <= MAX_ENGINE1_AGE_SECONDS
     )
     if snapshot_fresh:
-        live_candidates = _merge_smc_candidate_retention(
+        live_candidates = _merge_level_box_candidate_retention(
             [], current, engine1_context, direction, now_ms,
         )
         current_ids = {str(x.get("candidate_id") or "") for x in current}
@@ -1370,16 +1370,18 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             "engine": "engine2", "status": "market_window_closed",
             "reason": reason, "market_scan_started": False,
         }, ensure_ascii=False), flush=True)
+    elif snapshot_fresh and not live_candidates:
+        _set_engine2_workflow_output(False)
 
 
 def run_engine2_cycle(token: str, repository: str) -> None:
-    """Publish only fresh Scanner-1 SMC BTC permission and 15m SMC candidates."""
+    """Publish only fresh BTC-permitted 1H support/resistance candidates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
         now = utc_now().isoformat()
         closed = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "engine": "engine2_scanner1_smc_30m_permission_15m_breakout_selector",
+            "engine": "engine2_scanner1_smc_30m_permission_1h_level_zone_selector",
             "generated_at": now, "source_engine1_generated_at": None,
             "source_engine1_fresh": False,
             "btc_gate": {
@@ -1456,7 +1458,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         previous_candidates = []
     # A closed or unknown BTC market window must invalidate the entire list.
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
-        selected = _merge_smc_candidate_retention(
+        selected = _merge_level_box_candidate_retention(
             list(raw_result.get("selected_top_20") or []),
             list(previous_candidates),
             context,
@@ -1470,7 +1472,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         candidate["source_engine1_generated_at"] = context.get("generated_at")
 
     filter_report = {
-        "generated_at": now, "engine": "engine2_smc_only",
+        "generated_at": now, "engine": "engine2_level_zone_selection",
         "btc_gate": gate, "universe_count": raw_result.get("universe_count", 0),
         "eligible_count": raw_result.get("eligible_count", len(selected)),
         "selected_count": len(selected),
@@ -1480,7 +1482,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             {
                 "symbol": x.get("symbol"), "eligible": bool(x.get("eligible")),
                 "direction": x.get("direction"),
-                "smc_15m_breakout": x.get("smc_15m_breakout"),
+                "swing_setup": x.get("swing_setup") or {},
                 "rejection_reasons": x.get("rejection_reasons") or [],
                 "daily_return_24h_pct": x.get("daily_return_24h_pct"),
                 "change_6h_pct": x.get("change_6h_pct"),
