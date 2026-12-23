@@ -1543,7 +1543,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "The BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition permission window is unchanged. Engine 2 scans only while that window is open. An asset is admitted only when its live price is inside its own valid 1H support box for BUY or 1H resistance box for SELL, its own 1H RSI(14) is on the correct side of SMA9, and its own 1H directional-fatigue check passes. Asset-level SMC breakout selection is not used. Ranking follows Nexus 1H: aligned 24h return descending, then overall setup score descending, up to 20 candidates. A candidate remains available while its live price stays inside its original 1H support/resistance box and its own RSI/fatigue checks remain valid; there is no fixed two-hour list expiry. Closing the BTC permission window clears the complete list. Engine 3 code and entry/signal rules are unchanged.",
+        "policy": "The BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition permission window is unchanged. Engine 2 scans only while that window is open. An asset is admitted only when its live price is inside its own valid 1H support box for BUY or 1H resistance box for SELL, its own 1H RSI(14) is on the correct side of SMA9, and its own 1H directional-fatigue check passes. Asset-level SMC breakout selection is not used. All eligible candidates are ranked by the uncalibrated 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas are removed. A candidate remains available while the Engine 2 persistence rule keeps it inside its original 1H support/resistance box and all required asset gates remain valid. Engine 3 uses simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored. Candidate lifetime follows Engine 2 list persistence; there is no independent two-hour deadline.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
@@ -2529,7 +2529,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         trigger5 = plan.get("5m_alignment") or {}
         trigger1 = plan.get("1m_macd_alignment") or {}
         now = utc_now()
-        now_ms = int(now.timestamp() * 1000)
 
         # A previous sequential/zero-side latch must never authorize a signal.
         window = candidate_windows.get(cid) or {}
