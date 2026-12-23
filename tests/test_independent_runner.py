@@ -28,6 +28,7 @@ from nexus.independent_runner import (
     _candidate_swing_box_status,
     _signal_key,
     _signal_cooldown_active,
+    _pending_event_is_current_candidate,
     _is_final_signal_resolution,
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
@@ -554,6 +555,29 @@ class AutomaticSignalGateTests(unittest.TestCase):
         events[0]["signal_at"] = (now - timedelta(hours=1)).isoformat()
         self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
         self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
+
+    def test_pending_signal_delivery_requires_exact_current_engine2_candidate(self):
+        current = [{
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "candidate_id": "current-box-id",
+        }]
+        event = {
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "candidate_id": "current-box-id",
+        }
+        self.assertTrue(_pending_event_is_current_candidate(event, current))
+        self.assertFalse(_pending_event_is_current_candidate(
+            {**event, "candidate_id": "old-box-id"}, current
+        ))
+        self.assertFalse(_pending_event_is_current_candidate(
+            {**event, "direction": "bearish"}, current
+        ))
+        self.assertFalse(_pending_event_is_current_candidate(
+            {**event, "symbol": "PF_OTHERUSD"}, current
+        ))
+        self.assertFalse(_pending_event_is_current_candidate(
+            {**event, "candidate_id": ""}, current
+        ))
 
     def test_only_final_signal_resolution_blocks_same_symbol_and_direction(self):
         self.assertTrue(_is_final_signal_resolution({
