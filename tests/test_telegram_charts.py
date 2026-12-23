@@ -3,7 +3,7 @@ import unittest
 from PIL import Image
 from io import BytesIO
 
-from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair
+from nexus.telegram_charts import render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair, _chart_candle_windows
 
 
 def candles(count, base=100.0, step=3600):
@@ -18,6 +18,14 @@ def candles(count, base=100.0, step=3600):
 
 
 class TelegramChartTests(unittest.TestCase):
+    def test_chart_uses_doubled_1h_30m_and_15m_candle_windows(self):
+        h1, m30, m15 = _chart_candle_windows(
+            candles(480), candles(480, 98.0, 1800), candles(120, 99.0, 900),
+        )
+        self.assertEqual(len(h1), 300)
+        self.assertEqual(len(m30), 240)
+        self.assertEqual(len(m15), 50)
+
     def test_renders_nexus_1h_style_combined_png(self):
         image_bytes = render_asset_chart(
             "PF_TESTUSD", candles(60), candles(40, 98.0, 1800),

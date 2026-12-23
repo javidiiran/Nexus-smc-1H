@@ -127,7 +127,7 @@ def _wavetrend_pair(candles: list[dict[str, Any]]) -> tuple[list[float], list[fl
 
 
 def _log_regression_channel(
-    candles: list[dict[str, Any]], length: int = 150, width: float = 1.5,
+    candles: list[dict[str, Any]], length: int = 300, width: float = 1.5,
 ) -> tuple[list[float], list[float], list[float], list[float], list[float]]:
     """BigBeluga-style log regression channel with RSI(14) mapped onto price."""
     sample = candles[-length:]
@@ -200,6 +200,14 @@ def _valid(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
+def _chart_candle_windows(
+    candles_1h: list[dict[str, Any]], candles_30m: list[dict[str, Any]],
+    candles_15m: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the requested doubled chart windows: 300x1H, 240x30M and 50x15M."""
+    return _valid(candles_1h)[-300:], _valid(candles_30m)[-240:], _valid(candles_15m)[-50:]
+
+
 def render_asset_chart(
     symbol: str, candles_1h: list[dict[str, Any]],
     candles_30m: list[dict[str, Any]], candles_15m: list[dict[str, Any]],
@@ -207,9 +215,9 @@ def render_asset_chart(
     btc_candles_1h: list[dict[str, Any]] | None = None,
 ) -> bytes:
     """Render the existing panels, then 1H WaveTrend for BTC and the signal asset."""
+    h1, m30, m15 = _chart_candle_windows(candles_1h, candles_30m, candles_15m)
     h1_all = _valid(candles_1h)
     m30_all = _valid(candles_30m)[-240:]  # Keep enough history to detect the latest five SMC breaks.
-    h1, m30, m15 = h1_all[-150:], m30_all[-120:], _valid(candles_15m)[-25:]
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
     if not is_btc and len(btc_h1_all) < 20:
@@ -220,7 +228,7 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "150 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
+    draw.text((44, 72), "300 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
@@ -288,7 +296,7 @@ def render_asset_chart(
         draw.line(lower_points, fill=(180, 160, 220), width=3)
         draw.line(oscillator_points, fill=(178, 90, 255), width=4)
         draw.line(signal_points, fill=(255, 205, 65), width=3)
-        draw.text((x0 + 8, y0 + 8), "LOG REGRESSION CHANNEL 150 | RSI OSC / SMA 14",
+        draw.text((x0 + 8, y0 + 8), "LOG REGRESSION CHANNEL 300 | RSI OSC / SMA 14",
                   font=small_font, fill=(210, 190, 235))
 
     if has_level_range:
@@ -463,7 +471,7 @@ def fetch_asset_chart(
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     h1 = _closed_candles(client.get_candles(symbol, "1h", 480), 3600, now_ms)
     m30 = _closed_candles(client.get_candles(symbol, "30m", 480), 1800, now_ms)
-    m15 = _closed_candles(client.get_candles(symbol, "15m", 18), 900, now_ms)
+    m15 = _closed_candles(client.get_candles(symbol, "15m", 120), 900, now_ms)
     btc_h1 = None
     if str(symbol).upper() != BTC_SYMBOL:
         btc_h1 = _closed_candles(client.get_candles(BTC_SYMBOL, "1h", 480), 3600, now_ms)
