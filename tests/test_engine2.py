@@ -120,6 +120,31 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             for x in selected
         ))
 
+    def test_tie_break_uses_nexus_1h_composite_quality_score(self):
+        strong = asset("PF_STRONG", daily=1.0)
+        strong["daily_trend"].update({
+            "adx14": 40.0, "efficiency_ratio_14d": 1.0,
+            "plus_di14": 30.0, "minus_di14": 10.0,
+        })
+        weak = asset("PF_WEAK", daily=1.0)
+        weak["daily_trend"].update({
+            "adx14": 10.0, "efficiency_ratio_14d": 0.2,
+            "plus_di14": 10.0, "minus_di14": 30.0,
+        })
+        result = self._run(context("bullish", {
+            "PF_WEAK": weak, "PF_STRONG": strong,
+        }))
+        selected = result["selected_top_20"]
+        self.assertEqual([x["symbol"] for x in selected], ["PF_STRONG", "PF_WEAK"])
+        self.assertGreater(
+            selected[0]["components"]["daily_adx_er"],
+            selected[1]["components"]["daily_adx_er"],
+        )
+        self.assertEqual(
+            selected[0]["selection_priority"],
+            "aligned_daily_return_then_overall_score",
+        )
+
     def test_real_support_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bullish")
         row_asset = {"last_price": 99.7, "discovery_1h_candles": candles}
