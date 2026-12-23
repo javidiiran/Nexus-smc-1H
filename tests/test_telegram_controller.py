@@ -135,12 +135,16 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.GITHUB_TOKEN", "token"), \
              patch("telegram_controller.REPO", "owner/repo"):
             self.assertEqual(clear_final_signal_archive(), 1)
-        payload = put.call_args.kwargs["json"]
+        self.assertEqual(put.call_count, 2)
+        payload = put.call_args_list[0].kwargs["json"]
         self.assertEqual(payload["sha"], "old-blob")
         stored = json.loads(base64.b64decode(payload["content"]).decode())
         self.assertEqual(stored["events"], [])
         self.assertTrue(stored["cleared_at"])
         self.assertEqual(stored["schema_version"], "nexus.engine3.signals.v2")
+        pending = json.loads(base64.b64decode(put.call_args_list[1].kwargs["json"]["content"]).decode())
+        self.assertEqual(pending["events"], [])
+        self.assertEqual(pending["schema_version"], "nexus.engine3.pending-deliveries.v1")
 
     @patch("telegram_controller.requests.put")
     @patch("telegram_controller.requests.get")
