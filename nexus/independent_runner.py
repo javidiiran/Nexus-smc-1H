@@ -1492,7 +1492,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
-        "engine": "engine2_scanner1_smc_30m_permission_15m_breakout_selector",
+        "engine": "engine2_btc_30m_window_1h_support_resistance_selector",
         "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
@@ -1518,12 +1518,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "filter_report_summary": {
             "eligible_count": raw_result.get("eligible_count", len(selected)),
             "selected_count": len(selected),
-            "daily_priority_count": (raw_result.get("selection_diagnostics") or {}).get("daily_priority_count", 0),
-            "six_hour_priority_count": (raw_result.get("selection_diagnostics") or {}).get("six_hour_priority_count", 0),
-            "remaining_smc_breakout_count": (raw_result.get("selection_diagnostics") or {}).get("remaining_smc_breakout_count", 0),
+            "support_box_count": (raw_result.get("selection_diagnostics") or {}).get("support_box_count", 0),
+            "resistance_box_count": (raw_result.get("selection_diagnostics") or {}).get("resistance_box_count", 0),
+            "ranked_candidate_count": len(selected),
+            "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC direction permission is the color/direction of the latest valid Scanner-1 SMC 30m breakout. A coin is admitted only by a same-direction Scanner-1 SMC 15m Order Block breakout in the latest three closed 15m candles, its own 1h RSI/signal alignment, and its own 1h directional-fatigue permission. Ranking: up to ten aligned daily movers, then up to ten additional aligned six-hour movers; remaining same-direction SMC breakouts fill open slots. Each admitted breakout remains on the latest list for two hours from its first list-entry timestamp, unless the BTC window closes, direction changes, or price touches an opposite-direction 15m SMC box. Engine 3 scans only this latest retained list; the BTC 30m SMC direction is its sole market-direction permission.",
+        "policy": "The BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition permission window is unchanged. Engine 2 scans only while that window is open. An asset is admitted only when its live price is inside its own valid 1H support box for BUY or 1H resistance box for SELL, its own 1H RSI(14) is on the correct side of SMA9, and its own 1H directional-fatigue check passes. Asset-level SMC breakout selection is not used. Ranking follows Nexus 1H: aligned 24h return descending, then overall setup score descending, up to 20 candidates. A candidate remains available while its live price stays inside its original 1H support/resistance box and its own RSI/fatigue checks remain valid; there is no fixed two-hour list expiry. Closing the BTC permission window clears the complete list. Engine 3 code and entry/signal rules are unchanged.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
