@@ -186,7 +186,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
             selected[1]["opportunity"]["components"]["adx"],
         )
 
-    def test_retained_candidates_use_nexus_1h_daily_then_overall_score_priority(self):
+    def test_retained_candidates_use_12h_opportunity_score_not_daily_or_six_hour_returns(self):
         candidates = []
         assets = {}
         for symbol, daily, six_hour, zone_score in (
@@ -207,14 +207,23 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
             })
             assets[symbol] = asset_row
         context = {"assets": assets}
-        with patch.object(runner, "utc_now", return_value=self.now):
+        def score_by_box(asset, direction, zone, max_volume, median_range):
+            score = float(zone.get("zone_score") or 0.0)
+            return {
+                "score": score, "score_type": "uncalibrated_12h_opportunity_score",
+                "forward_opportunity_score": score,
+                "components": {"structural_room": score / 2},
+            }
+        with patch.object(runner, "utc_now", return_value=self.now), \
+             patch("nexus.independent_runner._nexus_12h_opportunity_score",
+                   side_effect=score_by_box):
             selected = _merge_level_box_candidate_retention(
                 candidates, [], context, "bullish", self.now_ms
             )
         self.assertEqual([item["symbol"] for item in selected],
-                         ["PF_BUSD", "PF_CUSD", "PF_AUSD"])
+                         ["PF_AUSD", "PF_CUSD", "PF_BUSD"])
         self.assertTrue(all(
-            item["selection_priority"] == "aligned_daily_return_then_overall_score"
+            item["selection_priority"] == "12h_forward_opportunity_score"
             for item in selected
         ))
 
