@@ -402,6 +402,38 @@ def render_asset_chart(
     panel(650, 825, "1H  •  IMPULSE MACD  (line / signal)", h1_line, h1_signal)
     panel(1060, 1235, "30M  •  IMPULSE MACD  (line / signal)", m30_line, m30_signal)
 
+    def rsi_panel(top: int, bottom: int, title: str,
+                  candles_for_rsi: list[dict[str, Any]]) -> None:
+        draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
+        draw.text((48, top - 4), title, font=label_font, fill=TEXT)
+        px0, px1 = 62, WIDTH - 42
+        chart_top, chart_bottom = top + 36, bottom - 12
+        rsi, signal = _rsi_pair(candles_for_rsi)
+        if len(rsi) < 2 or len(signal) < 2:
+            draw.text((px0, chart_top + 20), "RSI data unavailable", font=small_font, fill=MUTED)
+            return
+        rsi, signal = rsi[-50:], signal[-50:]
+        def ry(value: float) -> int:
+            return int(chart_bottom - value / 100.0 * (chart_bottom - chart_top))
+        for level, color in ((70, RED), (50, MUTED), (30, GREEN)):
+            y = ry(level)
+            draw.line((px0, y, px1, y), fill=color if level != 50 else GRID, width=2 if level != 50 else 1)
+            draw.text((px1 - 42, y - 18), f"{level:g}", font=small_font, fill=color)
+        for frac in (0.25, 0.75):
+            y = int(chart_top + frac * (chart_bottom - chart_top))
+            draw.line((px0, y, px1, y), fill=GRID, width=1)
+        def x_at(i: int, count: int) -> int:
+            return int(px0 + i * (px1 - px0) / max(count - 1, 1))
+        draw.line(
+            [(x_at(i, len(rsi)), ry(value)) for i, value in enumerate(rsi)],
+            fill=BLUE, width=4,
+        )
+        draw.line(
+            [(x_at(i, len(signal)), ry(value)) for i, value in enumerate(signal)],
+            fill=YELLOW, width=3,
+        )
+        draw.text((px1 - 260, top + 2), "RSI(14) ━   SMA9 signal ━", font=small_font, fill=MUTED)
+
     def wavetrend_panel(top: int, bottom: int, title: str,
                         candles_for_wt: list[dict[str, Any]]) -> None:
         draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
@@ -449,14 +481,13 @@ def render_asset_chart(
     wavetrend_panel(1265, 1440, "BTC  •  WAVETREND WT_X  •  1H", btc_wt_source)
     if not is_btc:
         wavetrend_panel(1460, 1635, f"{symbol}  •  WAVETREND WT_X  •  1H", asset_wt_source)
-        footer_y = 1680
     else:
-        footer_y = 1490
+        # BTC's second panel is its own 1H RSI(14)/SMA9 gate, not a duplicate WT plot.
+        rsi_panel(1460, 1635, "BTC  •  RSI(14) / SMA9 SIGNAL  •  1H", btc_h1_all)
+    footer_y = 1680
     draw.text((44, footer_y),
               "WaveTrend WT_X: EMA(HLC3,10) → CI → EMA(21), signal SMA(4)  |  Histogram removed",
               font=small_font, fill=MUTED)
-    if is_btc:
-        image = image.crop((0, 0, WIDTH, 1540))
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
     return output.getvalue()

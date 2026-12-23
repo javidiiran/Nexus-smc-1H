@@ -50,13 +50,13 @@ class TelegramChartTests(unittest.TestCase):
         self.assertEqual(len(wt1), 60)
         self.assertEqual(len(wt2), 60)
 
-    def test_btc_chart_contains_only_its_own_wavetrend_panel(self):
+    def test_btc_chart_has_rsi_gate_panel_and_matches_asset_dimensions(self):
         image_bytes = render_asset_chart(
             "PF_XBTUSD", candles(60, 65000.0),
             candles(40, 65000.0, 1800), candles(40, 65000.0, 900),
         )
         image = Image.open(BytesIO(image_bytes))
-        self.assertEqual(image.size, (1200, 1540))
+        self.assertEqual(image.size, (1200, 1740))
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(ValueError):
