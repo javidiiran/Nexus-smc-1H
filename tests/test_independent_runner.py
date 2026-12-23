@@ -107,6 +107,41 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
             )
         self.assertEqual(selected, [])
 
+    def test_valid_retained_candidates_cannot_be_displaced_by_new_high_rank_coin(self):
+        previous = []
+        assets = {}
+        for index in range(20):
+            symbol = f"PF_OLD{index:02d}USD"
+            row = copy.deepcopy(self.candidate)
+            row["symbol"] = symbol
+            row["daily_return_24h_pct"] = 1.0
+            previous.append(row)
+            asset_row = copy.deepcopy(self.context["assets"]["PF_KEEPUSD"])
+            asset_row.update({
+                "symbol": symbol,
+                "daily_trend": {"return_24h_pct": 1.0},
+            })
+            assets[symbol] = asset_row
+        fresh = copy.deepcopy(self.candidate)
+        fresh["symbol"] = "PF_NEWUSD"
+        fresh["daily_return_24h_pct"] = 100.0
+        new_asset = copy.deepcopy(self.context["assets"]["PF_KEEPUSD"])
+        new_asset.update({
+            "symbol": "PF_NEWUSD",
+            "daily_trend": {"return_24h_pct": 100.0},
+        })
+        assets["PF_NEWUSD"] = new_asset
+        with patch.object(runner, "utc_now", return_value=self.now):
+            selected = _merge_level_box_candidate_retention(
+                [fresh], previous, {"assets": assets}, "bullish", self.now_ms
+            )
+        self.assertEqual(len(selected), 20)
+        self.assertEqual(
+            {item["symbol"] for item in selected},
+            {item["symbol"] for item in previous},
+        )
+        self.assertTrue(all(item["retained"] for item in selected))
+
     def test_retained_candidate_ties_use_nexus_1h_composite_quality_score(self):
         candidates = []
         assets = {}
