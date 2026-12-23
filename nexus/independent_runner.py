@@ -211,19 +211,6 @@ def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
 
 
 
-def _candidate_smc_deadline_ms(candidate: dict[str, Any]) -> int | None:
-    """Engine 3's existing trigger-window deadline; unrelated to Engine 2 list persistence."""
-    deadline = _number(candidate.get("retention_expires_at_ms"))
-    if deadline is not None and deadline > 0:
-        return int(deadline)
-    event = candidate.get("smc_15m_breakout") or {}
-    candle_time = _number(event.get("candle_time"))
-    if candle_time is None or candle_time <= 0:
-        return None
-    if candle_time < 10_000_000_000:
-        candle_time *= 1000
-    return int(candle_time + 135 * 60 * 1000)
-
 def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
     """Identify missing Engine 1 market fields that can be recovered from Kraken Futures."""
     if not isinstance(asset, dict) or asset.get("data_status") != "ok":
@@ -2430,8 +2417,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     now = utc_now()
     now_ts = now.timestamp()
     # Engine 3 is strictly scoped to the current Engine 2 handoff.
-    # Removed assets are pruned immediately; still-listed candidates retain
-    # only their two-hour list-entry window.
+    # A candidate remains eligible while Engine 2's persistence rule keeps it listed.
     merged_candidates = []
     for incoming in candidates:
         candidate = dict(incoming)
@@ -2445,8 +2431,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if isinstance(resolution, dict) and resolution.get("reason") in (
             "level_departure_invalid", "engine3_invalidated", "swing_box_exit"
         ):
-            # Legacy 1H level invalidations are no longer authoritative; the
-            # candidate remains alive for the full two-hour window or until an opposite 15m SMC box touch.
+            # Legacy level invalidations are not authoritative; current Engine 2
+            # membership and the immutable original 1H box govern persistence.
             resolved.pop(cid, None)
         if cid in resolved:
             merged_candidates.append(candidate)
@@ -2455,7 +2441,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         previous_symbol = str(previous_window.get("symbol") or "").strip().upper()
         previous_direction = str(previous_window.get("direction") or "").strip().lower()
         # Older persisted windows may not carry identity fields; adopt them
-        # rather than discarding their still-live two-hour list-entry window.
+        # while the candidate remains in the current Engine 2 handoff.
         same_identity = (
             (not previous_symbol or previous_symbol == symbol)
             and (not previous_direction or previous_direction == direction)
@@ -2534,7 +2520,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     result = planner.run(ranked)
     # MACD confirmation is simultaneous: only the latest two CLOSED
     # histogram tips in each timeframe are checked on this cycle. No latches.
-    # The independent two-hour deadline from first list entry is enforced.
+    # Candidate lifetime is governed only by Engine 2 list persistence and BTC permission.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
         if not cid or plan.get("status") == "invalidated":
@@ -2544,23 +2530,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         trigger1 = plan.get("1m_macd_alignment") or {}
         now = utc_now()
         now_ms = int(now.timestamp() * 1000)
-        deadline_ms = _candidate_smc_deadline_ms(candidate)
-        if deadline_ms is not None and now_ms >= int(deadline_ms):
-            plan.update({
-                "status": "invalidated",
-                "signal_gate_status": "smc_breakout_two_hour_window_expired",
-                "plan_status": "smc_breakout_two_hour_window_expired",
-                "entry_setup_confirmed": False,
-                "reason": "مهلت دوساعته از زمان ورود این شکست به فهرست موتور دوم تمام شده است؛ صدور سیگنال برای این نامزد ممنوع شد.",
-            })
-            candidate_windows.pop(cid, None)
-            resolved[cid] = {
-                "symbol": str(candidate.get("symbol") or ""),
-                "direction": str(candidate.get("direction") or ""),
-                "reason": "smc_breakout_two_hour_window_expired",
-                "resolved_at": now.isoformat(),
-            }
-            continue
 
         # A previous sequential/zero-side latch must never authorize a signal.
         window = candidate_windows.get(cid) or {}
@@ -2583,10 +2552,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         }
         plan["macd_sequence_stage"] = "complete" if all_passed else "waiting_simultaneous"
         plan["macd_sequence_deadline_at"] = None
-        plan["macd_sequence_remaining_seconds"] = (
-            max(0, int((int(deadline_ms) - now_ms) / 1000))
-            if deadline_ms is not None and not all_passed else 0 if all_passed else None
-        )
+        plan["macd_sequence_remaining_seconds"] = None
         plan["trigger_window_policy"] = {
             "15m_filter": "only the latest two closed histogram tips; BUY rising, SELL falling; zero-line position ignored",
             "5m_filter": "only the latest two closed histogram tips; BUY rising, SELL falling; zero-line position ignored",
@@ -2595,7 +2561,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "no_lookback_pair_search": True,
             "no_zero_line_condition": True,
             "policy_version": "macd_latest_two_tips_slope_simultaneous_v3",
-            "deadline_seconds_from_first_engine2_list_entry": 7200,
+            "candidate_lifetime": "while_present_in_engine2_persistent_list",
         }
         plan["entry_setup_confirmed"] = all_passed
         if all_passed:
