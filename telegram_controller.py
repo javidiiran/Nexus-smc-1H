@@ -208,39 +208,68 @@ def _market_window_button_state() -> tuple[str, str, str]:
             return "⚪", "پنجره بسته | وضعیت نامشخص", "دسترسی خواندن snapshot موتور دوم موجود نیست؛ پنجره برای ایمنی بسته است."
         status = github_read_json("data/engine2_candidates.json")
         age = _timestamp_age_seconds(status.get("generated_at"))
-        if (age is None or age < -5 * 60 or age > 15 * 60
-                or status.get("source_engine1_fresh") is not True):
-            return "⚪", "پنجره بسته | داده نامعتبر/قدیمی", "آخرین snapshot موتور دوم یا ورودی موتور اول قدیمی/نامعتبر است؛ مجوز بازار بسته در نظر گرفته می‌شود."
+        if age is None or age < -5 * 60 or age > 15 * 60:
+            return "⚪", "پنجره بسته | داده نامعتبر/قدیمی", "آخرین snapshot موتور دوم قدیمی/نامعتبر است؛ مجوز بازار بسته در نظر گرفته می‌شود."
         gate = status.get("btc_gate") or {}
         direction = str(gate.get("direction") or "").lower()
-        if gate.get("active") is True and direction == "bullish":
+        if (status.get("source_engine1_fresh") is True
+                and gate.get("active") is True and direction == "bullish"):
             return "🟢", "پنجره باز | BUY مجاز", "هر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز BUY است."
-        if gate.get("active") is True and direction == "bearish":
+        if (status.get("source_engine1_fresh") is True
+                and gate.get("active") is True and direction == "bearish"):
             return "🔴", "پنجره باز | SELL مجاز", "هر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز SELL است."
         reason_labels = {
             "btc_30m_smc_breakout_unavailable": "شکست معتبر SMC نیم‌ساعته بیت‌کوین مشخص/تأیید نشده",
+            "btc_30m_smc_direction_unavailable": "جهت شکست SMC نیم‌ساعته بیت‌کوین مشخص نیست",
+            "btc_30m_smc_data_unavailable": "دادهٔ شکست SMC نیم‌ساعته بیت‌کوین موجود نیست",
+            "btc_30m_smc_data_stale": "دادهٔ شکست SMC نیم‌ساعته بیت‌کوین قدیمی است",
+            "btc_30m_smc_direction_mismatch": "جهت شکست زندهٔ SMC نیم‌ساعته با جهت مجاز هم‌خوان نیست",
+            "btc_30m_smc_color_mismatch": "رنگ شکست SMC نیم‌ساعته با جهت آن هم‌خوان نیست",
             "btc_hourly_fatigue_blocked_or_unknown": "شرط عدم خستگی یک‌ساعته بیت‌کوین برقرار نیست یا داده آن نامشخص است",
+            "btc_hourly_fatigue_blocked": "خستگی یک‌ساعتهٔ بیت‌کوین تأیید شده است",
+            "btc_hourly_fatigue_data_unavailable": "دادهٔ خستگی یک‌ساعتهٔ بیت‌کوین موجود نیست",
+            "btc_hourly_fatigue_data_stale": "دادهٔ خستگی یک‌ساعتهٔ بیت‌کوین قدیمی است",
             "btc_hourly_rsi_signal_misaligned_or_unknown": "شرط هم‌جهتی RSI یک‌ساعته بیت‌کوین با خط سیگنال برقرار نیست یا داده آن نامشخص است",
+            "btc_hourly_rsi_signal_misaligned": "RSI یک‌ساعتهٔ بیت‌کوین با خط سیگنال هم‌جهت نیست",
+            "btc_hourly_rsi_signal_unavailable": "دادهٔ RSI یک‌ساعتهٔ بیت‌کوین موجود نیست",
+            "engine1_snapshot_missing": "snapshot موتور اول موجود نیست",
+            "engine1_snapshot_stale": "snapshot موتور اول قدیمی است",
+            "engine2_handoff_stale": "اطلاعات تحویلی موتور دوم قدیمی است",
+            "engine2_btc_market_window_closed": "مجوز پنجرهٔ BTC بسته است",
+            "btc_live_direction_changed_since_engine2_handoff": "جهت زندهٔ BTC تغییر کرده است",
         }
         reasons = gate.get("rejection_reasons") or []
+        if not reasons and status.get("engine3_closed_reason"):
+            reasons = [status["engine3_closed_reason"]]
         readable = [reason_labels.get(str(item), str(item)) for item in reasons]
-        reason_text = "\n".join(f"• {item}" for item in readable)
-        if not reason_text:
+        if not readable:
             readable = ["علت بسته‌بودن در snapshot ثبت نشده است"]
-            reason_text = f"• {readable[0]}"
+        reason_text = "\n".join(f"• {item}" for item in readable)
         # Telegram inline-keyboard button text is limited to 64 characters.
-        # Keep every cause visible in compact form; the callback shows full details.
         short_labels = {
             "btc_30m_smc_breakout_unavailable": "شکست 30m",
+            "btc_30m_smc_direction_unavailable": "شکست 30m",
+            "btc_30m_smc_data_unavailable": "داده شکست 30m",
+            "btc_30m_smc_data_stale": "داده شکست 30m قدیمی",
+            "btc_30m_smc_direction_mismatch": "جهت شکست 30m",
+            "btc_30m_smc_color_mismatch": "رنگ شکست 30m",
             "btc_hourly_fatigue_blocked_or_unknown": "خستگی 1h",
+            "btc_hourly_fatigue_blocked": "خستگی 1h",
+            "btc_hourly_fatigue_data_unavailable": "داده خستگی 1h",
+            "btc_hourly_fatigue_data_stale": "داده خستگی 1h قدیمی",
             "btc_hourly_rsi_signal_misaligned_or_unknown": "RSI 1h",
+            "btc_hourly_rsi_signal_misaligned": "RSI 1h",
+            "btc_hourly_rsi_signal_unavailable": "داده RSI 1h",
+            "engine1_snapshot_missing": "داده موتور 1",
+            "engine1_snapshot_stale": "داده موتور 1 قدیمی",
+            "engine2_handoff_stale": "داده موتور 2 قدیمی",
+            "engine2_btc_market_window_closed": "مجوز BTC بسته",
+            "btc_live_direction_changed_since_engine2_handoff": "تغییر جهت BTC",
         }
         compact = [short_labels.get(str(item), "علت نامشخص") for item in reasons]
         if not compact:
             compact = ["علت نامشخص"]
-        label = f"پنجره بسته | {'، '.join(compact)}"
-        if len(label) > 64:
-            label = label[:64]
+        label = f"پنجره بسته | {'، '.join(compact)}"[:64]
         return "⚪", label, f"علت‌های بسته‌بودن پنجره:\n{reason_text}"
     except Exception as exc:
         return "⚪", "پنجره بسته | وضعیت نامشخص", f"خواندن آخرین snapshot موتور دوم ناموفق بود؛ برای ایمنی پنجره بسته است. خطا: {type(exc).__name__}"
