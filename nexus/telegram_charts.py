@@ -602,27 +602,64 @@ def render_asset_chart(
     ) -> None:
         draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
         draw.text((48, top - 4), title, font=label_font, fill=TEXT)
+
+        # The final two Trend View charts each carry the original WT_X
+        # oscillator underneath: WT1 direction-colored, WT2 orange, no histogram.
+        chart_height = 112
         chart_bytes = _tradingview_chart_png(
-            candles_for_chart, chart_symbol, width=1110, height=bottom - top - 48,
+            candles_for_chart, chart_symbol, width=1110, height=chart_height,
         )
         chart_image = Image.open(BytesIO(chart_bytes)).convert("RGB")
         image.paste(chart_image, (45, top + 34))
 
+        wt1_all, wt2_all = _wavetrend_pair(_valid(candles_for_chart))
+        wt1, wt2 = wt1_all[-20:], wt2_all[-20:]
+        osc_left, osc_right = 62, WIDTH - 42
+        osc_top, osc_bottom = top + 158, bottom - 12
+        draw.text((48, top + 145), f"{chart_symbol}  •  WT_X  •  WT1 / WT2  •  LAST 20",
+                  font=small_font, fill=TEXT)
+        if len(wt1) < 2 or len(wt2) < 2:
+            draw.text((osc_left, osc_top + 8), "WaveTrend data unavailable",
+                      font=small_font, fill=MUTED)
+            return
+        lo, hi = min(wt1 + wt2 + [-53.0, 0.0, 53.0]), max(wt1 + wt2 + [-53.0, 0.0, 53.0])
+        pad = max((hi - lo) * 0.08, 1.0)
+        lo, hi = lo - pad, hi + pad
+        def wy(value: float) -> int:
+            return int(osc_bottom - (value - lo) / max(hi - lo, 1e-9) * (osc_bottom - osc_top))
+        for level, color in ((53.0, RED), (0.0, GRID), (-53.0, GREEN)):
+            yy = wy(level)
+            if osc_top <= yy <= osc_bottom:
+                draw.line((osc_left, yy, osc_right, yy), fill=color, width=1)
+        def wx(index: int) -> int:
+            return int(osc_left + index * (osc_right - osc_left) / max(len(wt1) - 1, 1))
+        direction = 0
+        for i in range(1, len(wt1)):
+            if wt1[i] > wt1[i - 1]:
+                direction = 1
+            elif wt1[i] < wt1[i - 1]:
+                direction = -1
+            line_color = GREEN if direction > 0 else RED if direction < 0 else MUTED
+            draw.line((wx(i - 1), wy(wt1[i - 1]), wx(i), wy(wt1[i])),
+                      fill=line_color, width=3)
+        draw.line([(wx(i), wy(value)) for i, value in enumerate(wt2)],
+                  fill=(255, 139, 0), width=3)
+
     # TradingView chart panels use the last 20 closed 1H candles only.
     # Indicator and SMC calculations above retain their independent full windows.
     tradingview_panel(
-        1265, 1500, "BTC  •  TRADINGVIEW 1H  •  LAST 20 HOURS", btc_h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], BTC_SYMBOL,
+        1265, 1500, "BTC  •  TREND VIEW 1H  •  LAST 20 CANDLES", btc_h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], BTC_SYMBOL,
     )
     if not is_btc:
         tradingview_panel(
-            1520, 1755, f"{symbol}  •  TRADINGVIEW 1H  •  LAST 48 CANDLES", h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], symbol,
+            1520, 1755, f"{symbol}  •  TREND VIEW 1H  •  LAST 20 CANDLES", h1_all[-TRADINGVIEW_VISIBLE_CANDLES:], symbol,
         )
     else:
         # Keep the BTC RSI gate panel; never duplicate another asset's chart here.
         rsi_panel(1520, 1755, "BTC  •  RSI(14) / SMA9 SIGNAL  •  1H", btc_h1_all)
     footer_y = 1800
     draw.text((44, footer_y),
-              "TradingView Lightweight Charts™  |  Kraken Futures  |  120 closed 1H candles",
+              "NEXUS TREND VIEW  |  WT_X oscillator: WT1 / WT2  |  Last 20 closed 1H candles",
               font=small_font, fill=MUTED)
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
