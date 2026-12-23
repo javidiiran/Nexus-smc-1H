@@ -193,8 +193,9 @@ statistical probability. It allocates 35 points to trend quality (4H structure,
 1H ADX/DI, ER, slope/acceleration and CMF) and 65 points to forward opportunity
 (MACD pre-cross proximity, 1H box reaction, structural room, unused movement,
 potential reward/risk, historical 12h range capacity, liquidity and turn
-confirmation). Historically narrow hourly ranges receive an additional relative
-penalty against the eligible-universe median. This is a ranking heuristic until
+confirmation). Historical range capacity uses up to 168 closed 1H candles (seven
+days). Historically narrow hourly ranges receive an additional relative penalty
+against the currently eligible/persistent candidate-universe median. This is a ranking heuristic until
 a causal walk-forward calibration study validates actual 12h target-before-stop
 probabilities.
 
