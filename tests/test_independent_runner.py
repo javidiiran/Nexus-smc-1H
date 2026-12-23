@@ -107,6 +107,43 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
             )
         self.assertEqual(selected, [])
 
+    def test_retained_candidate_ties_use_nexus_1h_composite_quality_score(self):
+        candidates = []
+        assets = {}
+        for symbol, adx, er, plus, minus in (
+            ("PF_WEAKUSD", 10.0, 0.2, 10.0, 30.0),
+            ("PF_STRONGUSD", 40.0, 1.0, 30.0, 10.0),
+        ):
+            row = copy.deepcopy(self.candidate)
+            row["symbol"] = symbol
+            row["daily_return_24h_pct"] = 1.0
+            row["swing_setup"]["zone_score"] = 50.0
+            candidates.append(row)
+            asset_row = copy.deepcopy(self.context["assets"]["PF_KEEPUSD"])
+            asset_row.update({
+                "symbol": symbol,
+                "daily_trend": {
+                    "return_24h_pct": 1.0, "adx14": adx,
+                    "efficiency_ratio_14d": er,
+                    "plus_di14": plus, "minus_di14": minus,
+                },
+                "timeframes": {"1h": {"momentum_pct": {"6bar": 0.5}}},
+            })
+            assets[symbol] = asset_row
+        context = {"assets": assets}
+        with patch.object(runner, "utc_now", return_value=self.now):
+            selected = _merge_level_box_candidate_retention(
+                candidates, [], context, "bullish", self.now_ms
+            )
+        self.assertEqual(
+            [item["symbol"] for item in selected],
+            ["PF_STRONGUSD", "PF_WEAKUSD"],
+        )
+        self.assertGreater(
+            selected[0]["components"]["daily_adx_er"],
+            selected[1]["components"]["daily_adx_er"],
+        )
+
     def test_retained_candidates_use_nexus_1h_daily_then_overall_score_priority(self):
         candidates = []
         assets = {}
