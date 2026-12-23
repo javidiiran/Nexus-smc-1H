@@ -1230,14 +1230,24 @@ def _merge_level_box_candidate_retention(
         item.update(_nexus_1h_priority_score(
             asset, direction, item.get("swing_setup") or {}, max_quote_volume
         ))
-    selected = sorted(
-        candidates,
-        key=lambda item: (
+    def priority_key(item: dict[str, Any]) -> tuple[float, float]:
+        return (
             signed(item, "daily_return_24h_pct") or 0.0,
             _number(item.get("score")) or 0.0,
-        ),
-        reverse=True,
+        )
+
+    # Conservation rule: an already-listed coin that still passes its original
+    # box, RSI and fatigue gates cannot be displaced by a newly discovered coin.
+    retained_candidates = sorted(
+        [item for item in candidates if item.get("retained") is True],
+        key=priority_key, reverse=True,
     )[:MAX_ACTIVE_CANDIDATES]
+    remaining_slots = max(0, MAX_ACTIVE_CANDIDATES - len(retained_candidates))
+    new_candidates = sorted(
+        [item for item in candidates if item.get("retained") is not True],
+        key=priority_key, reverse=True,
+    )[:remaining_slots]
+    selected = sorted(retained_candidates + new_candidates, key=priority_key, reverse=True)
     for rank, item in enumerate(selected, 1):
         item["rank"] = rank
     return selected
