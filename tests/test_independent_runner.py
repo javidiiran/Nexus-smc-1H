@@ -1689,7 +1689,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         current = {
             "candidate_id": "still-selected", "symbol": "PF_CURRENTUSD",
-            "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
+            "direction": "bearish", "expires_at": now.timestamp() - 60,
         }
         old_id = "removed-from-latest-list"
         old_window = {
@@ -2103,7 +2103,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"events": []}, "pending"),
             ({"resolved_candidates": {}, "candidate_windows": {
                 "rolling-seven-bars": {
-                    "first_seen_at": (now - timedelta(hours=2)).isoformat(),
+                    "first_seen_at": (now - timedelta(hours=3)).isoformat(),
                     "expires_at": candidate["expires_at"],
                     "pending_15m_trigger": {
                         "started_at": (now - timedelta(minutes=61)).isoformat(),
@@ -2119,6 +2119,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = status_docs[-1]["plans"][0]
         self.assertEqual(plan["signal_gate_status"], "waiting_for_simultaneous_macd_slope")
+        self.assertEqual(plan["status"], "waiting_confirmation")
+        self.assertEqual(
+            plan["trigger_window_policy"]["candidate_lifetime"],
+            "while_present_in_engine2_persistent_list",
+        )
         self.assertTrue(plan["trigger_window_policy"]["simultaneous"])
         self.assertTrue(plan["trigger_window_policy"]["no_lookback_pair_search"])
         self.assertTrue(plan["trigger_window_policy"]["no_zero_line_condition"])
