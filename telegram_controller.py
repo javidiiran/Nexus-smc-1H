@@ -226,8 +226,12 @@ def _market_window_button_state() -> tuple[str, str, str]:
         readable = [reason_labels.get(str(item), str(item)) for item in reasons]
         reason_text = "\n".join(f"• {item}" for item in readable)
         if not reason_text:
-            reason_text = "علت بسته‌بودن در snapshot ثبت نشده است."
-        return "⚪", "پنجره بسته", f"علت‌های بسته‌بودن پنجره:\n{reason_text}"
+            readable = ["علت بسته‌بودن در snapshot ثبت نشده است"]
+            reason_text = f"• {readable[0]}"
+        # The menu button itself shows the closure causes after the gray status.
+        button_reasons = "، ".join(readable)
+        label = f"پنجره بسته | {button_reasons}"
+        return "⚪", label, f"علت‌های بسته‌بودن پنجره:\n{reason_text}"
     except Exception as exc:
         return "⚪", "پنجره بسته | وضعیت نامشخص", f"خواندن آخرین snapshot موتور دوم ناموفق بود؛ برای ایمنی پنجره بسته است. خطا: {type(exc).__name__}"
 
