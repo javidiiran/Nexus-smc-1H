@@ -1622,7 +1622,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         prices.assert_called_once()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["status"], "waiting_confirmation")
+        self.assertEqual(plan["status"], "signal_issued")
         self.assertEqual(plan["entry"], 100.0)
         self.assertEqual(plan["live_entry_price"], 100.0)
         self.assertEqual(plan["stop_loss"], 98.0)
@@ -1980,7 +1980,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(btc_permission_check.call_count, 2)
         send.assert_called_once()
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
-        self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
+        self.assertEqual(final_states[-1]["resolved_candidates"]["candidate-btc-mismatch"]["reason"], "signal_issued")
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         self.assertEqual(status_docs[-1]["signal_count"], 1)
 
