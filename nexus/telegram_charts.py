@@ -10,7 +10,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from .market_data import KrakenPublicClient
-from .smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds
+from .smc_breakout import (\n    candles_from_rows, build_all_smc_boxes, ob_price_bounds,\n    first_post_creation_breakout,\n)
 
 WIDTH, HEIGHT = 1200, 1740
 BTC_SYMBOL = "PF_XBTUSD"
@@ -156,6 +156,39 @@ def _log_regression_channel(
     ]
     return upper, middle, lower, oscillator, signal
 
+def _recent_smc_breakouts(
+    candles_30m: list[dict[str, Any]], now_ms: int, limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Return the newest first-close breakouts from historical 30m SMC boxes."""
+    smc_candles = candles_from_rows(candles_30m, 30 * 60, now_ms)
+    if len(smc_candles) < 202:
+        return []
+    history_blocks = []
+    build_all_smc_boxes(smc_candles, history_blocks=history_blocks)
+    events = []
+    for kind, block in history_blocks:
+        breakout = first_post_creation_breakout(block, smc_candles)
+        if breakout is None:
+            continue
+        index, direction = breakout
+        low, high = ob_price_bounds(block)
+        candle = smc_candles[index]
+        events.append({
+            "kind": kind,
+            "direction": direction,
+            "low": low,
+            "high": high,
+            "close": candle.close,
+            "candle_time": candle.time,
+            "creation_time": smc_candles[block.created_index].time,
+            "source_time": smc_candles[block.source_index].time,
+        })
+    events.sort(key=lambda item: (
+        -item["candle_time"], -item["creation_time"], item["low"],
+    ))
+    return events[:max(1, int(limit))]
+
+
 def _valid(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result = []
     for candle in candles if isinstance(candles, list) else []:
@@ -172,7 +205,7 @@ def render_asset_chart(
 ) -> bytes:
     """Render the existing panels, then 1H WaveTrend for BTC and the signal asset."""
     h1_all = _valid(candles_1h)
-    h1, m30, m15 = h1_all[-150:], _valid(candles_30m)[-50:], _valid(candles_15m)[-50:]
+    h1, m30, m15 = h1_all[-150:], _valid(candles_30m)[-240:], _valid(candles_15m)[-50:]
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
     if not is_btc and len(btc_h1_all) < 20:
@@ -183,7 +216,7 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "150 closed 1H candles  •  Log Regression Channel  •  SMC 15M box", font=small_font, fill=MUTED)
+    draw.text((44, 72), "150 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
@@ -264,29 +297,58 @@ def render_asset_chart(
         draw.text((x0 + 8, min(y1 - 20, range_bottom + 4)),
                   f"LOW {range_low:.8g}", font=small_font, fill=LEVEL_RANGE)
 
-    # Use the same LuxAlgo SMC box builder as Engine 1/2; display the newest
-    # created 15m box without adding any SMC condition to asset selection.
+    # Draw up to the five newest confirmed 30m SMC first-close breakouts.
+    # This is chart annotation only; it does not affect scanning or signals.
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    smc_candles = candles_from_rows(m15, 15 * 60, now_ms)
-    historical_blocks = []
-    active_blocks = build_all_smc_boxes(smc_candles, history_blocks=historical_blocks)
-    source_blocks = historical_blocks or active_blocks
-    blocks = []
-    for kind, smc_block in source_blocks:
-        low, high = ob_price_bounds(smc_block)
-        blocks.append({
-            "low": low, "high": high,
-            "side": "bullish" if smc_block.bias == 1 else "bearish",
-            "created_index": smc_block.created_index,
-        })
-    blocks.sort(key=lambda item: item["created_index"], reverse=True)
-    if blocks:
-        block = blocks[0]
-        lo, hi = float(block["low"]), float(block["high"])
-        if hi >= pmin and lo <= pmax:
-            by1, by2 = py(min(hi, pmax)), py(max(lo, pmin))
-            draw.rectangle((x0, by1, x1, by2), outline=YELLOW, width=3)
-            draw.text((x0 + 8, max(y0, by1 - 24)), f"SMC 15M {block['side'].upper()} BOX", font=small_font, fill=YELLOW)
+    breakouts = _recent_smc_breakouts(m30, now_ms, limit=5)
+    h1_times = []
+    for candle in h1:
+        stamp = _num(candle, "time")
+        if stamp is not None:
+            stamp = int(stamp * 1000) if stamp < 10_000_000_000 else int(stamp)
+            h1_times.append(stamp)
+        else:
+            h1_times.append(None)
+
+    def chart_x_for_time(stamp: int) -> int:
+        valid_times = [(i, value) for i, value in enumerate(h1_times) if value is not None]
+        if not valid_times:
+            return x0
+        if stamp <= valid_times[0][1]:
+            index = valid_times[0][0]
+        elif stamp >= valid_times[-1][1]:
+            index = valid_times[-1][0]
+        else:
+            index = min(valid_times, key=lambda pair: abs(pair[1] - stamp))[0]
+        return int(x0 + (index + 0.5) * step)
+
+    visible_breakouts = [
+        event for event in breakouts
+        if event["high"] >= pmin and event["low"] <= pmax
+        and pmin <= event["close"] <= pmax
+    ]
+    for number, event in enumerate(visible_breakouts, start=1):
+        bullish = event["direction"] == "BUY"
+        color = GREEN if bullish else RED
+        left = max(x0, min(x1, chart_x_for_time(event["creation_time"])))
+        right = max(x0, min(x1, chart_x_for_time(event["candle_time"])))
+        if right < left:
+            left, right = right, left
+        top_box = py(min(event["high"], pmax))
+        bottom_box = py(max(event["low"], pmin))
+        draw.rectangle((left, top_box, max(left + 3, right), bottom_box),
+                       outline=color, width=2)
+        marker_x = chart_x_for_time(event["candle_time"])
+        marker_y = py(event["close"])
+        draw.polygon(
+            [(marker_x, marker_y - 8), (marker_x + 7, marker_y),
+             (marker_x, marker_y + 8), (marker_x - 7, marker_y)],
+            fill=color,
+        )
+        label = f"30M SMC {event['direction']} #{number}"
+        label_y = min(y1 - 20, max(y0 + 4, marker_y - 24))
+        label_x = min(max(x0 + 4, marker_x - 105), x1 - 210)
+        draw.text((label_x, label_y), label, font=small_font, fill=color)
     last = float(_num(h1[-1], "close"))
     draw.text((x0, 575), f"Last 1H close: {last:.8g}   |   candles: {len(h1)}", font=small_font, fill=MUTED)
 
