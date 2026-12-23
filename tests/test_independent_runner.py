@@ -2608,6 +2608,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "btc_gate": {"active": True, "direction": "bullish"},
             "selected_top_20": [candidate],
             "active_candidates": [candidate],
+            "filter_report_summary": {"selected_count": 1, "ranked_candidate_count": 1},
         }
         live = {"allowed": True, "btc_direction": "bullish"}
         with patch.object(runner, "load_json", return_value=(document, None)), \
@@ -2690,6 +2691,8 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         self.assertEqual(updated["newly_selected_count"], 0)
         self.assertEqual(updated["retained_count"], 1)
         self.assertEqual(updated["persistent_quality_override_count"], 1)
+        self.assertEqual(updated["filter_report_summary"]["selected_count"], 1)
+        self.assertEqual(updated["filter_report_summary"]["persistent_quality_override_count"], 1)
         output.assert_not_called()
         ensure.assert_called_once_with("token", "owner/repo")
 

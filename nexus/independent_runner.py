@@ -1503,6 +1503,15 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             "new_quality_passed_count": new_count,
             "persistent_quality_override_count": quality_override_count,
         })
+        filter_summary = dict(updated.get("filter_report_summary") or {})
+        filter_summary.update({
+            "selected_count": len(live_candidates),
+            "ranked_candidate_count": len(live_candidates),
+            "selected_quality_passed_count": selected_quality_passed_count,
+            "new_quality_passed_count": new_count,
+            "persistent_quality_override_count": quality_override_count,
+            "live_rejected_count": len(current) - len(live_candidates),
+        })
         updated.update({
             "generated_at": updated_at,
             "selected_top_20": live_candidates,
@@ -1515,6 +1524,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             "removed_outside_level_box_or_asset_gate_count": len(current) - len(live_candidates),
             "live_asset_revalidation": live_asset_diagnostics,
             "selection_diagnostics": selection_diagnostics,
+            "filter_report_summary": filter_summary,
             "candidate_set_hash": _candidate_set_hash(live_candidates, gate),
         })
         save_json(
