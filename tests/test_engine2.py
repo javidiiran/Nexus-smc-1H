@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import TrendIntelligenceEngine, _hourly_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position)
 
 
 def hourly_candles(direction="bullish"):
@@ -191,6 +191,33 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         row_asset["last_price"] = 110.0
         outside = _hourly_swing_zone(row_asset, "bullish")
         self.assertFalse(outside["qualified"])
+
+    def test_level_box_rejects_counter_correction_after_favorable_departure(self):
+        bullish = [
+            {"open": 100.4, "high": 101.3, "low": 100.2, "close": 100.8},
+            {"open": 100.8, "high": 101.2, "low": 100.5, "close": 100.9},
+            {"open": 100.9, "high": 101.1, "low": 100.4, "close": 100.8},
+            {"open": 100.8, "high": 101.0, "low": 100.3, "close": 100.7},
+            {"open": 100.7, "high": 101.0, "low": 100.2, "close": 100.8},
+            {"open": 100.8, "high": 100.9, "low": 100.5, "close": 100.6},
+        ]
+        buy = _classify_level_position(bullish, 100.6, "bullish", 100.0, 101.0, 1.0)
+        self.assertFalse(buy["eligible"])
+        self.assertEqual(buy["state"], "counter_correction")
+        self.assertEqual(buy["reason"], "directional_departure_already_correcting")
+
+        bearish = [
+            {"open": 99.6, "high": 99.8, "low": 98.7, "close": 99.2},
+            {"open": 99.2, "high": 99.5, "low": 98.8, "close": 99.1},
+            {"open": 99.1, "high": 99.6, "low": 98.9, "close": 99.2},
+            {"open": 99.2, "high": 99.7, "low": 99.0, "close": 99.3},
+            {"open": 99.3, "high": 99.8, "low": 99.0, "close": 99.2},
+            {"open": 99.2, "high": 99.5, "low": 99.1, "close": 99.4},
+        ]
+        sell = _classify_level_position(bearish, 99.4, "bearish", 99.0, 100.0, 1.0)
+        self.assertFalse(sell["eligible"])
+        self.assertEqual(sell["state"], "counter_correction")
+        self.assertEqual(sell["reason"], "directional_departure_already_correcting")
 
     def test_btc_three_condition_gate_is_unchanged(self):
         data = context("bullish")
