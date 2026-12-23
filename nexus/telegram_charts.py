@@ -439,19 +439,20 @@ def render_asset_chart(
             left, right = right, left
         top_box = py(min(event["high"], pmax))
         bottom_box = py(max(event["low"], pmin))
-        draw.rectangle((left, top_box, max(left + 3, right), bottom_box),
-                       outline=color, width=2)
-        marker_x = chart_x_for_time(event["candle_time"])
-        marker_y = py(event["close"])
-        draw.polygon(
-            [(marker_x, marker_y - 8), (marker_x + 7, marker_y),
-             (marker_x, marker_y + 8), (marker_x - 7, marker_y)],
-            fill=color,
+        right_edge = max(left + 4, right)
+        # Render the actual SMC order-block zone directly over price candles:
+        # a fully closed rectangle, colored by the confirmed breakout side.
+        # No text label or detached marker substitutes for the price box.
+        box_layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        box_draw = ImageDraw.Draw(box_layer)
+        box_draw.rectangle(
+            (left, top_box, right_edge, bottom_box),
+            fill=(*color, 34),
+            outline=(*color, 245),
+            width=4,
         )
-        label = f"30M SMC {event['direction']} #{number}"
-        label_y = min(y1 - 20, max(y0 + 4, marker_y - 24))
-        label_x = min(max(x0 + 4, marker_x - 105), x1 - 210)
-        draw.text((label_x, label_y), label, font=small_font, fill=color)
+        image = Image.alpha_composite(image.convert("RGBA"), box_layer).convert("RGB")
+        draw = ImageDraw.Draw(image)
     last = float(_num(h1[-1], "close"))
     draw.text((x0, 575), f"Last 1H close: {last:.8g}   |   candles: {len(h1)}", font=small_font, fill=MUTED)
 
