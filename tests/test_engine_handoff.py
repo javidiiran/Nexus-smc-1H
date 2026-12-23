@@ -11,16 +11,41 @@ FIXED_EVENT_TIME_MS = int(datetime.now(timezone.utc).timestamp() * 1000) // 900_
 def candidate(symbol="PF_TESTUSD", direction="bullish", event_id="evt-1"):
     return {
         "symbol": symbol, "direction": direction, "score": 5.0,
-        "eligible": True, "smc_15m_breakout": {
-            "event_id": event_id, "candle_time": FIXED_EVENT_TIME_MS,
-            "direction": direction, "color": "green" if direction == "bullish" else "red",
+        "eligible": True, "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
+        "swing_setup": {
+            "qualified": True, "timeframe": "1h",
+            "location": "1h_support" if direction == "bullish" else "1h_resistance",
+            "allowed_price_box_low": 99.5, "allowed_price_box_high": 100.5,
+            "current_price": 100.1, "atr": 1.0,
+            "level_position": {"eligible": True, "state": "inside_box"},
         },
     }
 
 
 class EngineHandoffTests(unittest.TestCase):
     def _run_engine2(self, raw_result, previous=None):
-        context = {"generated_at": datetime.now(timezone.utc).isoformat(), "assets": {}, "btc": {}}
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        candle_rows = [
+            {"time": now_ms - 89 * 3600000 + i * 3600000, "open": 100.0,
+             "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+            for i in range(90)
+        ]
+        symbols = {
+            str(item.get("symbol")): item
+            for item in (raw_result.get("selected_top_20") or [])
+        }
+        context = {
+            "generated_at": datetime.now(timezone.utc).isoformat(), "btc": {},
+            "assets": {
+                symbol: {
+                    "symbol": symbol, "data_status": "ok", "last_price": 100.1,
+                    "daily_trend": {"return_24h_pct": item.get("daily_return_24h_pct", 1.0)},
+                    "timeframes": {"1h": {"momentum_pct": {"6bar": item.get("change_6h_pct", 0.5)}}},
+                    "discovery_1h_candles": candle_rows,
+                }
+                for symbol, item in symbols.items()
+            },
+        }
         previous = previous or {}
         saved = []
         def fake_load(path, token, repository, default=None):
@@ -51,7 +76,7 @@ class EngineHandoffTests(unittest.TestCase):
             runner.run_engine2_cycle("token", "owner/repo")
         return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
 
-    def test_runner_passes_smc_candidates_without_legacy_zone_or_trend_filters(self):
+    def test_runner_passes_candidates_selected_by_1h_level_boxes(self):
         item = candidate()
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": [item], "eligible_count": 1, "universe_count": 1}
@@ -62,7 +87,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["resolved_blocks"], {})
         self.assertEqual(document["btc_gate"]["timeframe"], "30m")
 
-    def test_runner_hands_off_up_to_twenty_smc_candidates(self):
+    def test_runner_hands_off_up_to_twenty_level_box_candidates(self):
         items = [candidate(f"PF_{i:02d}", "bullish", f"evt-{i}") for i in range(25)]
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": items, "eligible_count": 25, "universe_count": 25}
@@ -70,7 +95,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(len(document["active_candidates"]), 20)
         self.assertEqual(document["selected_count"], 20)
 
-    def test_candidate_id_is_stable_for_the_same_smc_event(self):
+    def test_candidate_id_is_stable_for_the_same_level_box(self):
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": [candidate()], "eligible_count": 1, "universe_count": 1}
         first = self._run_engine2(raw)
