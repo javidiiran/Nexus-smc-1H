@@ -2511,15 +2511,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
 
     # An empty or closed Engine 2 handoff disables Engine 3 immediately:
     # no market client, archive price scan, pending delivery, or entry planning.
-    handoff_fresh = engine2_handoff_is_fresh(document)
-    if not handoff_fresh and (document.get("source_engine1_fresh") is True
-                              or btc_gate.get("active") is True):
-        document = _close_engine2_handoff(
-            document, token, repository, "engine2_handoff_stale",
-        )
-        btc_gate = document.get("btc_gate") or {}
-        candidates = []
-    if not candidates or btc_gate.get("active") is not True or not handoff_fresh:
+    if not candidates or btc_gate.get("active") is not True:
         state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
         state = state if isinstance(state, dict) else {}
         inactive_state = {
@@ -2561,7 +2553,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         return
     market_client = KrakenPublicClient()
     live_cycle_gate = None
-    if candidates and engine2_handoff_is_fresh(document):
+    if candidates:
         live_cycle_gate = _engine3_live_market_window(market_client, btc_gate)
         if live_cycle_gate.get("allowed") is not True:
             reason = str(live_cycle_gate.get("reason") or "btc_live_market_window_closed")
@@ -2605,39 +2597,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     _update_signal_archive_price_checkpoints(
         archive_events, market_client, token, repository, archive_cleared_at
     )
-    if not engine2_handoff_is_fresh(document):
-        paused_status = {
-            "schema_version": "nexus.engine3.status.v1",
-            "checked_at": utc_now().isoformat(),
-            "report_freshness": {
-                "status": "source_stale", "max_age_seconds": 300,
-                "checked_at": utc_now().isoformat(),
-                "expected_candidate_count": len(candidates),
-                "published_plan_count": 0, "complete": False,
-            },
-            "candidate_count": 0,
-            "paused_candidate_count": len(candidates),
-            "signal_count": 0,
-            "pending_delivery_count": sum(
-                1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")
-            ),
-            "plans": [],
-            "btc_gate": btc_gate,
-            "market_context": document.get("market_context") or {},
-            "source_engine2_generated_at": document.get("generated_at"),
-            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
-            "reason": "engine2_handoff_stale",
-        }
-        _save_engine3_status_if_due(
-            paused_status, token, repository,
-            "Pause NEXUS Engine 3 when the Engine 2 handoff is stale",
-        )
-        print(json.dumps({
-            "engine": "engine3", "status": "paused",
-            "reason": "engine2_handoff_stale",
-            "paused_candidates": len(candidates),
-        }, ensure_ascii=False), flush=True)
-        return
     handoff_btc_direction = str((document.get("btc_gate") or {}).get("direction") or
                                 document.get("btc_hourly_direction") or "").lower()
     handoff_candidate_count = len(candidates)
@@ -2662,7 +2621,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             list(latest_handoff_for_delivery.get("selected_top_20") or [])
             if latest_gate_for_delivery.get("active") is True else []
         )
-        if latest_gate_for_delivery.get("active") is True and engine2_handoff_is_fresh(latest_handoff_for_delivery):
+        if latest_gate_for_delivery.get("active") is True:
             for pending_event in queued_pending:
                 pending_direction = str(pending_event.get("direction") or "").lower()
                 # Delivery is authorized only by the newest Engine 2 snapshot.
@@ -2960,7 +2919,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             )
         if (
             latest_gate_for_issuance.get("active") is not True
-            or not engine2_handoff_is_fresh(latest_handoff_for_issuance)
             or not _pending_event_is_current_candidate({
                 "symbol": symbol, "direction": candidate.get("direction"),
                 "candidate_id": candidate_id,
@@ -3492,13 +3450,11 @@ def main() -> int:
                 engine2_snapshot = engine2_snapshot if isinstance(engine2_snapshot, dict) else {}
                 active_list = engine2_snapshot.get("selected_top_20") or []
                 gate = engine2_snapshot.get("btc_gate") or {}
-                if (gate.get("active") is not True or not active_list
-                        or not engine2_handoff_is_fresh(engine2_snapshot)):
-                    # Publish the inactive state once, then end this continuous
-                    # session. The workflow restart guard will not relaunch it
-                    # until Engine 2 publishes a fresh, permitted non-empty list.
+                if gate.get("active") is not True or not active_list:
+                    # Engine 3 follows the current non-empty Engine 2 list;
+                    # candidate age does not pause or expire its review.
                     run_engine3_cycle(token, repository)
-                    print("engine3: stopped; Engine 2 window closed, stale, or list empty.", flush=True)
+                    print("engine3: stopped; Engine 2 window closed or list empty.", flush=True)
                     break
             if should_run:
                 run_once(args.engine, token, repository)
