@@ -217,9 +217,17 @@ def _market_window_button_state() -> tuple[str, str, str]:
             return "🟢", "پنجره باز | BUY مجاز", "هر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز BUY است."
         if gate.get("active") is True and direction == "bearish":
             return "🔴", "پنجره باز | SELL مجاز", "هر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز SELL است."
+        reason_labels = {
+            "btc_30m_smc_breakout_unavailable": "شکست معتبر SMC نیم‌ساعته بیت‌کوین مشخص/تأیید نشده",
+            "btc_hourly_fatigue_blocked_or_unknown": "شرط عدم خستگی یک‌ساعته بیت‌کوین برقرار نیست یا داده آن نامشخص است",
+            "btc_hourly_rsi_signal_misaligned_or_unknown": "شرط هم‌جهتی RSI یک‌ساعته بیت‌کوین با خط سیگنال برقرار نیست یا داده آن نامشخص است",
+        }
         reasons = gate.get("rejection_reasons") or []
-        reason = ", ".join(str(item) for item in reasons) or "حداقل یکی از سه شرط مجوز کامل نیست"
-        return "⚪", "پنجره بسته | بدون جهت مجاز", f"مجوز بازار بسته است: {reason}"
+        readable = [reason_labels.get(str(item), str(item)) for item in reasons]
+        reason_text = "\n".join(f"• {item}" for item in readable)
+        if not reason_text:
+            reason_text = "علت بسته‌بودن در snapshot ثبت نشده است."
+        return "⚪", "پنجره بسته", f"علت‌های بسته‌بودن پنجره:\n{reason_text}"
     except Exception as exc:
         return "⚪", "پنجره بسته | وضعیت نامشخص", f"خواندن آخرین snapshot موتور دوم ناموفق بود؛ برای ایمنی پنجره بسته است. خطا: {type(exc).__name__}"
 
