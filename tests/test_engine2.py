@@ -192,6 +192,18 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         outside = _hourly_swing_zone(row_asset, "bullish")
         self.assertFalse(outside["qualified"])
 
+    def test_real_resistance_zone_helper_returns_box_only_for_in_zone_price(self):
+        candles = hourly_candles("bearish")
+        row_asset = {"last_price": 100.3, "discovery_1h_candles": candles}
+        zone = _hourly_swing_zone(row_asset, "bearish")
+        self.assertTrue(zone["qualified"])
+        self.assertEqual(zone["location"], "1h_resistance")
+        self.assertLessEqual(zone["zone_low"], 100.3)
+        self.assertGreaterEqual(zone["zone_high"], 100.3)
+        row_asset["last_price"] = 90.0
+        outside = _hourly_swing_zone(row_asset, "bearish")
+        self.assertFalse(outside["qualified"])
+
     def test_level_box_rejects_counter_correction_after_favorable_departure(self):
         bullish = [
             {"open": 100.4, "high": 101.3, "low": 100.2, "close": 100.8},
