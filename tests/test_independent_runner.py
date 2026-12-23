@@ -18,7 +18,7 @@ from nexus.independent_runner import (
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
     _engine3_live_market_window,
-    _merge_smc_candidate_retention,
+    _merge_level_box_candidate_retention,
     _publish_btc_lifecycle_transition,
     _btc_three_state,
     _btc_summary,
@@ -77,7 +77,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         later = self.now + timedelta(hours=2, minutes=30)
         later_ms = int(later.timestamp() * 1000)
         with patch.object(runner, "utc_now", return_value=later):
-            selected = _merge_smc_candidate_retention(
+            selected = _merge_level_box_candidate_retention(
                 [], [self.candidate], self.context, "bullish", later_ms
             )
         self.assertEqual(len(selected), 1)
@@ -88,7 +88,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
     def test_candidate_is_removed_immediately_when_price_exits_original_box(self):
         self.context["assets"]["PF_KEEPUSD"]["last_price"] = 101.0
         with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_smc_candidate_retention(
+            selected = _merge_level_box_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
         self.assertEqual(selected, [])
@@ -96,7 +96,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
     def test_asset_rsi_alignment_remains_required_during_persistence(self):
         with patch.object(runner, "utc_now", return_value=self.now), \
              patch("nexus.independent_runner._rsi_signal_pair", return_value=(45.0, 55.0)):
-            selected = _merge_smc_candidate_retention(
+            selected = _merge_level_box_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
         self.assertEqual(selected, [])
@@ -105,7 +105,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         with patch.object(runner, "utc_now", return_value=self.now), \
              patch("nexus.independent_runner.evaluate_hourly_fatigue",
                    return_value={"status": "blocked", "blocked": True, "score": 90}):
-            selected = _merge_smc_candidate_retention(
+            selected = _merge_level_box_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
         self.assertEqual(selected, [])
@@ -116,7 +116,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         stale = copy.deepcopy(self.candidate)
         stale["technical_rating"] = {}
         with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_smc_candidate_retention(
+            selected = _merge_level_box_candidate_retention(
                 [], [stale], self.context, "bullish", self.now_ms
             )
         self.assertEqual(len(selected), 1)
@@ -125,7 +125,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
     def test_new_and_existing_same_zone_share_the_persistent_candidate(self):
         fresh = copy.deepcopy(self.candidate)
         with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_smc_candidate_retention(
+            selected = _merge_level_box_candidate_retention(
                 [fresh], [self.candidate], self.context, "bullish", self.now_ms
             )
         self.assertEqual(len(selected), 1)
@@ -2489,7 +2489,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
              patch.object(runner.TrendIntelligenceEngine, "_btc_gate", return_value=raw_result["btc_gate"]), \
              patch.object(runner.TrendIntelligenceEngine, "run") as scan, \
              patch.object(runner, "save_json") as save, \
-             patch.object(runner, "_merge_smc_candidate_retention") as retain, \
+             patch.object(runner, "_merge_level_box_candidate_retention") as retain, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh:
             run_engine2_cycle("token", "owner/repo")
         scan.assert_not_called()
