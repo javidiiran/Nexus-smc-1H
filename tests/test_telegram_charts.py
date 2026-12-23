@@ -74,16 +74,18 @@ class TelegramChartTests(unittest.TestCase):
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (1200, 1740))
 
-    def test_tradingview_charts_show_20_hours_but_indicators_keep_full_history(self):
-        with patch("nexus.telegram_charts._tradingview_chart_png", side_effect=fake_tradingview_chart_png) as tradingview, \
-             patch("nexus.telegram_charts._impulse_pair", wraps=_impulse_pair) as impulse:
+    def test_trend_view_charts_show_wt_x_two_lines_for_last_20_candles(self):
+        with patch("nexus.telegram_charts._tradingview_chart_png", side_effect=fake_tradingview_chart_png) as trend_view, \
+             patch("nexus.telegram_charts._wavetrend_pair", wraps=_wavetrend_pair) as wavetrend:
             render_asset_chart(
                 "PF_TESTUSD", candles(480), candles(480, 98.0, 1800),
                 candles(120, 99.0, 900), btc_candles_1h=candles(480, 65000.0),
             )
-        self.assertEqual([len(call.args[0]) for call in tradingview.call_args_list], [20, 20])
-        self.assertEqual([call.args[1] for call in tradingview.call_args_list], ["PF_XBTUSD", "PF_TESTUSD"])
-        self.assertEqual([len(call.args[0]) for call in impulse.call_args_list], [300, 240, 50])
+        self.assertEqual([len(call.args[0]) for call in trend_view.call_args_list], [20, 20])
+        self.assertEqual([call.args[1] for call in trend_view.call_args_list], ["PF_XBTUSD", "PF_TESTUSD"])
+        self.assertEqual([call.kwargs["height"] for call in trend_view.call_args_list], [112, 112])
+        # One standalone WT panel remains, plus WT_X under each of the two final charts.
+        self.assertEqual([len(call.args[0]) for call in wavetrend.call_args_list[-2:]], [20, 20])
 
     def test_tradingview_visible_window_is_compact(self):
         self.assertEqual(TRADINGVIEW_VISIBLE_CANDLES, 20)
