@@ -220,7 +220,7 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "300 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
+    draw.text((44, 72), "150 closed 1H candles  •  Log Regression Channel  •  latest 30M SMC breaks", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
