@@ -890,6 +890,10 @@ def _queue_and_deliver_btc_30m_breakouts(
     state["automatic_telegram_reports"] = "enabled"
     state["automatic_btc_30m_breakout_reports"] = "enabled"
     state["automatic_engine3_final_signal_reports"] = "enabled"
+    if not pending and state.get("last_btc_30m_breakout_reported_at"):
+        # This timestamp is written only after send_telegram confirms success.
+        state["last_notification_delivered"] = True
+        state["last_btc_30m_breakout_delivery_status"] = "delivered"
     state["pending_btc_30m_breakout_reports"] = pending
 
 
