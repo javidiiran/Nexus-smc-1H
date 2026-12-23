@@ -1641,6 +1641,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "symbol": "PF_TESTUSD", "direction": "bullish",
                 "reason": "signal_issued", "resolved_at": now.isoformat(),
             }}}, "state"),
+            {"generated_at": now.isoformat(), "source_engine1_generated_at": now.isoformat(),
+             "source_engine1_fresh": True, "selected_top_20": [candidate],
+             "btc_gate": {"active": True, "direction": "bullish"}},
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                 run_engine3_cycle("token", "owner/repo")
@@ -1910,7 +1913,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
                     ({"events": []}, "pending-sha"),
-                    ({"events": []}, "archive-current"),
                     ({"resolved_candidates": {}, "candidate_windows": {
                         "candidate-1": {
                             "pending_15m_trigger": {
@@ -1920,6 +1922,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
                             }
                         }
                     }}, "state-sha"),
+                ({"generated_at": now.isoformat(), "source_engine1_generated_at": now.isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": True, "direction": "bullish"}}, "latest-engine2"),
+                    ({"events": []}, "archive-current"),
                 ],
             ):
                 snapshots = []
@@ -1990,8 +1996,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "smc_breakout"}}, "engine2"),
                 ({"events": []}, "archive"),
                 ({"events": []}, "pending"),
-                ({"events": []}, "archive-current"),
                 ({"resolved_candidates": {}}, "state"),
+                ({"generated_at": now.isoformat(), "source_engine1_generated_at": now.isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": True, "direction": "bullish"}}, "latest-engine2"),
+                ({"events": []}, "archive-current"),
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
@@ -2197,8 +2206,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
               "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
-            ({"events": []}, "archive-current"),
             ({"resolved_candidates": {}}, "state"),
+            ({"generated_at": now.isoformat(), "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "btc_gate": {"active": True, "direction": "bearish"}}, "latest-engine2"),
+            ({"events": []}, "archive-current"),
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                 with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
