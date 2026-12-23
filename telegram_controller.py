@@ -228,9 +228,19 @@ def _market_window_button_state() -> tuple[str, str, str]:
         if not reason_text:
             readable = ["علت بسته‌بودن در snapshot ثبت نشده است"]
             reason_text = f"• {readable[0]}"
-        # The menu button itself shows the closure causes after the gray status.
-        button_reasons = "، ".join(readable)
-        label = f"پنجره بسته | {button_reasons}"
+        # Telegram inline-keyboard button text is limited to 64 characters.
+        # Keep every cause visible in compact form; the callback shows full details.
+        short_labels = {
+            "btc_30m_smc_breakout_unavailable": "شکست 30m",
+            "btc_hourly_fatigue_blocked_or_unknown": "خستگی 1h",
+            "btc_hourly_rsi_signal_misaligned_or_unknown": "RSI 1h",
+        }
+        compact = [short_labels.get(str(item), "علت نامشخص") for item in reasons]
+        if not compact:
+            compact = ["علت نامشخص"]
+        label = f"پنجره بسته | {'، '.join(compact)}"
+        if len(label) > 64:
+            label = label[:64]
         return "⚪", label, f"علت‌های بسته‌بودن پنجره:\n{reason_text}"
     except Exception as exc:
         return "⚪", "پنجره بسته | وضعیت نامشخص", f"خواندن آخرین snapshot موتور دوم ناموفق بود؛ برای ایمنی پنجره بسته است. خطا: {type(exc).__name__}"
