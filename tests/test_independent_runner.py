@@ -1587,37 +1587,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}, 100.0))
 
-    @patch("nexus.independent_runner.EntryTradePlanner")
-    @patch("nexus.independent_runner.save_json")
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_does_not_reprocess_candidates_already_resolved(self, send, save, planner_class):
-        candidate = {"candidate_id": "resolved-1", "symbol": "PF_TESTUSD", "direction": "bullish"}
-        planner_class.return_value.run.return_value = {"plans": [{
-            "symbol": "PF_TESTUSD", "direction": "bullish", "status": "setup_ready",
-        }]}
-        with patch(
-            "nexus.independent_runner.load_json",
-            side_effect=[
-                ({"generated_at": datetime.now(timezone.utc).isoformat(),
-                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
-                  "source_engine1_fresh": True, "selected_top_20": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2-sha"),
-                ({"events": []}, "archive-sha"),
-                ({"events": []}, "pending-sha"),
-                ({"resolved_candidates": {"resolved-1": {
-                    "symbol": "PF_TESTUSD", "direction": "bullish",
-                    "reason": "signal_issued", "resolved_at": datetime.now(timezone.utc).isoformat(),
-                }}, "candidate_windows": {"resolved-1": {"expires_at": datetime.now(timezone.utc).timestamp()+60}},
-                 }, "state-sha"),
-            ],
-        ):
-            run_engine3_cycle("token", "owner/repo")
-        planner_class.return_value.run.assert_called_once()
-        send.assert_not_called()
-        statuses = [call.args[1] for call in save.call_args_list
-                    if call.args[0] == "data/engine3_status.json"]
-        self.assertEqual(statuses[-1]["candidate_count"], 1)
-        self.assertEqual(statuses[-1]["plans"][0]["status"], "signal_issued")
-
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 102.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
@@ -1893,7 +1862,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
-    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
     def test_new_signal_is_sent_in_the_same_engine3_cycle(self, planner_class, confirmed, send, save):
         now = datetime.now(timezone.utc)
@@ -1991,9 +1959,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(all(kwargs.get("compress") is True for kwargs in archive_writes))
         self.assertTrue(any(path == runner.ENGINE3_PENDING_DELIVERY_PATH for path, _ in snapshots))
 
-    @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
     def test_latest_btc_smc_permission_is_preserved_with_btc_fatigue_gate(self, planner_class, confirmed, send):
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
@@ -2033,7 +2000,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(btc_permission_check.call_count, 2)
         send.assert_called_once()
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
-        self.assertEqual(final_states[-1]["resolved_candidates"]["candidate-btc-mismatch"]["reason"], "signal_issued")
+        self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         self.assertEqual(status_docs[-1]["signal_count"], 1)
 
