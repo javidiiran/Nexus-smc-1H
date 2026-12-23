@@ -1224,8 +1224,7 @@ def _merge_level_box_candidate_retention(
     selected = sorted(
         candidates,
         key=lambda item: (
-            signed(item, "daily_return_24h_pct")
-            if signed(item, "daily_return_24h_pct") is not None else float("-inf"),
+            signed(item, "daily_return_24h_pct") or 0.0,
             _number(item.get("score")) or 0.0,
         ),
         reverse=True,
