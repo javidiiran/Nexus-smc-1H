@@ -1997,7 +1997,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ({"events": []}, "archive"),
                 ({"events": []}, "pending"),
                 ({"resolved_candidates": {}}, "state"),
-                ({"generated_at": now.isoformat(), "source_engine1_generated_at": now.isoformat(),
+                ({"generated_at": datetime.now(timezone.utc).isoformat(), "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish"}}, "latest-engine2"),
                 ({"events": []}, "archive-current"),
