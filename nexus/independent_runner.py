@@ -2114,14 +2114,9 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     if not remaining:
         return signal_symbol in delivered
     level_ranges: dict[str, dict[str, Any]] = {}
-    level_box = candidate.get("swing_setup") or event.get("swing_setup") or {}
-    box_low = _number(level_box.get("allowed_price_box_low") or level_box.get("zone_low"))
-    box_high = _number(level_box.get("allowed_price_box_high") or level_box.get("zone_high"))
-    if box_low is not None and box_high is not None and 0 < box_low < box_high:
-        level_ranges[signal_symbol] = {
-            "low": box_low, "high": box_high,
-            "direction": "BUY" if str(event.get("direction") or candidate.get("direction") or "").lower() == "bullish" else "SELL",
-        }
+    signal_level_range = _signal_chart_level_range(event)
+    if signal_level_range:
+        level_ranges[signal_symbol] = signal_level_range
     images, failures = fetch_asset_charts(remaining, level_ranges=level_ranges)
     available = [symbol for symbol in remaining if images.get(symbol)]
     upload_failures: dict[str, str] = {}
@@ -2344,6 +2339,22 @@ def _update_signal_archive_price_checkpoints(
             token, repository, "Update NEXUS archived signal performance checkpoints", compress=True,
         )
     return changed
+
+
+def _signal_chart_level_range(event: dict[str, Any]) -> dict[str, Any] | None:
+    """Extract the immutable Engine 2 1H support/resistance box for charting."""
+    candidate = event.get("candidate") if isinstance(event.get("candidate"), dict) else {}
+    level_box = candidate.get("swing_setup") or event.get("swing_setup") or {}
+    low = _number(level_box.get("allowed_price_box_low") or level_box.get("zone_low"))
+    high = _number(level_box.get("allowed_price_box_high") or level_box.get("zone_high"))
+    if low is None or high is None or not 0 < low < high:
+        return None
+    direction = str(event.get("direction") or candidate.get("direction") or "").lower()
+    return {
+        "low": low, "high": high,
+        "direction": "BUY" if direction == "bullish" else "SELL",
+    }
+
 def _deliver_pending_signal_events(
     events: list[dict[str, Any]], token: str, repository: str,
     cleared_at: str | None = None,
@@ -3079,6 +3090,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "live_price": live_price,
             "entry_price": geometry.get("entry_price") or live_price,
             "entry_zone": plan.get("entry_zone"),
+            "swing_setup": plan.get("swing_setup") or candidate.get("swing_setup") or {},
             "planned_entry": plan.get("planned_entry"),
             "planned_entry_zone": plan.get("planned_entry_zone"),
             "swing_low_5m": plan.get("swing_low_5m"),
