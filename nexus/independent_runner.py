@@ -2929,6 +2929,25 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "هر سه فیلتر MACD هم‌زمان تأیید شده‌اند؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
             continue
+        # Revalidate the asset's original 1H box and RSI with fresh Kraken
+        # candles at the actual signal decision, not only the Engine 1 handoff.
+        asset_live_gate = _live_asset_level_rsi_gate(
+            planner.client, candidate, live_price, direction,
+        )
+        plan["asset_live_final_gate"] = asset_live_gate
+        if asset_live_gate.get("allowed") is not True:
+            asset_gate_reason = str(asset_live_gate.get("reason") or "asset_live_final_gate_blocked")
+            fatigue_block = "fatigue" in asset_gate_reason
+            plan.update({
+                "status": "blocked_fatigue" if fatigue_block else "waiting_confirmation",
+                "signal_gate_status": asset_gate_reason,
+                "reason": (
+                    "محافظ خستگی یک‌ساعتهٔ ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد."
+                    if fatigue_block else
+                    "اعتبارسنجی زندهٔ باکس اصلی یک‌ساعته یا RSI ارز تأیید نشد؛ سیگنال صادر نشد."
+                ),
+            })
+            continue
         if latest_handoff_for_issuance is None:
             # Close the race where Engine 2 updates its list during Engine 3's
             # market-data fetch and planning phase.
@@ -2949,25 +2968,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         ):
             plan["signal_gate_status"] = "candidate_not_in_latest_engine2_list"
             plan["reason"] = "این ارز در آخرین فهرست معتبر موتور دوم حضور ندارد؛ صدور سیگنال انجام نشد."
-            continue
-        # Revalidate the asset's original 1H box and RSI with fresh Kraken
-        # candles at the actual signal decision, not only the Engine 1 handoff.
-        asset_live_gate = _live_asset_level_rsi_gate(
-            planner.client, candidate, live_price, direction,
-        )
-        plan["asset_live_final_gate"] = asset_live_gate
-        if asset_live_gate.get("allowed") is not True:
-            asset_gate_reason = str(asset_live_gate.get("reason") or "asset_live_final_gate_blocked")
-            fatigue_block = "fatigue" in asset_gate_reason
-            plan.update({
-                "status": "blocked_fatigue" if fatigue_block else "waiting_confirmation",
-                "signal_gate_status": asset_gate_reason,
-                "reason": (
-                    "محافظ خستگی یک‌ساعتهٔ ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد."
-                    if fatigue_block else
-                    "اعتبارسنجی زندهٔ باکس اصلی یک‌ساعته یا RSI ارز تأیید نشد؛ سیگنال صادر نشد."
-                ),
-            })
             continue
         # The asset's own 1H fatigue guard runs only after all three current
         # 15M, 5M and 1M MACD slope checks pass simultaneously.
