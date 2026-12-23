@@ -249,7 +249,7 @@ html,body{{margin:0;padding:0;width:{width}px;height:{height}px;overflow:hidden;
 #caption{{position:absolute;right:8px;top:3px;z-index:5;color:#91a0b3;
 font:10px Arial,sans-serif;background:rgba(20,29,43,.75);padding:2px 5px}}
 </style></head><body>
-<div id="chart"><div id="caption">TradingView Lightweight Charts™ · <span id="symbol"></span></div></div>
+<div id="chart"><div id="caption"><a href="https://www.tradingview.com/lightweight-charts/" style="color:#91a0b3;text-decoration:none">TradingView Lightweight Charts™</a> · <span id="symbol"></span></div></div>
 <script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 window.__chartReady = false;
