@@ -1123,12 +1123,6 @@ def _merge_level_box_candidate_retention(
         str((asset or {}).get("symbol") or key).upper(): asset
         for key, asset in assets.items() if isinstance(asset, dict)
     }
-    volumes = [
-        _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
-        for asset in assets.values() if isinstance(asset, dict) and asset.get("data_status") == "ok"
-    ]
-    max_quote_volume = max((value for value in volumes if value is not None and value > 0), default=0.0)
-
     pool: dict[str, dict[str, Any]] = {}
 
     def prepare(item: dict[str, Any], retained: bool) -> dict[str, Any] | None:
@@ -1238,11 +1232,21 @@ def _merge_level_box_candidate_retention(
     # Recompute the same 12h forward-opportunity score for incumbents and
     # newly discovered candidates. Persistence still controls membership:
     # valid incumbents keep their slots and new candidates fill only vacancies.
+    candidate_assets = [
+        assets_by_symbol.get(str(item.get("symbol") or "").upper()) or {}
+        for item in candidates
+    ]
+    volumes = [
+        _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
+        for asset in candidate_assets
+    ]
+    max_quote_volume = max(
+        (value for value in volumes if value is not None and value > 0), default=0.0
+    )
     range_values = sorted(
         value for value in (
             _historical_hourly_range_pct(asset, 72)
-            for asset in assets.values()
-            if isinstance(asset, dict) and asset.get("data_status") == "ok"
+            for asset in candidate_assets
         ) if value is not None
     )
     universe_median_range = (
