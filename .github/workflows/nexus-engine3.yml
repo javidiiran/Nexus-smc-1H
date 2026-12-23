@@ -1,6 +1,12 @@
 name: NEXUS Engine 3 - Automatic Entry Signals
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "nexus/engine3.py"
+      - "nexus/independent_runner.py"
+      - ".github/workflows/nexus-engine3.yml"
   workflow_dispatch:
 
 permissions:
@@ -9,7 +15,7 @@ permissions:
 
 concurrency:
   group: nexus-engine3-independent
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   engine3:
