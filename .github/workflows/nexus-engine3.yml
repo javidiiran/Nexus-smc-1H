@@ -6,6 +6,8 @@ on:
     paths:
       - "nexus/engine3.py"
       - "nexus/independent_runner.py"
+      - "nexus/telegram_charts.py"
+      - "requirements.txt"
       - ".github/workflows/nexus-engine3.yml"
   workflow_dispatch:
 
