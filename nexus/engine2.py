@@ -930,11 +930,16 @@ class TrendIntelligenceEngine:
 
         # Rank every candidate that already passed all mandatory admission gates.
         # No daily/6h mover quotas and no past-return leaderboard remain.
-        eligible_volumes = [
-            _historical_hourly_range_pct(item.get("_asset_source") or {}, 72)
-            for item in eligible
-        ]
-        valid_ranges = sorted(x for x in eligible_volumes if x is not None)
+        asset_by_key = {
+            str(key): (value if isinstance(value, dict) else {})
+            for key, value in assets.items()
+        }
+        valid_ranges = sorted(
+            value for value in (
+                _historical_hourly_range_pct(asset_by_key.get(item["source_key"], {}), 72)
+                for item in eligible
+            ) if value is not None
+        )
         universe_median_range = (
             valid_ranges[len(valid_ranges) // 2] if valid_ranges else None
         )
@@ -942,10 +947,6 @@ class TrendIntelligenceEngine:
             (_number(item.get("quote_volume_24h")) or 0.0 for item in eligible),
             default=0.0,
         )
-        asset_by_key = {
-            str(key): (value if isinstance(value, dict) else {})
-            for key, value in assets.items()
-        }
         for item in eligible:
             score = _nexus_12h_opportunity_score(
                 asset_by_key.get(item["source_key"], {}), direction,
