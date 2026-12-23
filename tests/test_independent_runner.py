@@ -22,7 +22,6 @@ from nexus.independent_runner import (
     _publish_btc_lifecycle_transition,
     _btc_three_state,
     _btc_summary,
-    _candidate_smc_deadline_ms,
     _btc_regime_transition_changed,
     run_engine1_cycle,
     run_engine2_cycle,
@@ -40,57 +39,79 @@ from nexus.independent_runner import (
 
 
 
-class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
+class SMCSupportResistancePersistenceTests(unittest.TestCase):
     def setUp(self):
-        fatigue_patcher = patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value={"status": "healthy", "blocked": False})
-        fatigue_patcher.start()
-        self.addCleanup(fatigue_patcher.stop)
-        rsi_patcher = patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0))
-        rsi_patcher.start()
-        self.addCleanup(rsi_patcher.stop)
         self.now = datetime.now(timezone.utc)
         self.now_ms = int(self.now.timestamp() * 1000)
-        self.event_time = self.now_ms - 45 * 60 * 1000
         self.candidate = {
             "symbol": "PF_KEEPUSD", "direction": "bullish",
-            "smc_15m_breakout": {
-                "event_id": "bullish-box-break-1", "candle_time": self.event_time,
-                "direction": "bullish", "color": "green",
-            },
-            "list_entered_at_ms": self.event_time + 15 * 60 * 1000,
             "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
+            "swing_setup": {
+                "qualified": True, "timeframe": "1h", "location": "1h_support",
+                "allowed_price_box_low": 99.5, "allowed_price_box_high": 100.5,
+                "current_price": 100.1, "atr": 1.0,
+                "level_position": {"eligible": True, "state": "inside_box"},
+            },
         }
         self.context = {"assets": {"PF_KEEPUSD": {
-            "symbol": "PF_KEEPUSD",
+            "symbol": "PF_KEEPUSD", "data_status": "ok", "last_price": 100.1,
             "daily_trend": {"return_24h_pct": 2.0},
             "timeframes": {"1h": {"momentum_pct": {"6bar": 1.0}}},
             "discovery_1h_candles": [
-                {"time": self.now_ms - 89 * 3600000 + i * 3600000, "open": 100.0, "high": 100.2,
-                 "low": 99.8, "close": 100.1, "volume": 1000.0}
+                {"time": self.now_ms - 89 * 3600000 + i * 3600000, "open": 100.0,
+                 "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
                 for i in range(90)
             ],
-            "smc_15m_box_touch_events": [],
         }}}
+        self.fatigue = patch(
+            "nexus.independent_runner.evaluate_hourly_fatigue",
+            return_value={"status": "healthy", "blocked": False, "score": 0},
+        )
+        self.fatigue.start()
+        self.addCleanup(self.fatigue.stop)
+        self.rsi = patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0))
+        self.rsi.start()
+        self.addCleanup(self.rsi.stop)
 
-    def test_candidate_remains_for_two_hours_after_first_list_admission(self):
+    def test_candidate_persists_beyond_two_hours_while_inside_original_box(self):
+        later = self.now + timedelta(hours=2, minutes=30)
+        later_ms = int(later.timestamp() * 1000)
+        with patch.object(runner, "utc_now", return_value=later):
+            selected = _merge_smc_candidate_retention(
+                [], [self.candidate], self.context, "bullish", later_ms
+            )
+        self.assertEqual(len(selected), 1)
+        self.assertTrue(selected[0]["retained"])
+        self.assertEqual(selected[0]["retention_policy"], "while_price_inside_original_1h_level_box")
+        self.assertNotIn("retention_expires_at_ms", selected[0])
+
+    def test_candidate_is_removed_immediately_when_price_exits_original_box(self):
+        self.context["assets"]["PF_KEEPUSD"]["last_price"] = 101.0
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_smc_candidate_retention(
                 [], [self.candidate], self.context, "bullish", self.now_ms
             )
-        self.assertEqual(len(selected), 1)
-        self.assertEqual(selected[0]["symbol"], "PF_KEEPUSD")
-        self.assertTrue(selected[0]["retained"])
-        self.assertEqual(selected[0]["retention_expires_at_ms"],
-                         self.event_time + 15 * 60 * 1000 + 2 * 60 * 60 * 1000)
+        self.assertEqual(selected, [])
 
-    def test_retained_candidate_refreshes_technical_rating_from_latest_engine1_snapshot(self):
-        current_rating = {
-            "status": "ok", "source": "TradingView Recommend.All",
-            "ratings": {
-                "5m": "BEARISH", "15m": "BEARISH", "30m": "NEUTRAL",
-                "1h": "BEARISH", "4h": "BULLISH", "1d": "BEARISH",
-            },
-        }
+    def test_asset_rsi_alignment_remains_required_during_persistence(self):
+        with patch.object(runner, "utc_now", return_value=self.now), \
+             patch("nexus.independent_runner._rsi_signal_pair", return_value=(45.0, 55.0)):
+            selected = _merge_smc_candidate_retention(
+                [], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(selected, [])
+
+    def test_asset_fatigue_remains_required_during_persistence(self):
+        with patch.object(runner, "utc_now", return_value=self.now), \
+             patch("nexus.independent_runner.evaluate_hourly_fatigue",
+                   return_value={"status": "blocked", "blocked": True, "score": 90}):
+            selected = _merge_smc_candidate_retention(
+                [], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(selected, [])
+
+    def test_retained_candidate_refreshes_technical_rating_from_latest_snapshot(self):
+        current_rating = {"status": "ok", "ratings": {"1h": "BULLISH"}}
         self.context["assets"]["PF_KEEPUSD"]["technical_rating"] = current_rating
         stale = copy.deepcopy(self.candidate)
         stale["technical_rating"] = {}
@@ -99,105 +120,17 @@ class SMCTwoHourCandidateRetentionTests(unittest.TestCase):
                 [], [stale], self.context, "bullish", self.now_ms
             )
         self.assertEqual(len(selected), 1)
-        self.assertTrue(selected[0]["retained"])
         self.assertEqual(selected[0]["technical_rating"], current_rating)
 
-    def test_retained_candidate_stays_until_expiry_even_if_current_fatigue_changes(self):
-        with patch.object(runner, "utc_now", return_value=self.now), \
-             patch("nexus.independent_runner.evaluate_hourly_fatigue",
-                   return_value={"status": "blocked", "blocked": True, "score": 90}):
-            selected = _merge_smc_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(len(selected), 1)
-
-    def test_retained_candidate_stays_until_expiry_even_if_current_rsi_misaligns(self):
-        with patch.object(runner, "utc_now", return_value=self.now), \
-             patch("nexus.independent_runner._rsi_signal_pair", return_value=(45.0, 55.0)):
-            selected = _merge_smc_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(len(selected), 1)
-
-    def test_retained_candidate_does_not_depend_on_repeated_hourly_candle_freshness(self):
-        stale = [
-            {**row, "time": self.now_ms - 8 * 3600000 - (89-i) * 3600000}
-            for i, row in enumerate(self.context["assets"]["PF_KEEPUSD"]["discovery_1h_candles"])
-        ]
-        self.context["assets"]["PF_KEEPUSD"]["discovery_1h_candles"] = stale
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_smc_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(len(selected), 1)
-
-    def test_retained_candidate_does_not_depend_on_repeated_hourly_rsi_availability(self):
-        with patch.object(runner, "utc_now", return_value=self.now), \
-             patch("nexus.independent_runner._rsi_signal_pair", return_value=(None, None)):
-            selected = _merge_smc_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(len(selected), 1)
-
-    def test_candidate_expires_two_hours_after_breakout_close(self):
-        expired = copy.deepcopy(self.candidate)
-        expired["smc_15m_breakout"]["candle_time"] = self.now_ms - 140 * 60 * 1000
-        expired["list_entered_at_ms"] = self.now_ms - 121 * 60 * 1000
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_smc_candidate_retention(
-                [], [expired], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(selected, [])
-
-    def test_opposite_direction_15m_smc_box_touch_invalidates_retention(self):
-        self.context["assets"]["PF_KEEPUSD"]["smc_15m_box_touch_events"] = [{
-            "box_direction": "bearish",
-            "candle_time": self.event_time + 30 * 60 * 1000,
-            "event_id": "opposite-box-touch",
-        }]
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_smc_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(selected, [])
-
-    def test_new_same_direction_breakout_restarts_retention_clock(self):
+    def test_new_and_existing_same_zone_share_the_persistent_candidate(self):
         fresh = copy.deepcopy(self.candidate)
-        fresh["smc_15m_breakout"] = {
-            "event_id": "bullish-box-break-2",
-            "candle_time": self.now_ms - 15 * 60 * 1000,
-            "direction": "bullish", "color": "green",
-        }
-        fresh.pop("list_entered_at_ms", None)
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_smc_candidate_retention(
                 [fresh], [self.candidate], self.context, "bullish", self.now_ms
             )
         self.assertEqual(len(selected), 1)
-        self.assertFalse(selected[0]["retained"])
-        self.assertEqual(selected[0]["smc_15m_breakout"]["event_id"], "bullish-box-break-2")
-        self.assertEqual(selected[0]["list_entered_at_ms"], self.now_ms)
-        self.assertEqual(selected[0]["retention_expires_at_ms"], self.now_ms + 2 * 60 * 60 * 1000)
-
-    def test_repeated_same_breakout_does_not_restart_two_hour_list_clock(self):
-        repeated = copy.deepcopy(self.candidate)
-        repeated.pop("list_entered_at_ms", None)
-        later_now = self.now + timedelta(minutes=20)
-        later_ms = int(later_now.timestamp() * 1000)
-        with patch.object(runner, "utc_now", return_value=later_now):
-            selected = _merge_smc_candidate_retention(
-                [repeated], [self.candidate], self.context, "bullish", later_ms
-            )
-        self.assertEqual(len(selected), 1)
         self.assertTrue(selected[0]["retained"])
-        self.assertEqual(
-            selected[0]["list_entered_at_ms"],
-            self.candidate["list_entered_at_ms"],
-        )
-        self.assertEqual(
-            selected[0]["retention_expires_at_ms"],
-            self.candidate["list_entered_at_ms"] + 2 * 60 * 60 * 1000,
-        )
+        self.assertNotIn("smc_15m_breakout", selected[0])
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
@@ -325,31 +258,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(summary["hourly_context"]["1h_adx14"], 22.0)
         self.assertEqual(summary["smc_15m_status"], "no_valid_breakout")
 
-
-    def test_candidate_smc_deadline_uses_persisted_retention_timestamp(self):
-        deadline = 1_797_946_200_000
-        self.assertEqual(
-            _candidate_smc_deadline_ms({"retention_expires_at_ms": deadline}),
-            deadline,
-        )
-
-    def test_candidate_smc_deadline_is_two_hours_after_15m_breakout_close(self):
-        candle_open_ms = 1_797_900_000_000
-        self.assertEqual(
-            _candidate_smc_deadline_ms({
-                "smc_15m_breakout": {"candle_time": candle_open_ms},
-            }),
-            candle_open_ms + 135 * 60 * 1000,
-        )
-
-    def test_candidate_smc_deadline_accepts_second_based_event_timestamps(self):
-        candle_open_seconds = 1_797_900_000
-        self.assertEqual(
-            _candidate_smc_deadline_ms({
-                "smc_15m_breakout": {"candle_time": candle_open_seconds},
-            }),
-            candle_open_seconds * 1000 + 135 * 60 * 1000,
-        )
 
     def test_neutral_to_bullish_middle_reports_current_stage_not_start_stage(self):
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
@@ -2475,7 +2383,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         refresh.assert_called_once_with(closed, "token", "owner/repo")
         output.assert_called_once_with(False)
 
-    def test_two_hour_expiry_prunes_candidate_between_engine1_scans(self):
+    def test_live_monitor_prunes_candidate_without_a_valid_level_box(self):
         now = datetime.now(timezone.utc)
         now_ms = int(now.timestamp() * 1000)
         candidate = {
@@ -2507,7 +2415,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         self.assertEqual(updated["selected_top_20"], [])
         self.assertEqual(updated["active_candidates"], [])
         self.assertEqual(updated["selected_count"], 0)
-        self.assertEqual(updated["expired_by_two_hour_deadline_count"], 1)
+        self.assertEqual(updated["removed_outside_level_box_or_asset_gate_count"], 1)
         output.assert_called_once_with(False)
         ensure.assert_not_called()
 
