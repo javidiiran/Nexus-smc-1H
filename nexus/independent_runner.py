@@ -2639,10 +2639,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
-    # Signal history is informational, not a candidate lock.
-    for cid, item in list(resolved.items()):
-        if isinstance(item, dict) and item.get("reason") in ("signal_issued", "signal_already_archived"):
-            resolved.pop(cid, None)
     previous_candidate_windows = dict(state.get("candidate_windows") or {})
     candidate_windows = {}
     now = utc_now()
@@ -2824,10 +2820,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if plan.get("direction") != candidate.get("direction"):
             continue
         if plan.get("status") == "invalidated":
-            resolved[candidate_id] = {
-                "symbol": symbol, "direction": candidate.get("direction"),
-                "reason": "engine3_invalidated", "resolved_at": utc_now().isoformat(),
-            }
+            if (resolved.get(candidate_id) or {}).get("reason") not in ("signal_issued", "signal_already_archived"):
+                resolved[candidate_id] = {
+                    "symbol": symbol, "direction": candidate.get("direction"),
+                    "reason": "engine3_invalidated", "resolved_at": utc_now().isoformat(),
+                }
             candidate_windows.pop(candidate_id, None)
             continue
         live_price = prices.get(symbol.upper())
@@ -3079,6 +3076,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "delivery_status": "pending",
         }
         new_events.append(event)
+        # Keep the final-signal marker for report rehydration only. It is not
+        # consulted as a lock: the same listed candidate is evaluated next cycle.
+        resolved[candidate_id] = {
+            "symbol": symbol, "direction": candidate.get("direction"),
+            "reason": "signal_issued", "resolved_at": event["signal_at"],
+        }
 
     if new_events:
         events.extend(new_events)
