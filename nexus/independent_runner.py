@@ -2608,6 +2608,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "updated_at": utc_now().isoformat(),
                 "resolved_candidates": state.get("resolved_candidates") or {},
                 "candidate_windows": {},
+                "symbol_signal_cooldowns": state.get("symbol_signal_cooldowns") or {},
             }
             _save_engine3_state_if_changed(
                 inactive_state, state, token, repository,
