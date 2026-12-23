@@ -294,7 +294,7 @@ def render_asset_chart(
     level_range: dict[str, Any] | None = None,
     btc_candles_1h: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """Render the existing panels, then 1H WaveTrend for BTC and the signal asset."""
+    """Render Nexus panels with 120-bar TradingView 1H charts for BTC and the asset."""
     h1, m30, m15 = _chart_candle_windows(candles_1h, candles_30m, candles_15m)
     h1_all = _valid(candles_1h)
     h1_calc = h1_all[-300:]  # Calculation history; only the last 120 bars are drawn.
@@ -302,7 +302,7 @@ def render_asset_chart(
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
     if not is_btc and len(btc_h1_all) < 20:
-        raise ValueError("کندل یک‌ساعته کافی برای WaveTrend بیت‌کوین موجود نیست")
+        raise ValueError("کندل یک‌ساعته کافی برای نمودار TradingView بیت‌کوین موجود نیست")
     if len(h1) < 20 or len(m30) < 15 or len(m15) < 15:
         raise ValueError(f"کندل کافی برای نمودار {symbol} موجود نیست")
     image = Image.new("RGB", (WIDTH, HEIGHT), BG)
