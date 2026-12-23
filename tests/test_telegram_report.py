@@ -299,7 +299,7 @@ class TelegramReportTests(unittest.TestCase):
                 "signal_gate_status": "waiting_for_valid_live_risk_geometry",
                 "reason": "سه تأیید فنی کامل است؛ حد ضرر یا هدف ساختاری در قیمت زنده معتبر نیست.",
             }]}, market_context={"btc": {"daily_trend": {"direction": "bearish"}}})
-        self.assertIn("حد ضرر/هدف ساختاری در قیمت زنده معتبر نیست", report)
+        self.assertIn("حد ضرر ۱۵M یا هدف ساختاری ۱H معتبر نیست", report)
         self.assertIn("هدف ساختاری", report)
 
     def test_engine3_reports_missing_structural_target_as_wait_state(self):
