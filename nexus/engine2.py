@@ -684,7 +684,7 @@ class TrendIntelligenceEngine:
 
         volumes = [
             _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
-            for asset in assets.values() if isinstance(asset, dict)
+            for asset in assets.values() if isinstance(asset, dict) and asset.get("data_status") == "ok"
         ]
         max_quote_volume = max((value for value in volumes if value is not None and value > 0), default=0.0)
 
