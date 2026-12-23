@@ -89,6 +89,7 @@ class TelegramChartTests(unittest.TestCase):
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (640, 180))
         self.assertEqual(image.format, "PNG")
+        self.assertEqual(image.mode, "RGB")
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(ValueError):
