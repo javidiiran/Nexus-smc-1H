@@ -429,6 +429,7 @@ def render_asset_chart(
     btc_candles_30m: list[dict[str, Any]] | None = None,
 ) -> bytes:
     """Render only 1H Trend View panels: BTC and this asset, each with 20 closed candles."""
+    # All other chart panels are intentionally excluded from Telegram signal images.
     h1_all = _valid(candles_1h)
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
