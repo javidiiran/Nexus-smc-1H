@@ -2125,24 +2125,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
-    def test_signal_chart_retry_skips_photos_already_delivered(self, fetch_charts, post):
-        from nexus.independent_runner import _send_signal_chart_images
+    def test_signal_delivery_publishes_asset_buttons_without_automatic_photos(self, fetch_charts, post):
+        from nexus.independent_runner import _send_signal_chart_images, _telegram_inline_keyboard
         event = {"symbol": "PF_TESTUSD", "chart_delivered_symbols": ["PF_XBTUSD"]}
-        fetch_charts.return_value = (
-            {"PF_XAUTUSD": b"xaut", "PF_TESTUSD": b"asset"}, {}
-        )
         post.return_value.raise_for_status.return_value = None
-        post.return_value.json.return_value = {"ok": True}
-        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+        post.return_value.json.return_value = {"ok": True, "result": {"message_id": 321}}
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}), \
+             patch("nexus.independent_runner.archive_telegram_delivery"):
             self.assertTrue(_send_signal_chart_images(event))
-        self.assertEqual(fetch_charts.call_args.args[0], ["PF_XAUTUSD", "PF_TESTUSD"])
+        fetch_charts.assert_not_called()
         self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
-        self.assertEqual(post.call_count, 2)
-        self.assertNotIn("reply_markup", post.call_args_list[0].kwargs["data"])
-        self.assertEqual(
-            json.loads(post.call_args_list[-1].kwargs["data"]["reply_markup"]),
-            _telegram_inline_keyboard(),
-        )
+        self.assertEqual(post.call_count, 1)
+        payload = post.call_args.kwargs["json"]
+        callbacks = [row[0]["callback_data"] for row in payload["reply_markup"]["inline_keyboard"]]
+        self.assertEqual(callbacks[:3], [
+            "asset_detail|PF_XBTUSD", "asset_detail|PF_XAUTUSD", "asset_detail|PF_TESTUSD",
+        ])
+        self.assertEqual(payload["reply_markup"]["inline_keyboard"][3:], _telegram_inline_keyboard()["inline_keyboard"])
+        self.assertIn("هیچ تصویری به‌صورت خودکار ارسال نمی‌شود", payload["text"])
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -2340,53 +2340,27 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(plan["targets"], {})
         self.assertTrue(btc_gate.called)
 
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
-    def test_signal_chart_does_not_finish_without_the_signal_asset_photo(self, fetch_charts, send):
-        from nexus.independent_runner import _send_signal_chart_images
-        event = {"symbol": "PF_TESTUSD"}
-        fetch_charts.return_value = (
-            {"PF_XBTUSD": b"btc", "PF_XAUTUSD": b"xaut"},
-            {"PF_TESTUSD": "ValueError: insufficient candles"},
-        )
-        with patch("nexus.independent_runner.requests.post") as post:
-            post.return_value.raise_for_status.return_value = None
-            post.return_value.json.return_value = {"ok": True}
-            with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
-                self.assertFalse(_send_signal_chart_images(event))
-        self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD"])
-        self.assertEqual(post.call_count, 2)
-        send.assert_called_once()
-        self.assertTrue(send.call_args.kwargs.get("include_menu"))
-        self.assertIn("تصاویر سیگنال", send.call_args.args[0])
-
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
-    @patch("nexus.telegram_charts.fetch_asset_charts")
-    def test_signal_chart_requires_a_resolvable_signal_symbol(self, fetch_charts, send):
+    def test_signal_asset_buttons_require_a_resolvable_signal_symbol(self, fetch_charts, post):
         from nexus.independent_runner import _send_signal_chart_images
         with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
             self.assertFalse(_send_signal_chart_images({"direction": "bullish"}))
         fetch_charts.assert_not_called()
-        send.assert_not_called()
+        post.assert_not_called()
 
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
-    def test_signal_chart_retry_accepts_already_delivered_signal_asset(self, fetch_charts, send):
+    def test_signal_asset_buttons_are_idempotent_after_all_symbols_are_published(self, fetch_charts, post):
         from nexus.independent_runner import _send_signal_chart_images
         event = {
             "symbol": "PF_TESTUSD",
-            "chart_delivered_symbols": ["PF_XAUTUSD", "PF_TESTUSD"],
+            "chart_delivered_symbols": ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"],
         }
-        fetch_charts.return_value = ({"PF_XBTUSD": b"btc"}, {})
-        with patch("nexus.independent_runner.requests.post") as post:
-            post.return_value.raise_for_status.return_value = None
-            post.return_value.json.return_value = {"ok": True}
-            with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
-                self.assertTrue(_send_signal_chart_images(event))
-        self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
-        self.assertEqual(post.call_count, 1)
-        self.assertEqual(json.loads(post.call_args.kwargs["data"]["reply_markup"]), _telegram_inline_keyboard())
-        send.assert_not_called()
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+            self.assertTrue(_send_signal_chart_images(event))
+        fetch_charts.assert_not_called()
+        post.assert_not_called()
 
 
     def test_compact_signal_archive_record_contains_only_requested_fields(self):
