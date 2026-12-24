@@ -1,8 +1,8 @@
-"""Independent, continuously running NEXUS Engine 1/2/3 processes.
+"""Independent NEXUS Engine 1/2 processes.
 
-Engine 1 publishes market snapshots; Engine 2 consumes those snapshots and
-publishes a BTC-gated candidate handoff; Engine 2 consumes that handoff and
-is the only component allowed to publish final trade signals. No orders are sent.
+Engine 1 publishes market snapshots. Engine 2 selects the ten permitted-trend
+pullback candidates, refreshes the list, monitors ordered 15m/5m triggers and
+publishes final signals. No orders are sent.
 """
 from __future__ import annotations
 
