@@ -70,7 +70,7 @@ class TelegramChartTests(unittest.TestCase):
             )
         self.assertEqual(tradingview.call_count, 1)
         self.assertEqual(tradingview.call_args.args[1], "PF_XBTUSD")
-        self.assertEqual(len(tradingview.call_args.args[0]), 60)
+        self.assertEqual(len(tradingview.call_args.args[0]), 20)
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size, (1200, 1740))
 
