@@ -116,16 +116,23 @@ class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
         self.assertAlmostEqual(result["PF_EGLDUSD"]["until_ts"],
                                (now + timedelta(minutes=48)).timestamp())
 
-    def test_expired_and_cleared_signal_records_do_not_restore_lock(self):
+    def test_expired_signal_does_not_restore_lock_but_cleared_recent_signal_still_does(self):
         now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
         records = [
             {"symbol": "PF_OLDUSD", "signal_at": (now - timedelta(hours=2)).isoformat()},
-            {"symbol": "PF_CLEAREDUSD", "signal_at": (now - timedelta(minutes=10)).isoformat()},
+            {"symbol": "PF_CLEAREDUSD", "signal_id": "cleared-signal",
+             "signal_at": (now - timedelta(minutes=10)).isoformat()},
         ]
         result = _reconcile_symbol_signal_cooldowns(
             {}, records, now, cleared_at=(now - timedelta(minutes=5)).isoformat(),
         )
-        self.assertEqual(result, {})
+        self.assertNotIn("PF_OLDUSD", result)
+        self.assertIn("PF_CLEAREDUSD", result)
+        self.assertEqual(result["PF_CLEAREDUSD"]["signal_id"], "cleared-signal")
+        self.assertAlmostEqual(
+            result["PF_CLEAREDUSD"]["until_ts"],
+            (now + timedelta(minutes=50)).timestamp(),
+        )
 
     def test_keeps_the_longest_existing_or_recovered_cooldown(self):
         now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
