@@ -689,7 +689,7 @@ def send_top20_candidates() -> None:
         and gate.get("fatigue_allowed") is True
         and (gate.get("rsi_1h") or {}).get("allowed") is True
     )
-    # The SMC 30m BTC breakout is the sole list permission source.
+    # The complete four-condition BTC gate is the only list permission source.
     if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_smc_direction != permitted_direction:
         send_report(
             "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
@@ -758,7 +758,7 @@ def send_top20_candidates() -> None:
             or any(item.get("direction") != permitted_direction for item in candidates)):
         lines.append("⚠️ جهت آخرین شکست SMC نیم‌ساعته BTC با جهت فهرست منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
     elif not gate_open:
-        lines.append("⚠️ پذیرش نامزد جدید به‌علت نبود شکست معتبر SMC نیم‌ساعته BTC متوقف است؛ آخرین شکست معتبر منبع جهت مجاز است.")
+        lines.append("⚠️ پذیرش نامزد جدید به‌علت برقرار نبودن هر چهار شرط پنجره BTC متوقف است.")
     if not candidates:
         lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز یک‌ساعتهٔ BTC بسته است.")
     from main import format_asset_summary
