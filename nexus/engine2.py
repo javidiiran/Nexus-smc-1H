@@ -1,8 +1,9 @@
-"""NEXUS FUTURES Engine 2 — aligned BTC 15m/30m permission and 15m S/R + trigger selection.
+"""NEXUS FUTURES Engine 2 — four-part BTC permission and four-part asset admission.
 
-The BTC window requires aligned latest 15m/30m SMC breaks, non-blocking 1H
-fatigue and aligned 1H RSI. Asset admission requires the 15m box, 1H trend,
-fresh 15m trigger and aligned latest 15m/30m SMC breaks; 1H RSI/fatigue guards remain.
+BTC opens the market window only when its latest 15m/30m SMC breaks align,
+1H fatigue is non-blocking, and 1H RSI aligns. Each asset then passes exactly
+four independent gates: inside its 15m level box, aligned 1H RSI, clear 1H
+fatigue, and aligned latest 15m/30m SMC breaks.
 """
 from __future__ import annotations
 
@@ -1056,9 +1057,10 @@ class TrendIntelligenceEngine:
             )
             zone_ok = bool(gate_active and zone.get("qualified") is True
                            and zone.get("level_position", {}).get("eligible") is True)
+            # Exactly four asset-admission gates apply after the BTC window opens.
+            # The legacy 15m trigger and 1H trend remain diagnostic metadata only.
             is_eligible = bool(
-                zone_ok and trigger_15m_ok and trend_1h_ok and smc_dual_timeframe_ok
-                and asset_rsi_ok and asset_fatigue_ok
+                zone_ok and asset_rsi_ok and asset_fatigue_ok and smc_dual_timeframe_ok
             )
 
             rejection_reasons = []
@@ -1067,10 +1069,6 @@ class TrendIntelligenceEngine:
             else:
                 if not zone_ok:
                     rejection_reasons.append(zone.get("reason") or "outside_or_missing_15m_support_resistance_box")
-                if not trigger_15m_ok:
-                    rejection_reasons.append("asset_15m_smc_trigger_missing_or_misaligned")
-                if not trend_1h_ok:
-                    rejection_reasons.append("asset_1h_trend_misaligned_or_unknown")
                 if not smc_dual_timeframe_ok:
                     rejection_reasons.append("asset_latest_15m_30m_smc_breaks_missing_or_misaligned")
                 if not asset_rsi_ok:
@@ -1118,7 +1116,8 @@ class TrendIntelligenceEngine:
                     "allowed": asset_rsi_ok, "timeframe": "1h",
                 },
                 "asset_1h_trend": {"status": "ok" if trend_1h in ("bullish", "bearish") else "unknown",
-                                   "direction": trend_1h, "allowed": trend_1h_ok, "timeframe": "1h"},
+                                   "direction": trend_1h, "allowed": None, "informational_only": True,
+                                   "timeframe": "1h"},
                 "asset_15m_smc_trigger": {"status": smc_15m.get("status"),
                                           "event": smc_15m_event, "allowed": trigger_15m_ok,
                                           "timeframe": "15m"},
@@ -1133,11 +1132,13 @@ class TrendIntelligenceEngine:
                 },
                 "asset_1h_fatigue_guard": asset_fatigue,
                 "asset_1h_fatigue_allowed": asset_fatigue_ok,
-                "asset_gate": {"support_resistance_15m": zone_ok, "smc_trigger_15m": trigger_15m_ok,
-                               "trend_1h": trend_1h_ok, "smc_breaks_15m_30m_aligned": smc_dual_timeframe_ok,
-                               "rsi_1h": asset_rsi_ok,
-                               "fatigue_1h": asset_fatigue_ok,
-                               "hourly_data_fresh": hourly_data_fresh, "passed": is_eligible},
+                "asset_gate": {
+                    "support_resistance_15m": zone_ok,
+                    "rsi_1h": asset_rsi_ok,
+                    "fatigue_1h": asset_fatigue_ok,
+                    "smc_breaks_15m_30m_aligned": smc_dual_timeframe_ok,
+                    "passed": is_eligible,
+                },
                 "daily_return_24h_pct": daily, "change_6h_pct": six_hour,
                 "last_price": price,
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
@@ -1198,7 +1199,7 @@ class TrendIntelligenceEngine:
         }
         return {
             "schema_version": SCHEMA_VERSION,
-            "engine": "scanner1_btc_15m_30m_permission_15m_box_trigger_1h_confirmation_selector",
+            "engine": "scanner1_btc_four_condition_permission_asset_four_condition_selector",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": gate,
@@ -1211,12 +1212,17 @@ class TrendIntelligenceEngine:
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "15m",
                 "asset_location_rule": "BUY: current price inside a qualified 15m support box; SELL: current price inside a qualified 15m resistance box",
-                "primary_selection_trigger": "direction-aligned SMC breakout on the latest three closed 15m candles",
-                "trend_confirmation": "asset 1H trend direction must align with the BTC-permitted direction",
+                "asset_admission_conditions": [
+                    "live price is inside the original qualified 15m support/resistance box",
+                    "asset 1H RSI(14) and SMA9 signal line align with the permitted direction",
+                    "asset 1H directional fatigue is not blocked and data is fresh",
+                    "latest valid asset 15m and 30m SMC breakouts both align with the permitted direction",
+                ],
+                "primary_selection_trigger": "all four asset-admission conditions above; no separate legacy 15m trigger or 1H trend gate",
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
                 "asset_smc_alignment_rule": "The latest valid asset 15m and 30m SMC breakouts must both align with the BTC market-window direction.",
-                "candidate_retention": "No fixed time limit. Retain while BTC window/direction remains valid, live price stays inside the candidate's original permitted 15m support/resistance box, latest valid asset 15m/30m SMC breaks remain aligned, and 1H trend/RSI/fatigue gates remain aligned; the fresh 15m SMC trigger is required for initial admission.",
+                "candidate_retention": "No fixed time limit. Retain while the BTC window remains open, live price stays inside the original 15m support/resistance box, 1H RSI remains aligned, 1H fatigue remains unblocked, and latest valid asset 15m/30m SMC breaks remain aligned. No separate 1H trend or legacy 15m trigger gate applies.",
                 "ranking_priority": ["uncalibrated_12h_forward_opportunity_score_descending", "forward_opportunity_score", "structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
@@ -1224,7 +1230,7 @@ class TrendIntelligenceEngine:
                                   "minimum_potential_reward_risk": 1.0,
                                   "description": "Require intact confirmed 1H swing target with at least 15% of estimated 12h range and >=1R structural reward/risk."},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "BTC permission requires aligned latest 15m and 30m SMC breaks plus the existing 1H RSI and fatigue controls. Initial admission requires the 15m support/resistance box, aligned asset 1H trend, fresh 15m SMC trigger, and aligned latest asset 15m/30m SMC breaks; existing asset 1H RSI and fatigue controls remain mandatory. Daily/6h mover quotas and past-return ranking are unchanged. The 12h score remains an uncalibrated opportunity ranking. No fixed expiry is applied; persistence follows the original 15m box, aligned latest asset 15m/30m SMC breaks, and live 1H confirmation gates.",
+                "note": "BTC window: exactly four BTC conditions (30m SMC break, aligned 15m SMC break, non-blocking 1H fatigue, aligned 1H RSI). Asset admission after the window opens: exactly four asset conditions (inside original 15m box, aligned asset 1H RSI, non-blocking asset 1H fatigue, latest asset 15m and 30m SMC breaks both aligned). Legacy separate asset 15m trigger and 1H trend checks are informational only, not admission or persistence gates. The 12h score remains an uncalibrated opportunity ranking; persistence has no fixed expiry and follows those same four asset conditions.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -1239,7 +1245,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 receives only BTC-permitted assets inside their original 15m support/resistance boxes after 15m SMC admission and 1H trend/RSI/fatigue confirmation. Engine 3 retains its existing entry filters and signal rules.",
+                "instruction": "Engine 3 receives only the canonical Engine 2 list. Each listed asset passed exactly four asset gates after the four-condition BTC market window opened: inside original 15m box, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m/30m SMC breaks. Engine 3 retains its independent entry filters and signal rules.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }

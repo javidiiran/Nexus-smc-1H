@@ -27,7 +27,9 @@ class TelegramControllerTests(unittest.TestCase):
                     "selected_count": 1}
         context = {"btc": {"regime_analysis": {"timeframes": {"1h": {"direction": "bullish"}}},
                             "smc_30m_latest_breakout": {"status": "ok", "direction": "bullish", "color": "green",
-                                "event": {"direction": "bullish", "color": "green"}}}, "assets": {}}
+                                "event": {"direction": "bullish", "color": "green"}},
+                            "smc_15m_latest_breakout": {"status": "ok", "direction": "bullish",
+                                "event": {"direction": "bullish"}}}, "assets": {}}
         with (
             patch("telegram_controller.github_read_json", return_value=document),
             patch("telegram_controller._load_matching_engine1_context", return_value=context),
@@ -284,6 +286,7 @@ class TelegramControllerTests(unittest.TestCase):
                 "direction": None,
                 "rejection_reasons": [
                     "btc_30m_smc_breakout_unavailable",
+                    "btc_15m_smc_breakout_missing_or_misaligned_with_30m",
                     "btc_hourly_fatigue_blocked_or_unknown",
                     "btc_hourly_rsi_signal_misaligned_or_unknown",
                 ],
@@ -297,9 +300,11 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertLessEqual(len(label), 64)
         self.assertIn("پنجره بسته", label)
         self.assertIn("شکست 30m", label)
+        self.assertIn("شکست 15m", label)
         self.assertIn("خستگی 1h", label)
         self.assertIn("RSI 1h", label)
         self.assertIn("شکست معتبر SMC نیم‌ساعته", explanation)
+        self.assertIn("پانزده‌دقیقه‌ای BTC", explanation)
         self.assertIn("خستگی یک‌ساعته", explanation)
         self.assertIn("RSI یک‌ساعته", explanation)
 
@@ -467,6 +472,8 @@ class TelegramControllerTests(unittest.TestCase):
                            }}},
                            "smc_30m_latest_breakout": {"status": "ok", "direction": "bullish", "color": "green",
                                "event": {"direction": "bullish", "color": "green"}},
+                           "smc_15m_latest_breakout": {"status": "ok", "direction": "bullish",
+                               "event": {"direction": "bullish"}},
                            "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.5}}},
                            "technical_rating": {"ratings": {tf: "BULLISH" for tf in ("5m","15m","30m","1h","4h","1d")}}},
                    "assets": {"PF_XAUTUSD": {"symbol": "PF_XAUTUSD", "last_price": 2600,
@@ -517,6 +524,8 @@ class TelegramControllerTests(unittest.TestCase):
             keyboard()["inline_keyboard"],
         )
         self.assertIn("شکست SMC نیم‌ساعته", charts.call_args.args[1])
+        callbacks = [row[0]["callback_data"] for row in final_controls]
+        self.assertIn("asset_detail|PF_XAUTUSD", callbacks)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
@@ -532,11 +541,12 @@ class TelegramControllerTests(unittest.TestCase):
         scan.assert_not_called()
         self.assertFalse(any(call.args[0] == "sendMessage" for call in tg.call_args_list))
 
+    @patch("telegram_controller.send_asset_chart_photos")
     @patch("telegram_controller.send_report")
     @patch("main.build_entry_report", return_value="ENTRY REPORT")
     @patch("telegram_controller.github_get")
     def test_manual_entry_report_uses_the_latest_engine3_snapshot_without_recomputing(
-        self, github_get, build_report, send
+        self, github_get, build_report, send, charts
     ):
         import base64
         import json
@@ -607,6 +617,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("موتور سوم هنوز آخرین handoff موتور دوم را پردازش نکرده است", send.call_args.args[0])
         self.assertIn("موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است", send.call_args.args[0])
         self.assertEqual(github_get.call_count, 3)
+        callbacks = [row[0]["callback_data"] for row in charts.call_args.kwargs["reply_markup"]["inline_keyboard"]]
+        self.assertIn("asset_detail|PF_XAUTUSD", callbacks)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")

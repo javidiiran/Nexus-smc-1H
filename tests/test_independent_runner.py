@@ -200,9 +200,21 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         self.assertTrue(selected[0]["retained"])
         self.assertEqual(
             selected[0]["retention_policy"],
-            "while_original_15m_box_contains_live_price_latest_asset_15m_30m_smc_breaks_align_and_asset_1h_trend_rsi_fatigue_remain_aligned",
+            "while_original_15m_box_contains_live_price_asset_1h_rsi_fatigue_and_latest_15m_30m_smc_breaks_remain_aligned",
         )
         self.assertNotIn("retention_expires_at_ms", selected[0])
+
+    def test_candidate_persistence_does_not_require_separate_1h_trend_alignment(self):
+        with patch.object(runner, "utc_now", return_value=self.now), \
+             patch("nexus.independent_runner._hourly_trend_direction", return_value="bearish"):
+            selected = _merge_level_box_candidate_retention(
+                [], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(len(selected), 1)
+        self.assertTrue(selected[0]["asset_gate"]["passed"])
+        self.assertNotIn("trend_1h", selected[0]["asset_gate"])
+        self.assertTrue(selected[0]["asset_gate"]["rsi_1h"])
+        self.assertTrue(selected[0]["asset_gate"]["fatigue_1h"])
 
     def test_candidate_is_removed_when_latest_30m_smc_break_reverses(self):
         self.context["assets"]["PF_KEEPUSD"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
@@ -1635,7 +1647,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"events": []}, "pending"),
             ({"resolved_candidates": {}, "candidate_windows": {}}, "state"),
         ]):
-            with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
+            with patch("nexus.independent_runner._live_asset_fatigue_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
                         run_engine3_cycle("token", "owner/repo")
         send.assert_not_called()
         statuses = [call.args[1] for call in save.call_args_list
@@ -2044,7 +2056,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     snapshots.append((path, copy.deepcopy(document)))
                     save_options.append((path, kwargs))
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                    with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
+                    with patch("nexus.independent_runner._live_asset_fatigue_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
                         run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         send.assert_called_once()
@@ -2113,7 +2125,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ({"events": []}, "archive-current"),
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                    with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
+                    with patch("nexus.independent_runner._live_asset_fatigue_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
                         run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         self.assertEqual(btc_permission_check.call_count, 2)
@@ -2323,7 +2335,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"events": []}, "archive-current"),
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                with patch("nexus.independent_runner._live_asset_level_rsi_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
+                with patch("nexus.independent_runner._live_asset_fatigue_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
                         run_engine3_cycle("token", "owner/repo")
         statuses = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = statuses[-1]["plans"][0]
@@ -2388,27 +2400,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
         )))
 
-    def test_live_asset_final_gate_requires_original_box_and_fresh_aligned_rsi(self):
-        from nexus.independent_runner import _live_asset_level_rsi_gate
+    def test_live_asset_final_gate_checks_only_fresh_1h_fatigue(self):
+        from nexus.independent_runner import _live_asset_fatigue_gate
 
-        candidate = {
-            "symbol": "PF_TESTUSD",
-            "swing_setup": {"qualified": True, "timeframe": "15m", "location": "15m_support",
-                            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0},
-        }
         client = MagicMock()
-        legacy = copy.deepcopy(candidate)
-        legacy["swing_setup"]["timeframe"] = "1h"
-        rejected_legacy = _live_asset_level_rsi_gate(client, legacy, 100.0, "bullish")
-        self.assertFalse(rejected_legacy["allowed"])
-        self.assertEqual(rejected_legacy["reason"], "live_price_outside_original_15m_level_box")
-        client.get_candles.assert_not_called()
-
-        outside = _live_asset_level_rsi_gate(client, candidate, 102.0, "bullish")
-        self.assertFalse(outside["allowed"])
-        self.assertEqual(outside["reason"], "live_price_outside_original_15m_level_box")
-        client.get_candles.assert_not_called()
-
         client.get_candles.return_value = [
             {"time": int(datetime.now(timezone.utc).timestamp()) - (100 - i) * 3600,
              "open": 100.0, "high": 100.5, "low": 99.5, "close": 100.0 + i * 0.01,
@@ -2416,11 +2411,33 @@ class AutomaticSignalGateTests(unittest.TestCase):
             for i in range(100)
         ]
         with patch("nexus.independent_runner._hourly_candles_fresh", return_value=True), \
-             patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0)), \
+             patch("nexus.independent_runner._rsi_signal_pair", return_value=(40.0, 60.0)) as rsi, \
+             patch("nexus.independent_runner._hourly_trend_direction", return_value="bearish") as trend, \
              patch("nexus.independent_runner.evaluate_hourly_fatigue",
-                   return_value={"status": "healthy", "blocked": False}):
-            inside = _live_asset_level_rsi_gate(client, candidate, 100.0, "bullish")
-        self.assertTrue(inside["allowed"], inside)
+                   return_value={"status": "healthy", "blocked": False}) as fatigue:
+            result = _live_asset_fatigue_gate(client, {"symbol": "PF_TESTUSD"}, "bullish")
+        self.assertTrue(result["allowed"], result)
+        self.assertEqual(result["reason"], "asset_1h_fatigue_clear")
+        rsi.assert_not_called()
+        trend.assert_not_called()
+        fatigue.assert_called_once()
+
+    def test_live_asset_final_gate_blocks_unknown_or_exhausted_1h_fatigue(self):
+        from nexus.independent_runner import _live_asset_fatigue_gate
+
+        client = MagicMock()
+        client.get_candles.return_value = [
+            {"time": int(datetime.now(timezone.utc).timestamp()) - (100 - i) * 3600,
+             "open": 100.0, "high": 100.5, "low": 99.5, "close": 100.0,
+             "volume": 1000.0}
+            for i in range(100)
+        ]
+        with patch("nexus.independent_runner._hourly_candles_fresh", return_value=True), \
+             patch("nexus.independent_runner.evaluate_hourly_fatigue",
+                   return_value={"status": "blocked", "blocked": True}):
+            result = _live_asset_fatigue_gate(client, {"symbol": "PF_TESTUSD"}, "bullish")
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "asset_1h_fatigue_blocked_or_unknown")
 
     def test_signal_archive_records_first_closed_minute_price_at_each_checkpoint(self):
         now = datetime(2026, 12, 18, 17, 0, tzinfo=timezone.utc)
