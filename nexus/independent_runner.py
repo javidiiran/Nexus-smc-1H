@@ -1429,7 +1429,7 @@ def _revalidate_level_box_candidates_live(
     client: KrakenPublicClient, candidates: list[dict[str, Any]],
     direction: str, now_ms: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Revalidate incumbents with current Kraken quotes, fresh 15m boxes and 1H confirmation."""
+    """Revalidate incumbents with live quotes, fresh 15m/30m SMC breaks, boxes and 1H controls."""
     valid_candidates = []
     rejected_before_fetch = []
     for candidate in candidates:
@@ -1535,7 +1535,7 @@ def _revalidate_level_box_candidates_live(
 
 
 def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
-    """Recheck BTC permission and prune candidates that leave their original 15m level boxes."""
+    """Recheck the four-part BTC window and prune candidates failing live 15m/30m SMC or box gates."""
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     if not isinstance(document, dict):
         return
@@ -1659,7 +1659,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         now = utc_now().isoformat()
         closed = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "engine": "engine2_scanner1_smc_30m_permission_15m_box_trigger_1h_confirmation_selector",
+            "engine": "engine2_scanner1_smc_15m_30m_permission_15m_box_trigger_1h_confirmation_selector",
             "generated_at": now, "source_engine1_generated_at": None,
             "source_engine1_fresh": False,
             "btc_gate": {
@@ -1688,12 +1688,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
         raw_result = None
     else:
-        # Evaluate the three BTC permission conditions BEFORE iterating assets.
+        # Evaluate all four BTC permission conditions BEFORE iterating assets.
         # A closed/unknown window means no market scan and no candidate formation.
         gate = TrendIntelligenceEngine._btc_gate(context)
         raw_result = None
         if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
-            # Confirm all three BTC permission gates against live Kraken candles
+            # Confirm all four BTC permission gates against live Kraken candles
             # BEFORE allowing Engine 2 to scan or form any asset list.
             live_gate = _btc_final_signal_gate(
                 KrakenPublicClient(), str(gate.get("direction") or "")
@@ -1790,7 +1790,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
-        "engine": "engine2_btc_30m_window_15m_box_trigger_1h_confirmation_selector",
+        "engine": "engine2_btc_15m_30m_window_15m_box_trigger_1h_confirmation_selector",
         "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
@@ -1826,7 +1826,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "The BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition permission window is unchanged. Engine 2 scans only while that window is open. A new asset is admitted only when its live price is inside its own valid 1H support box for BUY or 1H resistance box for SELL, its own 1H RSI(14) is on the correct side of SMA9, its own 1H directional-fatigue check passes, and it has at least 15% of estimated 12h range to an intact 1H swing target with >=1R structural reward/risk. An existing candidate remains while the original 1H box, RSI and fatigue gates remain valid; persistence is not revoked solely by a later score decline. Asset-level SMC breakout selection is not used. All eligible candidates are ranked by the uncalibrated 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas are removed. A candidate remains available while the Engine 2 persistence rule keeps it inside its original 1H support/resistance box and all required asset gates remain valid. Engine 3 uses simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored. Candidate lifetime follows Engine 2 list persistence; there is no independent two-hour deadline.",
+        "policy": "BTC market permission requires four simultaneous checks: latest BTC 30m SMC breakout sets direction; latest BTC 15m SMC breakout matches it; BTC 1H directional fatigue is not blocking; and BTC 1H RSI/SMA9 aligns. Engine 2 scans only while all four pass. A new asset must pass four core admission checks: live price inside its permitted 15m support/resistance box; asset 1H trend aligned with BTC; a fresh asset SMC trigger in the latest three closed 15m candles; and the asset's latest valid 15m and 30m SMC breaks both aligned with the BTC window. The existing asset 1H RSI/SMA9 and fatigue guards remain mandatory. Retained candidates stay only while their original 15m box contains live price, both latest asset SMC breaks remain aligned, and 1H trend/RSI/fatigue controls remain valid; no fixed two-hour expiry applies. Rank only admitted assets by the unchanged 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas remain removed. Engine 3 keeps the existing simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored. Candidate lifetime follows Engine 2 list persistence.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
@@ -3117,10 +3117,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         # final gate rechecks BTC 30m SMC and BTC directional 1H fatigue.
         if not bool(btc_gate.get("active")) or direction != handoff_btc_direction:
             plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "btc_30m_smc_direction_mismatch"
-            plan["plan_status"] = "waiting_for_latest_btc_30m_smc_permission"
+            plan["signal_gate_status"] = "btc_15m_30m_smc_permission_closed"
+            plan["plan_status"] = "waiting_for_aligned_btc_15m_30m_smc_permission"
             plan["entry_setup_confirmed"] = False
-            plan["reason"] = "جهت نامزد با آخرین شکست SMC نیم‌ساعته BTC در فهرست فعلی هم‌جهت نیست."
+            plan["reason"] = "پنجره بازار BTC بسته است؛ شکست‌های SMC پانزده‌دقیقه‌ای و نیم‌ساعته و کنترل‌های یک‌ساعته باید هم‌زمان تأیید شوند."
             continue
         btc_check = _btc_final_signal_gate(planner.client, direction)
         plan["btc_final_check"] = btc_check
@@ -3129,8 +3129,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             fatigue_failure = "fatigue" in gate_reason
             if gate_reason == "btc_30m_smc_direction_mismatch":
                 reason_fa = "آخرین شکست معتبر SMC نیم‌ساعته بیت‌کوین تغییر جهت داده و با جهت این نامزد هم‌خوان نیست؛ سیگنال صادر نشد."
+            elif gate_reason == "btc_15m_smc_direction_mismatch":
+                reason_fa = "آخرین شکست معتبر SMC پانزده‌دقیقه‌ای بیت‌کوین با شکست نیم‌ساعته هم‌جهت نیست؛ سیگنال صادر نشد."
             elif gate_reason in ("btc_30m_smc_breakout_unavailable", "btc_30m_smc_data_unavailable"):
                 reason_fa = "شکست معتبر یا داده کافی SMC نیم‌ساعته بیت‌کوین برای تأیید نهایی در دسترس نیست؛ سیگنال صادر نشد."
+            elif gate_reason in ("btc_15m_smc_breakout_unavailable", "btc_15m_smc_data_unavailable"):
+                reason_fa = "شکست معتبر یا داده کافی SMC پانزده‌دقیقه‌ای بیت‌کوین برای تأیید نهایی در دسترس نیست؛ سیگنال صادر نشد."
+            elif gate_reason == "btc_15m_smc_data_stale":
+                reason_fa = "داده SMC پانزده‌دقیقه‌ای بیت‌کوین قدیمی است؛ تا دریافت داده تازه سیگنال صادر نمی‌شود."
             elif gate_reason == "btc_30m_smc_data_stale":
                 reason_fa = "داده SMC نیم‌ساعته بیت‌کوین قدیمی است؛ تا دریافت داده تازه سیگنال صادر نمی‌شود."
             else:
