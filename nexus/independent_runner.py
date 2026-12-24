@@ -1898,53 +1898,29 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
     )
     return bool(technical and valid_price)
 
-def _live_asset_level_rsi_gate(
-    client: KrakenPublicClient, candidate: dict[str, Any],
-    live_price: float | None, direction: str,
+def _live_asset_fatigue_gate(
+    client: KrakenPublicClient, candidate: dict[str, Any], direction: str,
 ) -> dict[str, Any]:
-    """Fail closed unless the live quote remains in its original 15m box and fresh 1H trend/RSI/fatigue agree."""
-    zone = candidate.get("swing_setup") or {}
-    low = _number(zone.get("allowed_price_box_low")) if isinstance(zone, dict) else None
-    high = _number(zone.get("allowed_price_box_high")) if isinstance(zone, dict) else None
-    expected_location = "15m_support" if direction == "bullish" else "15m_resistance"
-    if (not isinstance(zone, dict) or zone.get("qualified") is not True
-            or zone.get("timeframe") != "15m" or zone.get("location") != expected_location
-            or low is None or high is None or low >= high
-            or not isinstance(live_price, (int, float))
-            or isinstance(live_price, bool) or not isfinite(float(live_price))
-            or not low <= float(live_price) <= high):
-        return {"allowed": False, "reason": "live_price_outside_original_15m_level_box"}
+    """Apply only the fresh 1H asset-fatigue guard after Engine 3's three MACD slope checks."""
     try:
         now_ms = int(utc_now().timestamp() * 1000)
         raw = client.get_candles(str(candidate.get("symbol") or ""), "1h", lookback_hours=240)
         candles = _closed_candles(raw, 3600, now_ms)
         if not _hourly_candles_fresh(candles, now_ms):
-            return {"allowed": False, "reason": "asset_1h_candles_stale_or_missing"}
-        if _hourly_trend_direction(candles) != direction:
-            return {"allowed": False, "reason": "asset_1h_trend_misaligned"}
-        rsi_value, rsi_signal = _rsi_signal_pair(candles)
-        if rsi_value is None or rsi_signal is None:
-            return {"allowed": False, "reason": "asset_1h_rsi_unavailable"}
-        aligned = rsi_value > rsi_signal if direction == "bullish" else rsi_value < rsi_signal
-        if not aligned:
-            return {
-                "allowed": False, "reason": "asset_1h_rsi_signal_misaligned",
-                "rsi": rsi_value, "rsi_signal": rsi_signal,
-            }
+            return {"allowed": False, "reason": "asset_1h_fatigue_data_stale_or_missing"}
         fatigue = evaluate_hourly_fatigue(candles, direction)
         if fatigue.get("status") == "unknown" or fatigue.get("blocked") is True:
             return {
                 "allowed": False, "reason": "asset_1h_fatigue_blocked_or_unknown",
-                "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
+                "fatigue": fatigue,
             }
         return {
-            "allowed": True, "reason": "live_asset_15m_box_1h_trend_rsi_fatigue_confirmed",
-            "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
-            "box_low": low, "box_high": high, "live_price": float(live_price),
+            "allowed": True, "reason": "asset_1h_fatigue_clear",
+            "fatigue": fatigue,
         }
     except Exception as exc:
         return {
-            "allowed": False, "reason": "live_asset_1h_validation_failed",
+            "allowed": False, "reason": "asset_1h_fatigue_validation_failed",
             "error": f"{type(exc).__name__}: {exc}",
         }
 
@@ -3080,12 +3056,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "هر سه فیلتر MACD هم‌زمان تأیید شده‌اند؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
             continue
-        # Revalidate the asset's original 1H box and RSI with fresh Kraken
-        # candles at the actual signal decision, not only the Engine 1 handoff.
-        asset_live_gate = _live_asset_level_rsi_gate(
-            planner.client, candidate, live_price, direction,
+        # After the three simultaneous MACD slope checks, only the asset's
+        # fresh 1H fatigue guard remains as an additional final signal control.
+        asset_live_gate = _live_asset_fatigue_gate(
+            planner.client, candidate, direction,
         )
         plan["asset_live_final_gate"] = asset_live_gate
+        if asset_live_gate.get("fatigue") is not None:
+            plan["hourly_fatigue_guard"] = asset_live_gate["fatigue"]
         if asset_live_gate.get("allowed") is not True:
             asset_gate_reason = str(asset_live_gate.get("reason") or "asset_live_final_gate_blocked")
             fatigue_block = "fatigue" in asset_gate_reason
@@ -3095,7 +3073,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "reason": (
                     "محافظ خستگی یک‌ساعتهٔ ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد."
                     if fatigue_block else
-                    "اعتبارسنجی زندهٔ باکس اصلی یک‌ساعته یا RSI ارز تأیید نشد؛ سیگنال صادر نشد."
+                    "اعتبارسنجی نهایی خستگی یک‌ساعته ارز تأیید نشد؛ سیگنال صادر نشد."
                 ),
             })
             continue
