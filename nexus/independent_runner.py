@@ -1523,8 +1523,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             ENGINE2_PATH, updated, token, repository,
             "Expire NEXUS Engine 2 candidates after one-hour selection persistence",
         )
-    else:
-        _refresh_telegram_market_window_button(updated, token, repository)
+    _refresh_telegram_market_window_button(updated, token, repository)
     _set_engine2_workflow_output(bool(alive))
     if alive:
         _ensure_engine3_monitor(token, repository)
