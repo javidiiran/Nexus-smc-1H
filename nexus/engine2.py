@@ -1,4 +1,4 @@
-"""NEXUS FUTURES Engine 2 — BTC 30m permission and 15m S/R + trigger selection.
+"""NEXUS FUTURES Engine 2 — aligned BTC 15m/30m permission and 15m S/R + trigger selection.
 
 The BTC three-condition window is unchanged. Asset admission uses a 15m
 support/resistance box and confirmed 15m SMC trigger, with 1H trend, RSI and
@@ -954,9 +954,9 @@ class TrendIntelligenceEngine:
                        "signal": round(rsi_signal, 4) if rsi_signal is not None else None,
                        "allowed": rsi_aligned, "timeframe": "1h",
                        "rule": "BUY: RSI above SMA9 signal; SELL: RSI below SMA9 signal"},
-            "stage": "smc_breakout" if valid else "unknown",
-            "stage_fa": "شکست SMC نیم‌ساعته" if valid else "نامشخص",
-            "timeframe": "30m", "source": "Scanner-1 LuxAlgo SMC latest BTC breakout",
+            "stage": "smc_15m_30m_aligned_breakout" if valid else "unknown",
+            "stage_fa": "شکست‌های هم‌جهت SMC در ۱۵ و ۳۰ دقیقه" if valid else "نامشخص",
+            "timeframe": "15m+30m", "source": "Scanner-1 LuxAlgo SMC latest aligned BTC 15m/30m breakouts",
             "breakout_color": breakout_color,
             "smc_15m_confirmation": {
                 "status": smc_15m.get("status", "unavailable"),
@@ -1200,7 +1200,7 @@ class TrendIntelligenceEngine:
             "market_direction_gate": {
                 "active": gate_active, "dominant_direction": direction if gate_active else None,
                 "timeframe": "30m", "source": "latest BTC SMC breakout",
-                "policy": "The original BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition window is unchanged. Engine 2 only scans while that window is open.",
+                "policy": "BTC permission requires four simultaneous checks: latest BTC 30m SMC breakout, latest BTC 15m SMC breakout aligned with 30m, non-blocking directional BTC 1H fatigue, and direction-aligned BTC 1H RSI/SMA9. Engine 2 scans only while all four pass.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "15m",
