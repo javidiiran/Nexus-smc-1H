@@ -1139,7 +1139,7 @@ def _continuation_opportunity_score(
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: four-condition BTC window and six-condition per-asset admission."""
+    """Engine 2: BTC permission plus healthy-trend 1H pullback/base candidate admission."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -1445,7 +1445,7 @@ class TrendIntelligenceEngine:
                 "ranking_priority": ["healthy_daily_trend", "1h_pullback_base_and_initial_continuation", "weighted_daily_adx_er_descending", "continuation_opportunity_score", "remaining_structural_room", "liquidity"],
                 "score_type": "uncalibrated_continuation_opportunity_proxy_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
-                "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
+                "quality_floor": {"minimum_structural_room_pct": 0.0,
                                   "minimum_potential_reward_risk": 1.0,
                                   "role": "ranking_diagnostic_only_not_an_admission_gate"},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
