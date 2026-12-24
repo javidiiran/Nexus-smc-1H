@@ -1227,6 +1227,10 @@ def _merge_level_box_candidate_retention(
         symbol = str(old.get("symbol") or "").upper()
         if not symbol or str(old.get("direction") or "").lower() != direction:
             continue
+        old_gate = old.get("asset_gate") or {}
+        if (old.get("selection_policy_version") != "sqzmom15_v1"
+                and old_gate.get("sqzmom_reversal_15m") is not True):
+            continue  # Do not carry pre-SQZMOM box-based candidates across the migration.
         previous_by_symbol[symbol] = old
         if expiry_ms(old) <= now_ms:
             continue
@@ -1268,6 +1272,7 @@ def _merge_level_box_candidate_retention(
             f"{symbol}|{direction}|{event_id}".encode("utf-8")
         ).hexdigest()[:32]
         item["retention_policy"] = "fixed_one_hour_from_confirmed_sqzmom_selection; new_pivot_reselects_and_restarts"
+        item["selection_policy_version"] = "sqzmom15_v1"
         item["btc_direction"] = direction
         source_key = str(item.get("source_key") or symbol)
         item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
@@ -1378,7 +1383,13 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     current = list(document.get("selected_top_20") or document.get("active_candidates") or [])
     alive = []
     expired = []
+    legacy_rejected = []
     for item in current:
+        item_gate = item.get("asset_gate") or {}
+        if (item.get("selection_policy_version") != "sqzmom15_v1"
+                and item_gate.get("sqzmom_reversal_15m") is not True):
+            legacy_rejected.append(str(item.get("symbol") or "unknown").upper())
+            continue
         expiry = _number(item.get("selection_expires_at_ms"))
         if expiry is None:
             selected_at = item.get("selected_at") or item.get("last_selected_at")
@@ -1409,7 +1420,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         },
         "candidate_set_hash": _candidate_set_hash(alive, gate),
     })
-    if expired or len(alive) != len(current):
+    if expired or legacy_rejected or len(alive) != len(current):
         save_json(
             ENGINE2_PATH, updated, token, repository,
             "Expire NEXUS Engine 2 candidates after one-hour selection persistence",
