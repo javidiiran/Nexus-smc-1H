@@ -688,7 +688,7 @@ def _quarter_hour_swing_zone(
                 "fibonacci_0_618": fib, "zone_to_fibonacci_atr": fib_dist,
                 "displacement_atr": displacement,
                 "independent_price_tests": len(points), "lookback_15m_candles": len(window),
-                "pivot_confirmation": "deferred_to_engine3",
+                "pivot_confirmation": "deferred_to_engine2_signal",
             },
             "price_position": position.get("state"),
             "level_position": position,
@@ -1263,7 +1263,7 @@ class TrendIntelligenceEngine:
             six_hour = _number(momentum.get("6bar"))
             swing_setup = {
                 "qualified": zone.get("qualified") is True, "informational_only": True, "timeframe": "15m",
-                "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
+                "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
                 "location": zone.get("location"),
                 "allowed_price_box_low": zone.get("zone_low"),
                 "allowed_price_box_high": zone.get("zone_high"),
@@ -1287,7 +1287,7 @@ class TrendIntelligenceEngine:
                 "rejection_reasons": rejection_reasons,
                 "discovery_setup": {"timeframe": "15m", "zone": zone,
                                     "trigger_15m": sqzmom_trigger,
-                                    "entry_timeframe_owner": "engine3"},
+                                    "entry_timeframe_owner": "engine2_signal"},
                 "swing_setup": swing_setup,
                 "asset_1h_rsi": {
                     "status": "ok" if asset_rsi_available else "unknown",
@@ -1335,7 +1335,7 @@ class TrendIntelligenceEngine:
                     "four_hour_direction": (((asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
                     "four_hour_trend_score": (((asset.get("timeframes") or {}).get("4h") or {}).get("trend_score")),
                     "confirmed": _is_directional_trend_leader(asset, direction),
-                    "informational_only": True,
+                    "informational_only": False,
                 },
                 "last_price": price,
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
@@ -1465,12 +1465,13 @@ class TrendIntelligenceEngine:
                 "support_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "15m_support" and x.get("eligible")),
                 "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "15m_resistance" and x.get("eligible")),
                 "trend_4h_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("trend_4h_aligned")),
+                "daily_trend_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("daily_trend_aligned")),
                 "pullback_1h_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("pullback_1h")),
                 "trend_and_daily_top_10_count": sum(1 for x in eligible if x.get("trend_and_daily_top_10_priority")),
                 "selection_cap": MAX_CANDIDATES,
             },
-            "selected_top_20": selected, "all_asset_evaluations": evaluations,
-            "handoff_to_engine3": {
+            "selected_top_10": selected, "selected_top_20": selected, "all_asset_evaluations": evaluations,
+            "handoff_to_engine2_signal": {
                 "instruction": "Engine 2 itself continuously monitors the canonical ten-asset list. Each asset passed aligned daily+4H trend, 1H EMA20/EMA50 corrective-base zone, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC gate. Daily and six-hour directional momentum feed ranking; the global positive daily top ten receive a purple marker. Signal trigger is 15m MACD slope followed by final 5m MACD slope.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
