@@ -1136,9 +1136,8 @@ class TrendIntelligenceEngine:
                     asset_rsi < asset_rsi_signal if direction == "bearish" else False
                 )
             )
-            # Exactly four asset-admission gates: 15m SQZMOM reversal, 1H RSI,
-            # 1H fatigue, and aligned latest 15m asset SMC break.
-            # SQZMOM 15m is diagnostic only; it is not an Engine 2 asset-selection gate.
+            # Exactly three asset-admission gates: aligned 1H RSI, non-blocking
+            # 1H fatigue, and aligned latest 15m asset SMC break. SQZMOM is diagnostic only.
             is_eligible = bool(asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok)
 
             rejection_reasons = []
@@ -1290,7 +1289,7 @@ class TrendIntelligenceEngine:
         }
         return {
             "schema_version": SCHEMA_VERSION,
-            "engine": "scanner1_btc_four_condition_permission_asset_four_condition_selector",
+            "engine": "scanner1_btc_four_condition_permission_asset_three_condition_selector",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": gate,
@@ -1335,7 +1334,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 receives only the canonical Engine 2 list. Each listed asset passed the confirmed five-bar 15m SQZMOM reversal, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC gate only. Support/resistance boxes do not gate selection. Engine 3 entry filters and signal rules are unchanged.",
+                "instruction": "Engine 3 receives only the canonical Engine 2 list. Each listed asset passed aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC gate. 15m SQZMOM is informational only and does not gate selection. Support/resistance boxes do not gate selection. Engine 3 entry filters and signal rules are unchanged.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
