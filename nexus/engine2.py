@@ -2,7 +2,7 @@
 
 BTC permission remains unchanged. Each asset must pass a five-closed-bar 15m
 SQZMOM reversal, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest
-15m/30m SMC breaks. Support/resistance boxes are informational only.
+15m SMC break. Support/resistance boxes are informational only.
 """
 from __future__ import annotations
 
@@ -153,7 +153,7 @@ def _sqzmom_reversal_trigger(
     if len(values) < 3:
         return {**empty, "reason": "insufficient_sqzmom_histogram"}
     first_candle_index = len(candles) - len(values)
-    first_pivot = max(1, len(values) - lookback_bars)
+    first_pivot = max(1, len(values) - lookback_bars + 1)
     last_pivot = len(values) - 2
     pivots = []
     for i in range(first_pivot, last_pivot + 1):
@@ -1137,7 +1137,7 @@ class TrendIntelligenceEngine:
                 )
             )
             # Exactly four asset-admission gates: 15m SQZMOM reversal, 1H RSI,
-            # 1H fatigue, and aligned latest 15m/30m asset SMC breaks.
+            # 1H fatigue, and aligned latest 15m asset SMC break.
             is_eligible = bool(
                 sqzmom_ok and asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok
             )
