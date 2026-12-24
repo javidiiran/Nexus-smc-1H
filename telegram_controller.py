@@ -774,15 +774,20 @@ def send_asset_detail(symbol: str) -> None:
     symbol = str(symbol or "").strip().upper()
     if not symbol or len(symbol) > 32:
         raise ValueError("شناسه ارز برای نمایش جزئیات معتبر نیست.")
+    # Match the exact canonical list used by the "لیست ۲۰ ارز" button.
+    document = github_read_json("data/engine2_candidates.json")
+    latest_candidates = list(document.get("selected_top_20") or [])
+    candidate = next((p for p in latest_candidates if str(p.get("symbol") or "").upper() == symbol), None)
+    if candidate is None and symbol not in ("PF_XBTUSD", "PF_XAUTUSD"):
+        raise ValueError(f"ارز {symbol} دیگر در آخرین فهرست معتبر ۲۰ ارز وجود ندارد.")
     status = github_read_json("data/engine3_status.json")
     plan = next((p for p in (status.get("plans") or []) if str(p.get("symbol") or "").upper() == symbol), None)
-    if plan is None:
-        document = github_read_json("data/engine2_candidates.json")
-        plan = next((p for p in (document.get("selected_top_20") or []) if str(p.get("symbol") or "").upper() == symbol), None)
-        if plan is None:
-            raise ValueError(f"ارز {symbol} در snapshot فعلی پیدا نشد.")
+    if plan is None and candidate is not None:
+        plan = candidate
         from main import format_asset_summary
         send_report(f"📊 جزئیات {symbol}\n{format_asset_summary(plan)}\n\nبرای این ارز هنوز برنامهٔ ورود ذخیره‌شده‌ای در موتور سوم وجود ندارد.")
+    elif plan is None:
+        send_report(f"📊 جزئیات {symbol}\nاین نماد در گزارش بازار است؛ هنوز برنامهٔ ورود معاملاتی برای آن تعریف نشده است.")
     else:
         from main import build_entry_report
         context = status.get("market_context") or {}
