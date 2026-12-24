@@ -2376,9 +2376,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
         candidate = {
             "symbol": "PF_TESTUSD",
-            "swing_setup": {"allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0},
+            "swing_setup": {"qualified": True, "timeframe": "15m", "location": "15m_support",
+                            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0},
         }
         client = MagicMock()
+        legacy = copy.deepcopy(candidate)
+        legacy["swing_setup"]["timeframe"] = "1h"
+        rejected_legacy = _live_asset_level_rsi_gate(client, legacy, 100.0, "bullish")
+        self.assertFalse(rejected_legacy["allowed"])
+        self.assertEqual(rejected_legacy["reason"], "live_price_outside_original_15m_level_box")
+        client.get_candles.assert_not_called()
+
         outside = _live_asset_level_rsi_gate(client, candidate, 102.0, "bullish")
         self.assertFalse(outside["allowed"])
         self.assertEqual(outside["reason"], "live_price_outside_original_15m_level_box")
@@ -2512,7 +2520,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         output.assert_called_once_with(False)
         ensure.assert_not_called()
 
-    def test_live_monitor_revalidates_with_current_kraken_price_and_hourly_candles(self):
+    def test_live_monitor_revalidates_with_current_kraken_price_and_15m_and_hourly_candles(self):
         now = datetime.now(timezone.utc)
         now_ms = int(now.timestamp() * 1000)
         symbol = "PF_LIVEUSD"
