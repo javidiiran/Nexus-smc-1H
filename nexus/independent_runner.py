@@ -2524,8 +2524,10 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     # An empty or closed Engine 2 handoff disables Engine 2 immediately:
     # no market client, archive price scan, pending delivery, or entry planning.
     if not candidates or btc_gate.get("active") is not True:
-        state, _ = load_json(ENGINE2_SIGNAL_STATE_PATH, token, repository, default={})
-        state = state if isinstance(state, dict) else {}
+        # Reuse the state already loaded for archive reconciliation above.
+        # Avoid a redundant repository read and keep closed/empty-cycle paths
+        # deterministic for both runtime and mocked regression tests.
+        state = signal_state_for_recovery
         inactive_state = {
             "schema_version": "nexus.engine3.state.v1",
             "updated_at": utc_now().isoformat(),
