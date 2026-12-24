@@ -186,11 +186,13 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
             "direction": "bullish", "eligible": True, "score": score,
             "daily_return_24h_pct": daily, "change_6h_pct": 0.6,
             "opportunity": {
-                "score": score, "forward_opportunity_score": score,
-                "trend_quality_score": score / 2,
+                "score": score, "adx_er_priority_score": score,
+                "forward_opportunity_score": score, "trend_quality_score": score / 2,
                 "components": {"structural_room": 1.0},
             },
-            "discovery_setup": {"zone": zone, "trigger_15m": {
+            "discovery_setup": {"zone": zone, "continuation_structure": {
+                "qualified": True, "timeframe": "1h", "direction": "bullish",
+            }, "trigger_15m": {
                 "qualified": True, "direction": "bullish", "event_id": event_id,
                 "pivot_candle_time": self.now_ms,
             }},
@@ -216,29 +218,26 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
                 fresh, previous, context, "bullish", now_ms or self.now_ms,
             )
 
-    def test_candidate_persists_beyond_one_hour_while_original_box_and_conditions_hold(self):
+    def test_candidate_expires_after_one_hour_even_if_structure_remains_qualified(self):
         selected_at = (self.now - timedelta(hours=4)).isoformat()
         candidate = self.candidate(selected_at=selected_at)
-        retained = self.merge([], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
-        self.assertEqual(len(retained), 1)
-        self.assertEqual(retained[0]["selected_at"], selected_at)
-        self.assertNotIn("selection_expires_at_ms", retained[0])
-        self.assertIn("no_time_expiry", retained[0]["retention_policy"])
+        expired = self.merge([candidate], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
+        self.assertEqual(expired, [])
 
-    def test_previous_candidate_is_retained_without_sqzmom_metadata(self):
+    def test_previous_candidate_is_not_retained_without_a_current_fresh_setup(self):
         legacy = self.candidate()
         legacy.pop("selection_policy_version", None)
         legacy.pop("asset_gate", None)
         legacy["discovery_setup"].pop("trigger_15m", None)
         retained = self.merge([], [legacy], self.engine1_context([(legacy["symbol"], 100.0, 1.0)]))
-        self.assertEqual(len(retained), 1)
+        self.assertEqual(retained, [])
 
-    def test_original_1h_support_resistance_box_is_mandatory_for_retention(self):
+    def test_original_1h_support_resistance_box_is_not_an_admission_gate(self):
         candidate = self.candidate()
         candidate["discovery_setup"].pop("zone")
         candidate.pop("swing_setup", None)
-        retained = self.merge([], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
-        self.assertEqual(retained, [])
+        retained = self.merge([candidate], [], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
+        self.assertEqual(len(retained), 1)
 
     def test_same_sqzmom_event_does_not_change_candidate_identity_or_selected_at(self):
         candidate = self.candidate()
@@ -250,8 +249,9 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["candidate_id"], candidate["candidate_id"])
         self.assertEqual(selected[0]["selected_at"], candidate["selected_at"])
-        self.assertEqual(selected[0]["discovery_setup"]["zone"]["zone_low"], 99.0)
         self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
+        self.assertEqual(selected[0]["selection_expires_at_ms"],
+                         int(datetime.fromisoformat(candidate["selected_at"]).timestamp() * 1000) + 3600000)
 
     def test_new_sqzmom_event_does_not_restart_candidate_or_replace_original_box(self):
         old = self.candidate(event_id="pivot-old")
@@ -263,12 +263,13 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["candidate_id"], old["candidate_id"])
         self.assertEqual(selected[0]["selected_at"], old["selected_at"])
-        self.assertEqual(selected[0]["discovery_setup"]["zone"]["zone_high"], 101.0)
+        self.assertEqual(selected[0]["discovery_setup"]["trigger_15m"]["event_id"], "pivot-new")
 
-    def test_retained_candidate_is_removed_after_leaving_the_original_1h_box(self):
+    def test_valid_continuation_setup_is_not_rejected_for_leaving_the_old_box(self):
         old = self.candidate()
-        retained = self.merge([], [old], self.engine1_context([(old["symbol"], 102.0, 1.0)]))
-        self.assertEqual(retained, [])
+        fresh = self.candidate()
+        retained = self.merge([fresh], [old], self.engine1_context([(old["symbol"], 102.0, 1.0)]))
+        self.assertEqual(len(retained), 1)
 
     def test_daily_top_ten_marker_does_not_override_forward_opportunity_ranking(self):
         daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0, daily=1.0)
@@ -661,8 +662,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             {"ref": "main", "inputs": {"force_reselect": "true"}},
         )
 
-    def test_engine2_signal_receives_at_most_the_final_ten_engine2_candidates(self):
-        self.assertEqual(MAX_ACTIVE_CANDIDATES, 10)
+    def test_engine2_signal_receives_at_most_the_final_twenty_engine2_candidates(self):
+        self.assertEqual(MAX_ACTIVE_CANDIDATES, 20)
 
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
