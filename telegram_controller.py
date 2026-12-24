@@ -292,7 +292,7 @@ def _market_window_button_state() -> tuple[str, str, str]:
             "btc_live_direction_changed_since_engine2_handoff": "جهت زندهٔ BTC تغییر کرده است",
         }
         reasons = gate.get("rejection_reasons") or []
-        if not reasons and status.get("engine3_closed_reason"):
+        if not reasons and status.get("engine2_signal_closed_reason"):
             reasons = [status["engine3_closed_reason"]]
         readable = [reason_labels.get(str(item), str(item)) for item in reasons]
         if not readable:
@@ -763,7 +763,7 @@ def send_top20_candidates() -> None:
     )
     if list_age_seconds is None or list_age_seconds > 30 * 60 or list_age_seconds < -5 * 60:
         send_report(
-            "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
+            "📊 NEXUS FUTURES | لیست ۱۰ ارز\n"
             + _btc_fatigue_status_line(gate) + "\n"
             + _btc_rsi_status_line(gate) + "\n"
             + f"آخرین فهرست معتبر نیست؛ سن آن {list_age_text} است و سقف مجاز ۳۰ دقیقه است. "
@@ -775,7 +775,7 @@ def send_top20_candidates() -> None:
         # context is temporarily unavailable; the warning below blocks actionability.
         engine1_context = {"btc": {}, "assets": {}}
     permitted_direction = gate.get("direction") if gate.get("direction") in ("bullish", "bearish") else None
-    source_candidates = document.get("selected_top_20") or []
+    source_candidates = document.get("selected_top_10") or document.get("selected_top_20") or []
     # Do not re-rank, filter, or reconstruct this list in Telegram:
     # its order and membership must be byte-for-byte the canonical Engine 2 handoff.
     candidates = list(source_candidates)
@@ -807,20 +807,20 @@ def send_top20_candidates() -> None:
     # The complete four-condition BTC gate is the only list permission source.
     if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_smc_direction != permitted_direction:
         send_report(
-            "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
+            "📊 NEXUS FUTURES | لیست ۱۰ ارز\n"
             + _btc_fatigue_status_line(gate) + "\n"
             + _btc_rsi_status_line(gate) + "\n"
             + "مجوز BTC بسته است: هر چهار شرط شکست SMC نیم‌ساعته، هم‌جهتی شکست ۱۵ دقیقه‌ای با ۳۰ دقیقه، نبود خستگی یک‌ساعته و موقعیت صحیح RSI نسبت به خط سیگنال باید هم‌زمان برقرار باشند."
         )
         return
     if (
-        len(candidates) > 20
+        len(candidates) > 10
         or not document.get("generated_at")
         or document.get("selected_count") != len(candidates)
         or selected_identity != active_identity
         or any(not item[0] for item in selected_identity)
     ):
-        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\n" + _btc_fatigue_status_line(gate) + "\n" + _btc_rsi_status_line(gate) + "\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز BTC سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
+        send_report("📊 NEXUS FUTURES | لیست ۱۰ ارز\n" + _btc_fatigue_status_line(gate) + "\n" + _btc_rsi_status_line(gate) + "\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۱۰تایی یا مجوز BTC سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
     try:
         selected_at = datetime.fromisoformat(str(document.get("generated_at") or "").replace("Z", "+00:00"))
@@ -841,7 +841,7 @@ def send_top20_candidates() -> None:
         _btc_rsi_status_line(gate),
         *format_final_direction_permission_lines(gate),
         *format_btc_regime_report_lines(btc_context),
-        "📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
+        "📊 NEXUS FUTURES | لیست ۱۰ ارز | آخرین انتخاب موتور دوم",
         f"زمان تشکیل فهرست و آماده‌سازی ستاپ‌ها: {selected_at_tehran} (وقت تهران)",
         "وضعیت بیت‌کوین:",
         format_market_asset_summary("PF_XBTUSD", btc_context),
@@ -849,7 +849,7 @@ def send_top20_candidates() -> None:
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"زمان ثبت UTC انتخاب: {document.get('generated_at', 'نامشخص')}",
         f"سن فهرست: {list_age_text} | سقف اعتبار درخواستی: ۳۰ دقیقه",
-        f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۲۰",
+        f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۱۰",
         "چکر تازگی: " + (
             "تازه ✓" if (_fresh_engine2_handoff(document) and engine1_handoff_matches)
             else "قدیمی ✗؛ موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است یا داده منقضی است"
@@ -906,9 +906,9 @@ def send_asset_detail(symbol: str) -> None:
     symbol = str(symbol or "").strip().upper()
     if not symbol or len(symbol) > 32:
         raise ValueError("شناسه ارز برای نمایش جزئیات معتبر نیست.")
-    # Match the exact canonical list used by the "لیست ۲۰ ارز" button.
+    # Match the exact canonical list used by the "لیست ۱۰ ارز" button.
     document = github_read_json("data/engine2_candidates.json")
-    latest_candidates = list(document.get("selected_top_20") or [])
+    latest_candidates = list(document.get("selected_top_10") or document.get("selected_top_20") or [])
     candidate = next((p for p in latest_candidates if str(p.get("symbol") or "").upper() == symbol), None)
     archived_signal = False
     market_asset_known = symbol in ("PF_XBTUSD", "PF_XAUTUSD")
@@ -981,7 +981,7 @@ def send_entry_points_report() -> None:
         status = github_read_json("data/engine3_status.json")
     except Exception as exc:
         send_report(
-            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
+            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۱۰ ارز\n"
             f"دریافت snapshot موتور دوم ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
         return
@@ -1063,7 +1063,7 @@ def send_entry_points_report() -> None:
         )
         send_report(
             report_header + "\n"
-            + "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\n"
+            + "🎯 NEXUS FUTURES | گزارش نقطه ورود ۱۰ ارز\n"
             + f"در آخرین snapshot موتور دوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}\n"
             + ("چکر تازگی: تازه ✓" if age_seconds <= 300 and age_seconds >= -60 else "چکر تازگی: قدیمی ✗")
         )
@@ -1162,7 +1162,7 @@ def send_entry_points_report() -> None:
     }
     report = build_entry_report(result, six_tf=None, market_context=market_context, compact=True)
     prefix = (
-        "این برنامه‌ها بر پایه همان خروجی ۲۰تایی موتور دوم در snapshot موتور دوم محاسبه شده‌اند؛ هشدارهای همگام‌سازی نسخه در ادامه آمده‌اند.\n"
+        "این برنامه‌ها بر پایه همان خروجی ۱۰تایی موتور دوم در snapshot موتور دوم محاسبه شده‌اند؛ هشدارهای همگام‌سازی نسخه در ادامه آمده‌اند.\n"
         f"زمان تهیه اطلاعات ستاپ و آخرین محاسبه موتور دوم: {_tehran_report_time(checked_at)} (وقت تهران)\n"
         f"زمان انتخاب فهرست موتور دوم: {_tehran_report_time(status.get('source_engine2_generated_at'))} (وقت تهران)\n"
         f"آخرین snapshot موتور اول: {_tehran_report_time(latest_engine1_at)} (وقت تهران)\n"
@@ -1181,7 +1181,7 @@ def send_entry_points_report() -> None:
     }
     send_report(prefix + "\n" + report, include_menu=False, reply_markup=report_markup)
     send_asset_chart_photos(
-        ["PF_XBTUSD"], "نقطه ورود ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست نیم‌ساعته",
+        ["PF_XBTUSD"], "نقطه ورود ۱۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست نیم‌ساعته",
         include_menu=False, reply_markup=keyboard(),
     )
 
@@ -1398,7 +1398,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     # Report buttons only read the latest persisted engine snapshots. They never
     # start a scan or emit a misleading "processing" chat message.
-    report_actions = {"show_top20", "engine2_filter_report", "entry_points", "signal_archive", "market_report", "current_assets", "market_window_status"}
+    report_actions = {"show_top10", "engine2_filter_report", "entry_points", "signal_archive", "market_report", "current_assets", "market_window_status"}
     is_asset_detail = isinstance(action, str) and action.startswith("asset_detail|")
     _answer_callback(
         callback,
@@ -1410,7 +1410,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     try:
         if is_asset_detail:
             send_asset_detail(action.split("|", 1)[1])
-        elif action == "show_top20":
+        elif action in ("show_top10", "show_top20"):
             send_top20_candidates()
         elif action == "engine2_filter_report":
             send_engine2_filter_report()
@@ -1421,11 +1421,11 @@ def handle_update(update: dict[str, Any]) -> bool:
         elif action == "market_window_status":
             send_market_window_status()
         elif action == "full_scan":
-            telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم سپرده شد."})
+            telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ بازانتخاب کامل فهرست ۱۰ ارز به موتور دوم سپرده شد."})
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، پنجره زنده BTC را کنترل می‌کند. هر ارز باید RSI یک‌ساعته و خستگی یک‌ساعته هم‌جهت/مجاز، شکست SMC پانزده‌دقیقه‌ای هم‌جهت، روند چهار‌ساعته هم‌جهت و قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 داشته باشد. ارزهای دارای روند روزانه و چهار‌ساعته تأییدشده که در ده ارز برتر روزانه در جهت مجاز بازار هستند، اولویت بالاتری می‌گیرند. موتور دوم فهرست را به‌روز می‌کند و هر ۳۰ ثانیه تأیید کندل بسته‌شده پنج‌دقیقه را بررسی می‌کند؛ با تأیید MACD پنج‌دقیقه و عبور از کنترل‌های نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. موتور سوم مستقل وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
+                "text": "🔄 درخواست بازانتخاب کامل فهرست ۱۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، پنجره زنده BTC را کنترل می‌کند. هر ارز باید RSI یک‌ساعته و خستگی یک‌ساعته هم‌جهت/مجاز، شکست SMC پانزده‌دقیقه‌ای هم‌جهت، روند چهار‌ساعته هم‌جهت و قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 داشته باشد. ارزهای دارای روند روزانه و چهار‌ساعته تأییدشده که در ده ارز برتر روزانه در جهت مجاز بازار هستند، اولویت بالاتری می‌گیرند. موتور دوم فهرست را به‌روز می‌کند و هر ۳۰ ثانیه تأیید کندل بسته‌شده پنج‌دقیقه را بررسی می‌کند؛ با تأیید MACD پنج‌دقیقه و عبور از کنترل‌های نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. موتور دوم مستقل وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
@@ -1474,10 +1474,10 @@ def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
-        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
+        [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🔎 گزارش فیلترهای موتور دوم", "callback_data": "engine2_filter_report"}],
-        [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
-        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
+        [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۱۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
         [{"text": "🗑 پاک کردن سیگنال‌های نهایی", "callback_data": "clear_signal_archive"}],
         [{"text": f"{icon} {label}", "callback_data": "market_window_status"}],
