@@ -100,6 +100,10 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "rsi_1h_allowed": (gate.get("rsi_1h") or {}).get("allowed"),
             "rsi_1h_value": (gate.get("rsi_1h") or {}).get("value"),
             "rsi_1h_signal": (gate.get("rsi_1h") or {}).get("signal"),
+            "smc_15m_confirmation": {
+                "direction": (gate.get("smc_15m_confirmation") or {}).get("direction"),
+                "aligned_with_30m": (gate.get("smc_15m_confirmation") or {}).get("aligned_with_30m"),
+            },
         },
         "candidate_count": document.get("candidate_count"),
         "setup_ready_count": document.get("setup_ready_count"),
@@ -548,6 +552,11 @@ def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> 
                 "btc_30m_smc_data_stale": "داده شکست 30m قدیمی",
                 "btc_30m_smc_direction_mismatch": "جهت شکست 30m",
                 "btc_30m_smc_color_mismatch": "رنگ شکست 30m",
+                "btc_15m_smc_breakout_missing_or_misaligned_with_30m": "شکست 15m/30m",
+                "btc_15m_smc_breakout_unavailable": "شکست 15m",
+                "btc_15m_smc_direction_mismatch": "جهت شکست 15m",
+                "btc_15m_smc_data_unavailable": "داده شکست 15m",
+                "btc_15m_smc_data_stale": "داده شکست 15m قدیمی",
                 "btc_hourly_fatigue_blocked": "خستگی 1h",
                 "btc_hourly_fatigue_blocked_or_unknown": "خستگی 1h",
                 "btc_hourly_fatigue_data_unavailable": "داده خستگی 1h",
@@ -926,6 +935,14 @@ def _btc_30m_breakout_notification(context: dict[str, Any]) -> str:
     except (TypeError, ValueError, OverflowError, OSError):
         local_time = "نامشخص"
     direction = "صعودی / BUY 🟢" if event.get("direction") == "bullish" else "نزولی / SELL 🔴"
+    smc_15m = btc.get("smc_15m_latest_breakout") or {}
+    event_15m = smc_15m.get("event") or {}
+    direction_15m = str(smc_15m.get("direction") or event_15m.get("direction") or "").lower()
+    direction_30m = str(event.get("direction") or "").lower()
+    confirmation_15m = (
+        "هم‌جهت" if direction_15m == direction_30m and direction_15m in ("bullish", "bearish")
+        else "مخالف" if direction_15m in ("bullish", "bearish") else "ناموجود"
+    )
     technical = btc.get("technical_rating") or {}
     ratings = technical.get("ratings") or {}
     macd = (btc.get("technical_macd") or {}).get("timeframes") or {}
@@ -946,7 +963,8 @@ def _btc_30m_breakout_notification(context: dict[str, Any]) -> str:
         )
     return "\n".join([
         "🚨 NEXUS SMC | شکست جدید بیت‌کوین در ۳۰ دقیقه",
-        f"جهت شکست و جهت مجاز بازار: {direction}",
+        f"جهت شکست SMC در ۳۰ دقیقه: {direction}",
+        f"تأیید آخرین شکست SMC در ۱۵ دقیقه: {confirmation_15m}",
         f"زمان کندل شکست: {local_time} (تهران)",
         f"محدوده باکس SMC: {event.get('low', 'نامشخص')} تا {event.get('high', 'نامشخص')}",
         f"قیمت بسته‌شدن کندل شکست: {event.get('close', 'نامشخص')}",
@@ -1187,6 +1205,19 @@ def _merge_level_box_candidate_retention(
         asset = assets_by_symbol.get(symbol)
         if not isinstance(asset, dict) or asset.get("data_status") != "ok":
             return None
+        latest_15m = asset.get("smc_15m_latest_breakout") or {}
+        latest_15m_event = latest_15m.get("event") or {}
+        latest_30m = asset.get("smc_30m_latest_breakout") or {}
+        latest_30m_event = latest_30m.get("event") or {}
+        latest_15m_direction = str(
+            latest_15m.get("direction") or latest_15m_event.get("direction") or ""
+        ).lower()
+        latest_30m_direction = str(
+            latest_30m.get("direction") or latest_30m_event.get("direction") or ""
+        ).lower()
+        if (latest_15m.get("status") != "ok" or latest_30m.get("status") != "ok"
+                or latest_15m_direction != direction or latest_30m_direction != direction):
+            return None
         zone = candidate.get("swing_setup") or {}
         if not isinstance(zone, dict) or zone.get("timeframe") != "15m" or zone.get("qualified") is not True:
             return None
@@ -1252,8 +1283,16 @@ def _merge_level_box_candidate_retention(
         }
         candidate["asset_1h_fatigue_guard"] = fatigue
         candidate["asset_1h_fatigue_allowed"] = True
+        candidate["asset_latest_smc_breaks"] = {
+            "15m": {"status": latest_15m.get("status"), "direction": latest_15m_direction,
+                    "event": latest_15m_event},
+            "30m": {"status": latest_30m.get("status"), "direction": latest_30m_direction,
+                    "event": latest_30m_event},
+            "aligned_with_market_window": True,
+        }
         candidate["asset_gate"] = {
             "support_resistance_15m": True, "smc_trigger_15m": True,
+            "smc_breaks_15m_30m_aligned": True,
             "trend_1h": True, "rsi_1h": True, "fatigue_1h": True,
             "hourly_data_fresh": True, "passed": True,
         }
@@ -1271,7 +1310,7 @@ def _merge_level_box_candidate_retention(
         candidate["last_selected_at"] = utc_now().isoformat()
         candidate["btc_direction"] = direction
         candidate["retention_policy"] = (
-            "while_original_15m_box_contains_live_price_and_asset_1h_trend_rsi_and_fatigue_remain_aligned"
+            "while_original_15m_box_contains_live_price_latest_asset_15m_30m_smc_breaks_align_and_asset_1h_trend_rsi_fatigue_remain_aligned"
         )
         return candidate
 
@@ -1404,7 +1443,7 @@ def _revalidate_level_box_candidates_live(
     client: KrakenPublicClient, candidates: list[dict[str, Any]],
     direction: str, now_ms: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Revalidate incumbents with current Kraken quotes, fresh 15m boxes and 1H confirmation."""
+    """Revalidate incumbents with live quotes, fresh 15m/30m SMC breaks, boxes and 1H controls."""
     valid_candidates = []
     rejected_before_fetch = []
     for candidate in candidates:
@@ -1431,28 +1470,45 @@ def _revalidate_level_box_candidates_live(
         live_prices = _load_ticker_prices(client, symbols)
         raw_candles, failed = client.get_many_1h(symbols, lookback_hours=240)
         raw_15m, failed_15m = client.get_many_15m(symbols, lookback_hours=72)
+        raw_30m, failed_30m = client.get_many_30m(symbols, lookback_hours=240)
         failed_symbols = {str(symbol).upper() for symbol in (failed or [])}
         failed_15m_symbols = {str(symbol).upper() for symbol in (failed_15m or [])}
+        failed_30m_symbols = {str(symbol).upper() for symbol in (failed_30m or [])}
+        from .smc_breakout import candles_from_rows, latest_smc_breakout
         live_assets: dict[str, dict[str, Any]] = {}
         stale_or_missing = []
         for candidate in valid_candidates:
             symbol = str(candidate.get("symbol") or "").upper()
             price = live_prices.get(symbol)
-            if symbol in failed_symbols or symbol in failed_15m_symbols or price is None:
+            if (symbol in failed_symbols or symbol in failed_15m_symbols
+                    or symbol in failed_30m_symbols or price is None):
                 stale_or_missing.append(symbol)
                 continue
             candles = _closed_candles(raw_candles.get(symbol, []), 3600, now_ms)
             candles15 = _closed_candles(raw_15m.get(symbol, []), 15 * 60, now_ms)
+            candles30 = _closed_candles(raw_30m.get(symbol, []), 30 * 60, now_ms)
             if (not _hourly_candles_fresh(candles, now_ms)
-                    or not _quarter_hour_candles_fresh(candles15, now_ms)):
+                    or not _quarter_hour_candles_fresh(candles15, now_ms)
+                    or not candles30
+                    or now_ms - int(candles30[-1].get("time") or 0) > 90 * 60 * 1000):
                 stale_or_missing.append(symbol)
                 continue
+            event15 = latest_smc_breakout(candles_from_rows(candles15, 15 * 60, now_ms))
+            event30 = latest_smc_breakout(candles_from_rows(candles30, 30 * 60, now_ms))
             live_assets[symbol] = {
                 "symbol": symbol,
                 "data_status": "ok",
                 "last_price": price,
                 "discovery_1h_candles": candles,
                 "discovery_15m_candles": candles15,
+                "smc_15m_latest_breakout": {
+                    "status": "ok" if event15 else "no_valid_breakout",
+                    "timeframe": "15m", "event": event15,
+                },
+                "smc_30m_latest_breakout": {
+                    "status": "ok" if event30 else "no_valid_breakout",
+                    "timeframe": "30m", "event": event30,
+                },
                 "technical_rating": candidate.get("technical_rating") or {},
                 "daily_trend": {
                     "return_24h_pct": candidate.get("daily_return_24h_pct"),
@@ -1493,7 +1549,7 @@ def _revalidate_level_box_candidates_live(
 
 
 def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
-    """Recheck BTC permission and prune candidates that leave their original 15m level boxes."""
+    """Recheck the four-part BTC window and prune candidates failing live 15m/30m SMC or box gates."""
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     if not isinstance(document, dict):
         return
@@ -1617,7 +1673,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         now = utc_now().isoformat()
         closed = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "engine": "engine2_scanner1_smc_30m_permission_15m_box_trigger_1h_confirmation_selector",
+            "engine": "engine2_scanner1_smc_15m_30m_permission_15m_box_trigger_1h_confirmation_selector",
             "generated_at": now, "source_engine1_generated_at": None,
             "source_engine1_fresh": False,
             "btc_gate": {
@@ -1646,12 +1702,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
         raw_result = None
     else:
-        # Evaluate the three BTC permission conditions BEFORE iterating assets.
+        # Evaluate all four BTC permission conditions BEFORE iterating assets.
         # A closed/unknown window means no market scan and no candidate formation.
         gate = TrendIntelligenceEngine._btc_gate(context)
         raw_result = None
         if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
-            # Confirm all three BTC permission gates against live Kraken candles
+            # Confirm all four BTC permission gates against live Kraken candles
             # BEFORE allowing Engine 2 to scan or form any asset list.
             live_gate = _btc_final_signal_gate(
                 KrakenPublicClient(), str(gate.get("direction") or "")
@@ -1748,7 +1804,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
-        "engine": "engine2_btc_30m_window_15m_box_trigger_1h_confirmation_selector",
+        "engine": "engine2_btc_15m_30m_window_15m_box_trigger_1h_confirmation_selector",
         "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
@@ -1784,7 +1840,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "The BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition permission window is unchanged. Engine 2 scans only while that window is open. A new asset is admitted only when its live price is inside its own valid 1H support box for BUY or 1H resistance box for SELL, its own 1H RSI(14) is on the correct side of SMA9, its own 1H directional-fatigue check passes, and it has at least 15% of estimated 12h range to an intact 1H swing target with >=1R structural reward/risk. An existing candidate remains while the original 1H box, RSI and fatigue gates remain valid; persistence is not revoked solely by a later score decline. Asset-level SMC breakout selection is not used. All eligible candidates are ranked by the uncalibrated 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas are removed. A candidate remains available while the Engine 2 persistence rule keeps it inside its original 1H support/resistance box and all required asset gates remain valid. Engine 3 uses simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored. Candidate lifetime follows Engine 2 list persistence; there is no independent two-hour deadline.",
+        "policy": "BTC market permission requires four simultaneous checks: latest BTC 30m SMC breakout sets direction; latest BTC 15m SMC breakout matches it; BTC 1H directional fatigue is not blocking; and BTC 1H RSI/SMA9 aligns. Engine 2 scans only while all four pass. A new asset must pass four core admission checks: live price inside its permitted 15m support/resistance box; asset 1H trend aligned with BTC; a fresh asset SMC trigger in the latest three closed 15m candles; and the asset's latest valid 15m and 30m SMC breaks both aligned with the BTC window. The existing asset 1H RSI/SMA9 and fatigue guards remain mandatory. Retained candidates stay only while their original 15m box contains live price, both latest asset SMC breaks remain aligned, and 1H trend/RSI/fatigue controls remain valid; no fixed two-hour expiry applies. Rank only admitted assets by the unchanged 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas remain removed. Engine 3 keeps the existing simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored. Candidate lifetime follows Engine 2 list persistence.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
@@ -2445,7 +2501,7 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Revalidate live BTC 30m SMC, directional 1H fatigue and 1H RSI signal alignment."""
+    """Revalidate aligned live BTC 15m/30m SMC breaks, directional 1H fatigue and RSI."""
     checked_at = utc_now().isoformat()
     direction = str(direction or "").strip().lower()
     if direction not in ("bullish", "bearish"):
@@ -2489,6 +2545,34 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
                 "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
             }
 
+        # A second, independent 15m SMC break must agree with the 30m break.
+        # Missing, stale, or opposite 15m structure fails closed before issuance.
+        raw_15m = client.get_candles(BTC_SYMBOL, "15m", lookback_hours=72)
+        closed_15m = _closed_candles(raw_15m, 15 * 60, now_ms)
+        if len(closed_15m) < 80:
+            return {"allowed": False, "reason": "btc_15m_smc_data_unavailable",
+                    "btc_direction": direction, "latest_smc_breakout": latest_breakout,
+                    "checked_at": checked_at}
+        latest_15m_time = int(closed_15m[-1].get("time") or 0)
+        if now_ms - latest_15m_time > 45 * 60 * 1000:
+            return {"allowed": False, "reason": "btc_15m_smc_data_stale",
+                    "btc_direction": direction, "latest_smc_breakout": latest_breakout,
+                    "checked_at": checked_at}
+        smc_15m_candles = candles_from_rows(closed_15m, 15 * 60, now_ms)
+        latest_15m_breakout = latest_smc_breakout(smc_15m_candles)
+        live_15m_direction = str((latest_15m_breakout or {}).get("direction") or "").strip().lower()
+        if live_15m_direction not in ("bullish", "bearish"):
+            return {"allowed": False, "reason": "btc_15m_smc_breakout_unavailable",
+                    "btc_direction": direction, "latest_smc_breakout": latest_breakout,
+                    "latest_15m_smc_breakout": latest_15m_breakout,
+                    "checked_at": checked_at}
+        if live_15m_direction != direction:
+            return {"allowed": False, "reason": "btc_15m_smc_direction_mismatch",
+                    "btc_direction": direction, "live_15m_direction": live_15m_direction,
+                    "latest_smc_breakout": latest_breakout,
+                    "latest_15m_smc_breakout": latest_15m_breakout,
+                    "checked_at": checked_at}
+
         # Re-read closed BTC 1H candles and re-apply directional fatigue immediately
         # before issuance; missing or stale data fails closed.
         raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
@@ -2529,11 +2613,13 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
                     "checked_at": checked_at}
 
         return {
-            "allowed": True, "reason": "btc_30m_smc_fatigue_and_rsi_confirmed",
+            "allowed": True, "reason": "btc_15m_30m_smc_fatigue_and_rsi_confirmed",
             "btc_direction": direction,
-            "direction_source": "latest_BTC_30m_SMC_breakout",
+            "direction_source": "latest_aligned_BTC_15m_30m_SMC_breakouts",
             "hourly_fatigue_guard": btc_fatigue, "rsi_1h": rsi_state,
-            "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
+            "latest_smc_breakout": latest_breakout,
+            "latest_15m_smc_breakout": latest_15m_breakout,
+            "checked_at": checked_at,
         }
     except Exception as exc:
         return {"allowed": False, "reason": f"btc_final_gate_failed:{type(exc).__name__}", "checked_at": checked_at}
@@ -3045,10 +3131,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         # final gate rechecks BTC 30m SMC and BTC directional 1H fatigue.
         if not bool(btc_gate.get("active")) or direction != handoff_btc_direction:
             plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "btc_30m_smc_direction_mismatch"
-            plan["plan_status"] = "waiting_for_latest_btc_30m_smc_permission"
+            plan["signal_gate_status"] = "btc_15m_30m_smc_permission_closed"
+            plan["plan_status"] = "waiting_for_aligned_btc_15m_30m_smc_permission"
             plan["entry_setup_confirmed"] = False
-            plan["reason"] = "جهت نامزد با آخرین شکست SMC نیم‌ساعته BTC در فهرست فعلی هم‌جهت نیست."
+            plan["reason"] = "پنجره بازار BTC بسته است؛ شکست‌های SMC پانزده‌دقیقه‌ای و نیم‌ساعته و کنترل‌های یک‌ساعته باید هم‌زمان تأیید شوند."
             continue
         btc_check = _btc_final_signal_gate(planner.client, direction)
         plan["btc_final_check"] = btc_check
@@ -3057,8 +3143,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             fatigue_failure = "fatigue" in gate_reason
             if gate_reason == "btc_30m_smc_direction_mismatch":
                 reason_fa = "آخرین شکست معتبر SMC نیم‌ساعته بیت‌کوین تغییر جهت داده و با جهت این نامزد هم‌خوان نیست؛ سیگنال صادر نشد."
+            elif gate_reason == "btc_15m_smc_direction_mismatch":
+                reason_fa = "آخرین شکست معتبر SMC پانزده‌دقیقه‌ای بیت‌کوین با شکست نیم‌ساعته هم‌جهت نیست؛ سیگنال صادر نشد."
             elif gate_reason in ("btc_30m_smc_breakout_unavailable", "btc_30m_smc_data_unavailable"):
                 reason_fa = "شکست معتبر یا داده کافی SMC نیم‌ساعته بیت‌کوین برای تأیید نهایی در دسترس نیست؛ سیگنال صادر نشد."
+            elif gate_reason in ("btc_15m_smc_breakout_unavailable", "btc_15m_smc_data_unavailable"):
+                reason_fa = "شکست معتبر یا داده کافی SMC پانزده‌دقیقه‌ای بیت‌کوین برای تأیید نهایی در دسترس نیست؛ سیگنال صادر نشد."
+            elif gate_reason == "btc_15m_smc_data_stale":
+                reason_fa = "داده SMC پانزده‌دقیقه‌ای بیت‌کوین قدیمی است؛ تا دریافت داده تازه سیگنال صادر نمی‌شود."
             elif gate_reason == "btc_30m_smc_data_stale":
                 reason_fa = "داده SMC نیم‌ساعته بیت‌کوین قدیمی است؛ تا دریافت داده تازه سیگنال صادر نمی‌شود."
             else:
