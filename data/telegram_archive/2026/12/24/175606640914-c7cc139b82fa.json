@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "175606640914-c7cc139b82fa",
+  "sent_at": "2026-12-24T17:56:06.640899+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_XMRUSD",
+  "telegram_message_id": 2066,
+  "telegram_date": 1798134966,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/175606640914-c7cc139b82fa.image.PF_XMRUSD.png"
+}
