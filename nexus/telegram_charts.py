@@ -21,6 +21,7 @@ TRADINGVIEW_PANEL_HEIGHT = 235
 BTC_SYMBOL = "PF_XBTUSD"
 LEVEL_BOX_CANDLES = 15
 SMC_BOX_CANDLES = 10
+SMC_15M_BOX_CANDLES = 7
 BG = (13, 19, 30)
 PANEL = (20, 29, 43)
 GRID = (48, 61, 78)
@@ -164,10 +165,11 @@ def _log_regression_channel(
     return upper, middle, lower, oscillator, signal
 
 def _recent_smc_breakouts(
-    candles_30m: list[dict[str, Any]], now_ms: int, limit: int = 5,
+    candles: list[dict[str, Any]], now_ms: int, limit: int = 1,
+    timeframe_seconds: int = 30 * 60,
 ) -> list[dict[str, Any]]:
-    """Return the newest first-close breakouts from historical 30m SMC boxes."""
-    smc_candles = candles_from_rows(candles_30m, 30 * 60, now_ms)
+    """Return the newest first-close breakout from the symbol's own timeframe SMC boxes."""
+    smc_candles = candles_from_rows(candles, timeframe_seconds, now_ms)
     if len(smc_candles) < 202:
         return []
     history_blocks = []
@@ -196,12 +198,48 @@ def _recent_smc_breakouts(
     return events[:max(1, int(limit))]
 
 
+def _latest_calculated_level_range(
+    candles_1h: list[dict[str, Any]], candles_15m: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Reuse Engine 2's exact 15m box discovery for BTC/XAUT and any symbol without a saved box."""
+    if len(candles_1h) < 55 or len(candles_15m) < 80:
+        return None
+    price = _num(candles_15m[-1], "close")
+    if price is None or price <= 0:
+        return None
+    try:
+        from .engine2 import _hourly_trend_direction, _quarter_hour_swing_zone
+        direction = _hourly_trend_direction(candles_1h)
+        directions = [direction] if direction in ("bullish", "bearish") else ["bullish", "bearish"]
+        asset = {"discovery_15m_candles": candles_15m, "last_price": price}
+        zones = []
+        for candidate_direction in directions:
+            zone = _quarter_hour_swing_zone(
+                asset, candidate_direction, require_price_inside=False,
+            )
+            if zone.get("qualified") is True:
+                zones.append(zone)
+        if not zones:
+            return None
+        chosen = max(zones, key=lambda item: float(item.get("selection_score") or 0.0))
+        return {
+            "low": float(chosen["zone_low"]),
+            "high": float(chosen["zone_high"]),
+            "direction": "BUY" if chosen.get("location") == "15m_support" else "SELL",
+            "source": "latest_engine2_15m_level_discovery",
+            "price_inside_box": bool(chosen.get("level_position", {}).get("eligible")),
+        }
+    except Exception:
+        return None
+
+
 def _draw_smc_breakout_boxes(
     image: Image.Image, events: list[dict[str, Any]], chart_x_for_time: Any,
     price_to_y: Any, pmin: float, pmax: float,
     x0: int, x1: int, y0: int, y1: int, step: float,
+    box_length_hours: float = 5.0, timeframe_label: str = "30M",
 ) -> tuple[Image.Image, int]:
-    """Draw every recent BTC 30m SMC box, edge-clipping boxes outside the visible price scale."""
+    """Draw the latest symbol-specific SMC box; preserve it even after price leaves the zone."""
     drawn = 0
     for number, event in enumerate(events, start=1):
         low, high = float(event["low"]), float(event["high"])
@@ -224,7 +262,7 @@ def _draw_smc_breakout_boxes(
         breakout_x = max(x0, min(x1, chart_x_for_time(int(event["candle_time"]))))
         if breakout_x < left:
             left, breakout_x = breakout_x, left
-        right_edge = min(x1, max(left + 4, int(left + SMC_BOX_CANDLES * step)))
+        right_edge = min(x1, max(left + 4, int(left + box_length_hours * step)))
         box_layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
         box_draw = ImageDraw.Draw(box_layer)
         box_draw.rectangle(
@@ -234,7 +272,7 @@ def _draw_smc_breakout_boxes(
         image = Image.alpha_composite(image.convert("RGBA"), box_layer).convert("RGB")
         draw = ImageDraw.Draw(image)
         label_y = max(y0, min(y1 - 16, top_box + 2))
-        draw.text((left + 5, label_y), f"{number} {'BUY' if bullish else 'SELL'}",
+        draw.text((left + 5, label_y), f"{timeframe_label} {'BUY' if bullish else 'SELL'}",
                   font=_font(12), fill=color)
         drawn += 1
     return image, drawn
@@ -390,7 +428,7 @@ def render_asset_chart(
     btc_candles_1h: list[dict[str, Any]] | None = None,
     btc_candles_30m: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """Render Nexus panels with a 120-bar analysis window and final 20-bar BTC/asset charts."""
+    """Render the symbol's 15m/30m SMC boxes plus its last calculated 15m level box."""
     h1, m30, m15 = _chart_candle_windows(candles_1h, candles_30m, candles_15m)
     h1_all = _valid(candles_1h)
     h1_calc = h1_all[-300:]  # Calculation history; only the last 120 bars are drawn.
@@ -400,8 +438,8 @@ def render_asset_chart(
     btc_m30_all = m30_all if is_btc else _valid(btc_candles_30m or [])[-240:]
     if not is_btc and len(btc_h1_all) < 20:
         raise ValueError("کندل یک‌ساعته کافی برای نمودار TradingView بیت‌کوین موجود نیست")
-    if len(btc_m30_all) < 202:
-        raise ValueError("برای نمایش پنج باکس آخر شکست SMC بیت‌کوین، حداقل 202 کندل بسته‌شده 30M لازم است")
+    # SMC boxes are drawn from this symbol's own 15m/30m candles, never copied from BTC.
+    m15_all = _valid(candles_15m)[-480:]
     if len(h1) < 20 or len(m30) < 15 or len(m15) < 15:
         raise ValueError(f"کندل کافی برای نمودار {symbol} موجود نیست")
     image = Image.new("RGB", (WIDTH, HEIGHT), BG)
@@ -424,6 +462,8 @@ def render_asset_chart(
     )
     pmin = min(lows + log_lower) if log_lower else min(lows)
     pmax = max(highs + log_upper) if log_upper else max(highs)
+    if not level_range:
+        level_range = _latest_calculated_level_range(h1_all, m15_all)
     range_low = _num(level_range or {}, "low")
     range_high = _num(level_range or {}, "high")
     has_level_range = (
@@ -500,10 +540,15 @@ def render_asset_chart(
         draw.text((x0 + 8, min(y1 - 20, range_bottom + 4)),
                   f"LOW {range_low:.8g}", font=small_font, fill=level_color)
 
-    # Draw up to the five newest confirmed 30m SMC first-close breakouts.
-    # This is chart annotation only; it does not affect scanning or signals.
+    # Draw the latest confirmed 30m and 15m SMC boxes for this exact symbol.
+    # These are historical event boxes and remain visible after price exits them.
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    breakouts = _recent_smc_breakouts(btc_m30_all, now_ms, limit=5)
+    breakouts_30m = _recent_smc_breakouts(
+        m30_all, now_ms, limit=1, timeframe_seconds=30 * 60,
+    )
+    breakouts_15m = _recent_smc_breakouts(
+        m15_all, now_ms, limit=1, timeframe_seconds=15 * 60,
+    )
     h1_times = []
     for candle in h1:
         stamp = _num(candle, "time")
@@ -525,11 +570,17 @@ def render_asset_chart(
             index = min(valid_times, key=lambda pair: abs(pair[1] - stamp))[0]
         return int(x0 + (index + 0.5) * step)
 
-    # Keep all five BTC 30m SMC boxes visible on every asset chart. Boxes outside
-    # the current price scale are clipped to the nearest chart edge, not discarded.
-    image, smc_boxes_drawn = _draw_smc_breakout_boxes(
-        image, breakouts, chart_x_for_time, py, pmin, pmax,
+    # Keep both symbol-specific boxes visible, even if price has already exited.
+    # Box widths are converted to the 1H price-chart axis: 10x30m = 5h; 7x15m = 1.75h.
+    image, smc_30m_drawn = _draw_smc_breakout_boxes(
+        image, breakouts_30m, chart_x_for_time, py, pmin, pmax,
         x0, x1, y0, y1, step,
+        box_length_hours=SMC_BOX_CANDLES * 0.5, timeframe_label="30M",
+    )
+    image, smc_15m_drawn = _draw_smc_breakout_boxes(
+        image, breakouts_15m, chart_x_for_time, py, pmin, pmax,
+        x0, x1, y0, y1, step,
+        box_length_hours=SMC_15M_BOX_CANDLES * 0.25, timeframe_label="15M",
     )
     draw = ImageDraw.Draw(image)
     last = float(_num(h1[-1], "close"))
@@ -709,7 +760,7 @@ def fetch_asset_chart(
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     h1 = _closed_candles(client.get_candles(symbol, "1h", 480), 3600, now_ms)
     m30 = _closed_candles(client.get_candles(symbol, "30m", 480), 1800, now_ms)
-    m15 = _closed_candles(client.get_candles(symbol, "15m", 120), 900, now_ms)
+    m15 = _closed_candles(client.get_candles(symbol, "15m", 480), 900, now_ms)
     btc_h1 = None
     btc_m30 = m30
     if str(symbol).upper() != BTC_SYMBOL:

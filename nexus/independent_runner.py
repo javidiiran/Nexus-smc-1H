@@ -2175,14 +2175,11 @@ def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[
 
 
 def _send_signal_chart_images(event: dict[str, Any]) -> bool:
-    """Deliver BTC, XAUT and the signalled asset; retry only missing photos."""
+    """Deliver asset-chart buttons only; actual images require an explicit user click."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat_id:
-        # The text sender already gates delivery on credentials; keep this helper
-        # a no-op success in credential-free unit/test contexts.
         return True
-    from .telegram_charts import fetch_asset_charts
     candidate = event.get("candidate") if isinstance(event.get("candidate"), dict) else {}
     asset = event.get("asset") if isinstance(event.get("asset"), dict) else {}
     signal_symbol = str(
@@ -2190,86 +2187,54 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         or candidate.get("symbol") or asset.get("symbol") or ""
     ).strip().upper()
     if not signal_symbol:
-        print("signal delivery: signal symbol is missing; chart delivery remains pending.", flush=True)
+        print("signal delivery: signal symbol is missing; chart buttons remain pending.", flush=True)
         return False
-    # The signal report contract requires BTC, XAUT and the signalled
-    # asset. De-duplicate naturally for BTC/XAUT signals.
     symbols = list(dict.fromkeys([BTC_SYMBOL, "PF_XAUTUSD", signal_symbol]))
     delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
-    remaining = [symbol for symbol in symbols if symbol not in delivered]
-    if not remaining:
-        return signal_symbol in delivered
-    level_ranges: dict[str, dict[str, Any]] = {}
-    signal_level_range = _signal_chart_level_range(event)
-    if signal_level_range:
-        level_ranges[signal_symbol] = signal_level_range
-    images, failures = fetch_asset_charts(remaining, level_ranges=level_ranges)
-    available = [symbol for symbol in remaining if images.get(symbol)]
-    upload_failures: dict[str, str] = {}
-    menu_attached = False
-    for index, symbol in enumerate(available):
-        payload = images[symbol]
-        data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {signal_symbol} | {symbol}"}
-        # Put the menu on the last generated photo; a final fallback message
-        # handles the case where that photo cannot be uploaded.
-        if not failures and not upload_failures and index == len(available) - 1:
-            data["reply_markup"] = json.dumps(_telegram_inline_keyboard(), ensure_ascii=False)
+    if all(symbol in delivered for symbol in symbols):
+        return True
+    rows = [
+        [{"text": f"📈 ارز | {symbol}", "callback_data": f"asset_detail|{symbol}"}]
+        for symbol in symbols
+    ]
+    rows.extend(_telegram_inline_keyboard().get("inline_keyboard", []))
+    payload = {
+        "chat_id": chat_id,
+        "text": (
+            f"📊 نمودارهای مربوط به سیگنال {signal_symbol}\n"
+            "برای مشاهدهٔ نمودار BTC، XAUT یا ارز سیگنال، دکمهٔ همان ارز را بزنید. "
+            "هیچ تصویری به‌صورت خودکار ارسال نمی‌شود."
+        ),
+        "disable_web_page_preview": True,
+        "reply_markup": {"inline_keyboard": rows},
+    }
+    response = requests.post(
+        f"{API}/bot{token}/sendMessage", json=payload, timeout=30,
+    )
+    response.raise_for_status()
+    result = response.json()
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram rejected signal asset buttons: {result}")
+    telegram_result = result.get("result") or {}
+    archive_telegram_delivery(
+        kind="text", text=payload["text"], telegram_result=telegram_result,
+        source="independent_runner_signal_asset_buttons",
+    )
+    event["chart_delivered_symbols"] = symbols
+    if telegram_result.get("message_id"):
         try:
-            response = requests.post(
-                f"{API}/bot{token}/sendPhoto",
-                data=data,
-                files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
-                timeout=90,
+            save_json(
+                "data/telegram_menu_state.json",
+                {"chat_id": chat_id, "message_id": telegram_result["message_id"],
+                 "updated_at": utc_now().isoformat()},
+                os.environ.get("GITHUB_TOKEN", ""),
+                os.environ.get("GITHUB_REPOSITORY", ""),
+                "Remember latest NEXUS signal asset-button message",
             )
-            response.raise_for_status()
-            result = response.json()
-            if not result.get("ok"):
-                raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
-            telegram_result = result.get("result") or {}
-            archive_telegram_delivery(
-                kind="photo", caption=str(data.get("caption") or ""),
-                telegram_result=telegram_result,
-                image_bytes=payload, image_name=f"{symbol}.png",
-                source="independent_runner",
-            )
-            if data.get("reply_markup") and telegram_result.get("message_id"):
-                menu_attached = True
-                try:
-                    save_json(
-                        "data/telegram_menu_state.json",
-                        {"chat_id": chat_id, "message_id": telegram_result["message_id"],
-                         "updated_at": utc_now().isoformat()},
-                        os.environ.get("GITHUB_TOKEN", ""),
-                        os.environ.get("GITHUB_REPOSITORY", ""),
-                        "Remember latest NEXUS signal chart menu message",
-                    )
-                except Exception as exc:
-                    print(f"Could not persist signal chart menu message id: {type(exc).__name__}: {exc}", flush=True)
-            delivered.add(symbol)
-            event["chart_delivered_symbols"] = [item for item in symbols if item in delivered]
         except Exception as exc:
-            upload_failures[symbol] = f"{type(exc).__name__}: {exc}"
-    all_failures = {**failures, **upload_failures}
-    signal_photo_delivered = signal_symbol in delivered
-    if all_failures or not signal_photo_delivered:
-        if not signal_photo_delivered and signal_symbol not in all_failures:
-            all_failures[signal_symbol] = "تصویر ارز سیگنال دریافت یا ارسال نشد"
-        failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
-        print("signal chart delivery remains pending: " + failed_text, flush=True)
-        if not menu_attached:
-            try:
-                send_telegram(
-                    "⚠️ بخشی از تصاویر سیگنال هنوز ارسال نشده است؛ ارسال تصویر در چرخه بعدی تکرار می‌شود.\n"
-                    + failed_text[:2500],
-                    include_menu=True,
-                )
-            except Exception as exc:
-                print(f"signal chart fallback menu failed: {type(exc).__name__}: {exc}", flush=True)
-        return False
-    if not available and remaining:
-        print("signal chart delivery remains pending; chart generation will be retried.", flush=True)
-        return False
+            print(f"Could not persist signal asset-button message id: {type(exc).__name__}: {exc}", flush=True)
     return True
+
 
 def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
     """Persist the signal identity and complete decision snapshot for reliable rehydration."""
@@ -2446,7 +2411,7 @@ def _deliver_pending_signal_events(
     cleared_at: str | None = None,
     allowed_signal_ids: set[str] | None = None,
 ) -> int:
-    """Deliver signal text once, then retry its three required chart images independently."""
+    """Deliver signal text once, then publish user-initiated chart buttons (never photos)."""
     delivered_count = 0
     changed = False
     cleared_time = parse_time(cleared_at)
@@ -2648,7 +2613,27 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # A closed BTC market window invalidates every candidate, even if an older
     # handoff document still contains a previously selected list.
     btc_gate = document.get("btc_gate") or {}
-    candidates = list(document.get("selected_top_20") or []) if btc_gate.get("active") is True else []
+    selected_snapshot = list(document.get("selected_top_20") or [])
+    active_snapshot = document.get("active_candidates")
+    def _identity(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+        return [
+            (str(row.get("candidate_id") or ""),
+             str(row.get("symbol") or "").strip().upper(),
+             str(row.get("direction") or "").strip().lower())
+            for row in rows if isinstance(row, dict)
+        ]
+    canonical_list_valid = (
+        len(selected_snapshot) <= MAX_ACTIVE_CANDIDATES
+        and (active_snapshot is None or _identity(selected_snapshot) == _identity(list(active_snapshot or [])))
+        and (document.get("selected_count") is None
+             or str(document.get("selected_count")) == str(len(selected_snapshot)))
+        and all(candidate_id and symbol and direction in ("bullish", "bearish")
+                for candidate_id, symbol, direction in _identity(selected_snapshot))
+    )
+    candidates = (
+        selected_snapshot
+        if btc_gate.get("active") is True and canonical_list_valid else []
+    )
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     archive_cleared_at = archive.get("cleared_at")
@@ -2709,7 +2694,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": 0, "plans": [],
             "reason": (
-                "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
+                "engine2_top20_snapshot_mismatch" if not canonical_list_valid and btc_gate.get("active") is True
+                else "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
                 else "btc_market_window_closed"
             ),
         }
@@ -2923,8 +2909,22 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         return
 
     planner = EntryTradePlanner()
-    ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
+    # Engine 3 plans the exact canonical Engine 2 selected_top_20 snapshot that
+    # the Telegram "لیست ۲۰ ارز" button displays; no local re-ranking or rebuild.
+    ranked = {
+        "selected_top_20": candidates,
+        "generated_at": document.get("generated_at"),
+        "selected_count": len(candidates),
+        "candidate_set_hash": document.get("candidate_set_hash"),
+    }
     result = planner.run(ranked)
+    result["source_engine2_selected_symbols"] = [
+        str(item.get("symbol") or "").upper() for item in candidates
+    ]
+    result["source_engine2_candidate_ids"] = [
+        str(item.get("candidate_id") or "") for item in candidates
+    ]
+    result["source_engine2_candidate_set_hash"] = document.get("candidate_set_hash")
     # MACD confirmation is simultaneous: only the latest two CLOSED
     # histogram tips in each timeframe are checked on this cycle. No latches.
     # Candidate lifetime is governed only by Engine 2 list persistence and BTC permission.
@@ -3595,6 +3595,15 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         },
         "source_engine2_generated_at": document.get("generated_at"),
         "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+        "source_engine2_candidate_set_hash": document.get("candidate_set_hash"),
+        "source_engine2_selected_count": len(candidates),
+        "source_engine2_selected_symbols": [
+            str(item.get("symbol") or "").upper() for item in candidates
+        ],
+        "source_engine2_candidate_ids": [
+            str(item.get("candidate_id") or "") for item in candidates
+        ],
+        "source_engine2_canonical_list_valid": canonical_list_valid,
         "btc_gate": btc_gate,
         "market_context": market_context,
         "candidate_count": len(candidates),

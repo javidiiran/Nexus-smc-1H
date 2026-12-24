@@ -91,25 +91,33 @@ class TelegramControllerTests(unittest.TestCase):
             self.assertTrue(handle_update(update))
         detail.assert_called_once_with("PF_TESTUSD")
 
-    @patch("telegram_controller.send_asset_chart_photos")
+    @patch("telegram_controller.telegram")
+    @patch("telegram_controller.requests.post")
+    @patch("nexus.telegram_charts.fetch_asset_charts")
     @patch("telegram_controller.send_report")
     @patch("telegram_controller.github_read_json")
-    def test_asset_detail_sends_full_plan_and_chart_after_click(self, read_json, send, charts):
+    def test_asset_detail_sends_full_plan_and_chart_only_after_click(self, read_json, send, fetch_charts, post, tg):
+        candidate = {"symbol": "PF_TESTUSD", "candidate_id": "candidate-1",
+                     "direction": "bullish", "score": 80}
+        engine2 = {"selected_top_20": [candidate]}
         status = {
             "plans": [{"symbol": "PF_TESTUSD", "direction": "bullish",
                        "status": "waiting_confirmation"}],
             "market_context": {"btc": {"daily_trend": {"direction": "bullish"}}},
             "btc_gate": {"active": True, "direction": "bullish"},
         }
-        read_json.return_value = status
-        with patch("main.build_entry_report", return_value="FULL DETAIL"):
+        read_json.side_effect = [engine2, status]
+        fetch_charts.return_value = ({"PF_TESTUSD": b"png"}, {})
+        post.return_value = Mock(raise_for_status=Mock(return_value=None),
+                                 json=Mock(return_value={"ok": True, "result": {}}))
+        with patch("main.build_entry_report", return_value="FULL DETAIL"), \
+             patch("telegram_controller.BOT_TOKEN", "token"), \
+             patch("telegram_controller.CHAT_ID", "123"):
             send_asset_detail("PF_TESTUSD")
         self.assertIn("FULL DETAIL", send.call_args.args[0])
-        charts.assert_called_once_with(
-            ["PF_TESTUSD"],
-            "جزئیات PF_TESTUSD | پنج باکس آخر شکست SMC نیم‌ساعته",
-            include_menu=True,
-        )
+        fetch_charts.assert_called_once()
+        post.assert_called_once()
+        self.assertIn("نمودار درخواستی", post.call_args.kwargs["data"]["caption"])
 
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         with patch("telegram_controller.GITHUB_TOKEN", ""):
@@ -787,36 +795,20 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(post.call_args.kwargs["json"], {"ref": "main"})
 
     @patch("telegram_controller.send_report")
-    @patch("telegram_controller.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
-    def test_chart_upload_failure_moves_menu_to_final_warning(self, fetch_charts, post, send_report):
+    def test_report_chart_controls_never_generate_or_send_automatic_images(self, fetch_charts, send_report):
         from telegram_controller import send_asset_chart_photos
-        fetch_charts.return_value = ({"PF_XBTUSD": b"btc", "PF_TESTUSD": b"coin"}, {})
-        post.side_effect = [RuntimeError("upload failed"), Mock(
-            raise_for_status=Mock(return_value=None), json=Mock(return_value={"ok": True})
-        )]
         with patch("telegram_controller.BOT_TOKEN", "token"), patch("telegram_controller.CHAT_ID", "123"):
-            send_asset_chart_photos(["PF_XBTUSD", "PF_TESTUSD"])
-        self.assertNotIn("reply_markup", post.call_args_list[-1].kwargs["data"])
+            send_asset_chart_photos(["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"], "گزارش آزمون")
+        fetch_charts.assert_not_called()
         send_report.assert_called_once()
-        self.assertIn("تصویر ارسال نشد", send_report.call_args.args[0])
-
-    @patch("telegram_controller.requests.post")
-    @patch("nexus.telegram_charts.fetch_asset_charts")
-    def test_successful_chart_report_uses_valid_json_keyboard_on_last_photo(self, fetch_charts, post):
-        import json
-        from telegram_controller import send_asset_chart_photos
-        fetch_charts.return_value = ({"PF_XBTUSD": b"btc", "PF_TESTUSD": b"coin"}, {})
-        post.return_value = Mock(
-            raise_for_status=Mock(return_value=None), json=Mock(return_value={"ok": True})
-        )
-        with patch("telegram_controller.BOT_TOKEN", "token"), patch("telegram_controller.CHAT_ID", "123"):
-            send_asset_chart_photos(["PF_XBTUSD", "PF_TESTUSD"])
-        self.assertNotIn("reply_markup", post.call_args_list[0].kwargs["data"])
-        self.assertEqual(
-            json.loads(post.call_args_list[-1].kwargs["data"]["reply_markup"]),
-            keyboard(),
-        )
+        markup = send_report.call_args.kwargs["reply_markup"]
+        callbacks = [row[0]["callback_data"] for row in markup["inline_keyboard"]]
+        self.assertEqual(callbacks[:3], [
+            "asset_detail|PF_XBTUSD", "asset_detail|PF_XAUTUSD", "asset_detail|PF_TESTUSD",
+        ])
+        self.assertTrue(all("ارز" in row[0]["text"] for row in markup["inline_keyboard"][:3]))
+        self.assertIn("هیچ تصویری به‌صورت خودکار ارسال نمی‌شود", send_report.call_args.args[0])
 
 
 if __name__ == "__main__":

@@ -128,7 +128,7 @@ def asset_buttons(symbols: list[str]) -> dict[str, Any]:
     for symbol in dict.fromkeys(str(value).upper() for value in symbols if value):
         callback_data = f"asset_detail|{symbol}"
         if len(callback_data.encode("utf-8")) <= 64:
-            rows.append([{"text": symbol, "callback_data": callback_data}])
+            rows.append([{"text": f"📈 ارز | {symbol}", "callback_data": callback_data}])
     return {"inline_keyboard": rows}
 
 
@@ -177,55 +177,24 @@ def send_asset_chart_photos(
     symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True,
     reply_markup: dict[str, Any] | None = None,
 ) -> None:
-    """Send chart images and keep the menu on the final report part, including failures."""
+    """Never send charts automatically; publish per-asset buttons for explicit retrieval."""
     if not BOT_TOKEN or not CHAT_ID:
         return
-    from nexus.telegram_charts import fetch_asset_charts
     unique = list(dict.fromkeys(str(symbol).upper() for symbol in symbols if symbol))
-    level_ranges = _chart_level_ranges_for_symbols(unique)
-    images, failures = fetch_asset_charts(unique, level_ranges=level_ranges)
-    available = [symbol for symbol in unique if images.get(symbol)]
-    upload_failures: dict[str, str] = {}
     final_markup = reply_markup if reply_markup is not None else (keyboard() if include_menu else None)
-    for index, symbol in enumerate(available):
-        payload = images[symbol]
-        data = {"chat_id": CHAT_ID, "caption": f"{title} | {symbol}"}
-        if final_markup is not None and not failures and not upload_failures and index == len(available) - 1:
-            data["reply_markup"] = json.dumps(final_markup, ensure_ascii=False)
-        try:
-            response = requests.post(
-                f"{API}/bot{BOT_TOKEN}/sendPhoto",
-                data=data,
-                files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
-                timeout=90,
-            )
-            response.raise_for_status()
-            result = response.json()
-            if not result.get("ok"):
-                raise RuntimeError(f"Telegram sendPhoto failed: {result}")
-            telegram_result = result.get("result") or {}
-            archive_telegram_delivery(
-                kind="photo", caption=str(data.get("caption") or ""),
-                telegram_result=telegram_result,
-                image_bytes=payload, image_name=f"{symbol}.png",
-                source="telegram_controller",
-            )
-            if data.get("reply_markup"):
-                _remember_telegram_menu_message(telegram_result)
-        except Exception as exc:
-            upload_failures[symbol] = f"{type(exc).__name__}: {exc}"
-    all_failures = {**failures, **upload_failures}
-    if all_failures:
-        failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
+    if unique:
+        asset_markup = asset_buttons(unique)
+        if final_markup:
+            asset_markup = {
+                "inline_keyboard": asset_markup["inline_keyboard"] + final_markup.get("inline_keyboard", [])
+            }
         send_report(
-            "⚠️ برای بعضی ارزها تصویر ارسال نشد؛ گزارش در چرخه بعدی قابل بررسی است:\n" + failed_text,
-            include_menu=False, reply_markup=final_markup,
+            f"{title}\nبرای مشاهدهٔ نمودار هر نماد، دکمهٔ همان ارز را بزنید. هیچ تصویری به‌صورت خودکار ارسال نمی‌شود.",
+            include_menu=False, reply_markup=asset_markup,
         )
-    elif not available and unique:
-        send_report(
-            "⚠️ برای ارزهای گزارش تصویری قابل ارسال ساخته نشد.",
-            include_menu=False, reply_markup=final_markup,
-        )
+    elif final_markup:
+        send_report(title, include_menu=False, reply_markup=final_markup)
+
 
 def send_report(text: str, include_menu: bool = True, reply_markup: dict[str, Any] | None = None) -> None:
     """Send a complete report in Telegram-safe chunks, attaching controls to its final part."""
@@ -805,15 +774,30 @@ def send_asset_detail(symbol: str) -> None:
     symbol = str(symbol or "").strip().upper()
     if not symbol or len(symbol) > 32:
         raise ValueError("شناسه ارز برای نمایش جزئیات معتبر نیست.")
+    # Match the exact canonical list used by the "لیست ۲۰ ارز" button.
+    document = github_read_json("data/engine2_candidates.json")
+    latest_candidates = list(document.get("selected_top_20") or [])
+    candidate = next((p for p in latest_candidates if str(p.get("symbol") or "").upper() == symbol), None)
+    archived_signal = False
+    if candidate is None and symbol not in ("PF_XBTUSD", "PF_XAUTUSD"):
+        try:
+            archive = github_read_json("data/engine3_signal_archive.json")
+            archived_signal = any(
+                str(item.get("symbol") or "").upper() == symbol
+                for item in (archive.get("events") or [])
+            )
+        except Exception:
+            archived_signal = False
+        if not archived_signal:
+            raise ValueError(f"ارز {symbol} دیگر در آخرین فهرست معتبر یا آرشیو سیگنال‌ها وجود ندارد.")
     status = github_read_json("data/engine3_status.json")
     plan = next((p for p in (status.get("plans") or []) if str(p.get("symbol") or "").upper() == symbol), None)
-    if plan is None:
-        document = github_read_json("data/engine2_candidates.json")
-        plan = next((p for p in (document.get("selected_top_20") or []) if str(p.get("symbol") or "").upper() == symbol), None)
-        if plan is None:
-            raise ValueError(f"ارز {symbol} در snapshot فعلی پیدا نشد.")
+    if plan is None and candidate is not None:
+        plan = candidate
         from main import format_asset_summary
         send_report(f"📊 جزئیات {symbol}\n{format_asset_summary(plan)}\n\nبرای این ارز هنوز برنامهٔ ورود ذخیره‌شده‌ای در موتور سوم وجود ندارد.")
+    elif plan is None:
+        send_report(f"📊 جزئیات {symbol}\nاین نماد در گزارش بازار است؛ هنوز برنامهٔ ورود معاملاتی برای آن تعریف نشده است.")
     else:
         from main import build_entry_report
         context = status.get("market_context") or {}
@@ -826,7 +810,31 @@ def send_asset_detail(symbol: str) -> None:
             "btc_gate": status.get("btc_gate"), "checked_at": status.get("checked_at"),
         }
         send_report(build_entry_report(result, market_context=context))
-    send_asset_chart_photos([symbol], f"جزئیات {symbol} | پنج باکس آخر شکست SMC نیم‌ساعته", include_menu=True)
+    # A chart is generated and delivered only after the user presses this asset button.
+    from nexus.telegram_charts import fetch_asset_charts
+    images, failures = fetch_asset_charts([symbol], level_ranges=_chart_level_ranges_for_symbols([symbol]))
+    payload = images.get(symbol)
+    if not payload:
+        reason = failures.get(symbol, "chart_unavailable")
+        send_report(f"⚠️ ساخت نمودار {symbol} ناموفق بود: {reason}", include_menu=True)
+        return
+    response = requests.post(
+        f"{API}/bot{BOT_TOKEN}/sendPhoto",
+        data={"chat_id": CHAT_ID, "caption": f"نمودار درخواستی | {symbol}"},
+        files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
+        timeout=90,
+    )
+    response.raise_for_status()
+    result = response.json()
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram sendPhoto failed: {result}")
+    telegram_result = result.get("result") or {}
+    archive_telegram_delivery(
+        kind="photo", caption=f"نمودار درخواستی | {symbol}",
+        telegram_result=telegram_result, image_bytes=payload,
+        image_name=f"{symbol}.png", source="telegram_user_requested",
+    )
+    telegram("sendMessage", {"chat_id": CHAT_ID, "text": "برای بازگشت به کنترل‌ها:", "reply_markup": keyboard()})
 
 
 def send_entry_points_report() -> None:

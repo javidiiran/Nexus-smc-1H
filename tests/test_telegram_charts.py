@@ -8,7 +8,7 @@ from nexus.telegram_charts import (
     render_asset_chart, _impulse_pair, _rsi_pair, _wavetrend_pair,
     _chart_candle_windows, _tradingview_chart_png, _fallback_tradingview_chart_png,
     _draw_smc_breakout_boxes, _draw_wavetrend_two_lines,
-    LEVEL_BOX_CANDLES, SMC_BOX_CANDLES, TRADINGVIEW_VISIBLE_CANDLES, GREEN, RED,
+    LEVEL_BOX_CANDLES, SMC_BOX_CANDLES, SMC_15M_BOX_CANDLES, TRADINGVIEW_VISIBLE_CANDLES, GREEN, RED,
 )
 
 
@@ -33,6 +33,7 @@ class TelegramChartTests(unittest.TestCase):
     def test_box_horizontal_lengths_are_fixed_in_visible_candles(self):
         self.assertEqual(LEVEL_BOX_CANDLES, 15)
         self.assertEqual(SMC_BOX_CANDLES, 10)
+        self.assertEqual(SMC_15M_BOX_CANDLES, 7)
 
     def test_chart_separates_120_visible_1h_candles_from_calculation_windows(self):
         h1, m30, m15 = _chart_candle_windows(
@@ -94,7 +95,7 @@ class TelegramChartTests(unittest.TestCase):
         # The two final WT_X panels calculate from full history, not just the visible 20 bars.
         self.assertEqual([len(call.args[0]) for call in wavetrend.call_args_list[-2:]], [480, 480])
 
-    def test_non_btc_charts_use_btc_30m_for_the_smc_overlay(self):
+    def test_non_btc_charts_use_their_own_15m_and_30m_smc_breakouts(self):
         with patch("nexus.telegram_charts._recent_smc_breakouts", return_value=[]) as smc, \
              patch("nexus.telegram_charts._tradingview_chart_png", side_effect=fake_tradingview_chart_png):
             render_asset_chart(
@@ -103,8 +104,13 @@ class TelegramChartTests(unittest.TestCase):
                 btc_candles_1h=candles(480, 65000.0),
                 btc_candles_30m=candles(480, 64000.0, 1800),
             )
-        self.assertEqual(len(smc.call_args.args[0]), 240)
-        self.assertGreater(smc.call_args.args[0][-1]["close"], 64000.0)
+        self.assertEqual(len(smc.call_args_list), 2)
+        self.assertEqual(len(smc.call_args_list[0].args[0]), 240)
+        self.assertGreater(smc.call_args_list[0].args[0][-1]["close"], 98.0)
+        self.assertEqual(smc.call_args_list[0].kwargs["timeframe_seconds"], 1800)
+        self.assertEqual(len(smc.call_args_list[1].args[0]), 120)
+        self.assertGreater(smc.call_args_list[1].args[0][-1]["close"], 99.0)
+        self.assertEqual(smc.call_args_list[1].kwargs["timeframe_seconds"], 900)
 
     def test_all_five_smc_boxes_are_drawn_even_when_outside_price_scale(self):
         image = Image.new("RGB", (1200, 1860), (13, 19, 30))
