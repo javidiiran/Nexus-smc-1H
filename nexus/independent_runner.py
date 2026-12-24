@@ -1204,7 +1204,10 @@ def _merge_level_box_candidate_retention(
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             if daily is not None:
                 daily_rows.append((str(key), str(asset.get("symbol") or key).upper(), daily))
-    daily_gainer_rows = sorted(daily_rows, key=lambda row: row[2], reverse=True)
+    daily_gainer_rows = sorted(
+        (row for row in daily_rows if row[2] > 0.0),
+        key=lambda row: row[2], reverse=True,
+    )
     daily_gainer_top_keys = {row[0] for row in daily_gainer_rows[:10]}
     daily_gainer_top_symbols = {row[1] for row in daily_gainer_rows[:10]}
     daily_rows.sort(key=lambda row: row[2], reverse=(direction != "bearish"))
