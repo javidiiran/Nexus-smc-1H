@@ -2511,7 +2511,6 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "btc_gate": {"active": False, "direction": None,
                          "rejection_reasons": ["btc_30m_smc_breakout_missing"]},
             "selected_top_10": [{"symbol": "PF_STALEUSD"}],
-            "selected_top_10": [{"symbol": "PF_STALEUSD"}],
             "active_candidates": [{"symbol": "PF_STALEUSD"}],
         }
         with patch.object(runner, "load_json", return_value=(document, None)), \
@@ -2543,7 +2542,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "source_engine1_generated_at": now.isoformat(),
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_10": [candidate], "selected_top_10": [candidate],
+            "selected_top_10": [candidate],
             "active_candidates": [candidate],
         }
         context = {"generated_at": now.isoformat(), "assets": {}}
@@ -2575,7 +2574,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "source_engine1_generated_at": now.isoformat(),
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_10": [candidate], "selected_top_10": [candidate],
+            "selected_top_10": [candidate],
             "active_candidates": [candidate],
         }
         context = {"generated_at": now.isoformat(), "assets": {}}
@@ -2600,7 +2599,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         candidate = {"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}
         document = {
             "generated_at": now, "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_10": [candidate], "selected_top_10": [candidate],
+            "selected_top_10": [candidate],
             "active_candidates": [candidate],
         }
         context = {"generated_at": now, "assets": {}}
@@ -2622,7 +2621,6 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "generated_at": now, "source_engine1_generated_at": now,
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_10": [{"symbol": "PF_OLDUSD"}],
             "selected_top_10": [{"symbol": "PF_OLDUSD"}],
             "active_candidates": [{"symbol": "PF_OLDUSD"}],
         }
