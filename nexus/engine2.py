@@ -915,7 +915,7 @@ def _nexus_12h_opportunity_score(
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: BTC 15m/30m SMC window; 15m box/trigger and 1H confirmation."""
+    """Engine 2: four-condition BTC window and four-condition per-asset admission."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
