@@ -12,9 +12,15 @@ def _level_asset_fixture(now, price):
     return {
         "symbol": "PF_EXITUSD", "data_status": "ok", "last_price": price,
         "daily_trend": {"return_24h_pct": 1.0},
-        "timeframes": {"1h": {"momentum_pct": {"6bar": 0.5}}},
+        "timeframes": {"1h": {"status": "ok", "direction": "bullish",
+                              "momentum_pct": {"6bar": 0.5}}},
         "discovery_1h_candles": [
             {"time": now_ms - 89 * 3600000 + i * 3600000, "open": 100.0,
+             "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+            for i in range(90)
+        ],
+        "discovery_15m_candles": [
+            {"time": now_ms - 89 * 15 * 60_000 + i * 15 * 60_000, "open": 100.0,
              "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
             for i in range(90)
         ],
@@ -133,7 +139,7 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
             "symbol": "PF_KEEPUSD", "direction": "bullish",
             "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
             "swing_setup": {
-                "qualified": True, "timeframe": "1h", "location": "1h_support",
+                "qualified": True, "timeframe": "15m", "location": "15m_support",
                 "allowed_price_box_low": 99.5, "allowed_price_box_high": 100.5,
                 "current_price": 100.1, "atr": 1.0,
                 "level_position": {"eligible": True, "state": "inside_box"},
@@ -142,9 +148,15 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         self.context = {"assets": {"PF_KEEPUSD": {
             "symbol": "PF_KEEPUSD", "data_status": "ok", "last_price": 100.1,
             "daily_trend": {"return_24h_pct": 2.0},
-            "timeframes": {"1h": {"momentum_pct": {"6bar": 1.0}}},
+            "timeframes": {"1h": {"status": "ok", "direction": "bullish",
+                                  "momentum_pct": {"6bar": 1.0}}},
             "discovery_1h_candles": [
                 {"time": self.now_ms - 89 * 3600000 + i * 3600000, "open": 100.0,
+                 "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+                for i in range(90)
+            ],
+            "discovery_15m_candles": [
+                {"time": self.now_ms - 89 * 15 * 60_000 + i * 15 * 60_000, "open": 100.0,
                  "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
                 for i in range(90)
             ],
@@ -162,15 +174,21 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
     def test_candidate_persists_beyond_two_hours_while_inside_original_box(self):
         later = self.now + timedelta(hours=2, minutes=30)
         later_ms = int(later.timestamp() * 1000)
+        refreshed_context = copy.deepcopy(self.context)
+        refreshed_asset = refreshed_context["assets"]["PF_KEEPUSD"]
+        for key, interval in (("discovery_1h_candles", 3600000),
+                              ("discovery_15m_candles", 15 * 60_000)):
+            for row in refreshed_asset[key]:
+                row["time"] += int(timedelta(hours=2, minutes=30).total_seconds() * 1000)
         with patch.object(runner, "utc_now", return_value=later):
             selected = _merge_level_box_candidate_retention(
-                [], [self.candidate], self.context, "bullish", later_ms
+                [], [self.candidate], refreshed_context, "bullish", later_ms
             )
         self.assertEqual(len(selected), 1)
         self.assertTrue(selected[0]["retained"])
         self.assertEqual(
             selected[0]["retention_policy"],
-            "while_original_1h_box_contains_live_price_and_asset_1h_rsi_is_aligned_and_fatigue_is_healthy",
+            "while_original_15m_box_contains_live_price_and_asset_1h_trend_rsi_and_fatigue_remain_aligned",
         )
         self.assertNotIn("retention_expires_at_ms", selected[0])
 
@@ -564,7 +582,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         candidate = {
             "direction": "bullish",
             "swing_setup": {
-                "price_box_atr_timeframe": "1h",
+                "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 100.0,
                 "allowed_price_box_high": 102.0,
                 "atr": 1.0,
@@ -2360,7 +2378,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         client = MagicMock()
         outside = _live_asset_level_rsi_gate(client, candidate, 102.0, "bullish")
         self.assertFalse(outside["allowed"])
-        self.assertEqual(outside["reason"], "live_price_outside_original_1h_level_box")
+        self.assertEqual(outside["reason"], "live_price_outside_original_15m_level_box")
         client.get_candles.assert_not_called()
 
         client.get_candles.return_value = [
