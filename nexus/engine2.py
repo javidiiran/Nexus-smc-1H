@@ -1,9 +1,8 @@
 """NEXUS FUTURES Engine 2 — four-part BTC permission and four-part asset admission.
 
-BTC opens the market window only when its latest 15m/30m SMC breaks align,
-1H fatigue is non-blocking, and 1H RSI aligns. Each asset then passes exactly
-four independent gates: inside its 15m level box, aligned 1H RSI, clear 1H
-fatigue, and aligned latest 15m/30m SMC breaks.
+BTC permission remains unchanged. Each asset must pass a five-closed-bar 15m
+SQZMOM reversal, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest
+15m/30m SMC breaks. Support/resistance boxes are informational only.
 """
 from __future__ import annotations
 
@@ -1190,7 +1189,7 @@ class TrendIntelligenceEngine:
                 "evaluation_status": "scored" if gate_active else "not_scored",
                 "rejection_reasons": rejection_reasons,
                 "discovery_setup": {"timeframe": "15m", "zone": zone,
-                                    "trigger_15m": smc_15m_event,
+                                    "trigger_15m": sqzmom_trigger,
                                     "entry_timeframe_owner": "engine3"},
                 "swing_setup": swing_setup,
                 "asset_1h_rsi": {
@@ -1202,9 +1201,9 @@ class TrendIntelligenceEngine:
                 "asset_1h_trend": {"status": "ok" if trend_1h in ("bullish", "bearish") else "unknown",
                                    "direction": trend_1h, "allowed": None, "informational_only": True,
                                    "timeframe": "1h"},
-                "asset_15m_smc_trigger": {"status": smc_15m.get("status"),
-                                          "event": smc_15m_event, "allowed": trigger_15m_ok,
-                                          "timeframe": "15m"},
+                "asset_15m_sqzmom_trigger": {"status": "ok" if sqzmom_ok else "not_qualified",
+                                           "event": sqzmom_trigger, "allowed": sqzmom_ok,
+                                           "timeframe": "15m", "lookback_closed_candles": 5},
                 "asset_latest_smc_breaks": {
                     "15m": {"status": smc_15m_latest.get("status"),
                             "direction": smc_15m_latest_direction or None,
