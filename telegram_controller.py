@@ -778,8 +778,18 @@ def send_asset_detail(symbol: str) -> None:
     document = github_read_json("data/engine2_candidates.json")
     latest_candidates = list(document.get("selected_top_20") or [])
     candidate = next((p for p in latest_candidates if str(p.get("symbol") or "").upper() == symbol), None)
+    archived_signal = False
     if candidate is None and symbol not in ("PF_XBTUSD", "PF_XAUTUSD"):
-        raise ValueError(f"ارز {symbol} دیگر در آخرین فهرست معتبر ۲۰ ارز وجود ندارد.")
+        try:
+            archive = github_read_json("data/engine3_signal_archive.json")
+            archived_signal = any(
+                str(item.get("symbol") or "").upper() == symbol
+                for item in (archive.get("events") or [])
+            )
+        except Exception:
+            archived_signal = False
+        if not archived_signal:
+            raise ValueError(f"ارز {symbol} دیگر در آخرین فهرست معتبر یا آرشیو سیگنال‌ها وجود ندارد.")
     status = github_read_json("data/engine3_status.json")
     plan = next((p for p in (status.get("plans") or []) if str(p.get("symbol") or "").upper() == symbol), None)
     if plan is None and candidate is not None:
