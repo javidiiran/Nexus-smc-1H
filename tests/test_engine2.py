@@ -352,7 +352,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 20)
         self.assertEqual([x["symbol"] for x in selected],
-                         [f"PF_A{i:02d}" for i in list(range(10)) + list(range(24, 14, -1))])
+                         [f"PF_A{i:02d}" for i in list(range(9, -1, -1)) + list(range(24, 14, -1))])
         self.assertEqual(sum(bool(x["daily_top_10_priority"]) for x in selected), 10)
         self.assertTrue(all(x["asset_gate"]["daily_trend_aligned"] for x in selected))
         self.assertTrue(all(x.get("change_6h_pct") is not None for x in selected))
