@@ -24,7 +24,7 @@ class Engine2SignalPlannerTests(unittest.TestCase):
                 )
 
         result = EntryTradePlanner(FailedCandleClient()).run({
-            "selected_top_20": [{
+            "selected_top_10": [{
                 "symbol": symbol, "direction": "bullish",
                 "technical_rating": ratings,
             }]
@@ -108,7 +108,7 @@ class Engine2SignalPlannerTests(unittest.TestCase):
         }) as staged, patch("nexus.engine2_signals._plan_one", side_effect=AssertionError(
             "legacy planner must not be used by production"
         )):
-            result = EntryTradePlanner(client=FakeClient()).run({"selected_top_20": [candidate]})
+            result = EntryTradePlanner(client=FakeClient()).run({"selected_top_10": [candidate]})
         staged.assert_called_once()
         self.assertEqual(result["plans"][0]["signal_gate_status"], "waiting_for_15m_trigger")
 
@@ -141,7 +141,7 @@ class Engine2SignalPlannerTests(unittest.TestCase):
             "symbol": item["symbol"], "direction": item["direction"],
             "status": "waiting_confirmation", "reason": "simulated provisional plan",
         }):
-            result = EntryTradePlanner(client=FakeClient()).run({"selected_top_20": candidates})
+            result = EntryTradePlanner(client=FakeClient()).run({"selected_top_10": candidates})
         self.assertEqual(result["candidate_count"], 10)
         self.assertEqual(lookbacks["1h"], 600)
         self.assertEqual(lookbacks["1m"], 10)
@@ -165,7 +165,7 @@ class Engine2SignalPlannerTests(unittest.TestCase):
             "symbol": "PF_TESTUSD", "direction": "bullish",
             "status": "waiting_confirmation", "reason": "provisional",
         }):
-            EntryTradePlanner(client=FakeClient()).run({"selected_top_20": [candidate]})
+            EntryTradePlanner(client=FakeClient()).run({"selected_top_10": [candidate]})
         self.assertEqual(captured["lookbacks"]["1h"], 600)
         self.assertEqual(captured["lookbacks"]["15m"], 72)
         self.assertEqual(captured["lookbacks"]["5m"], 24)
@@ -438,7 +438,7 @@ class Engine2SignalPlannerTests(unittest.TestCase):
         with patch("nexus.engine2_signals._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
              patch("nexus.engine2_signals._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
             result = EntryTradePlanner(client=FakeClient()).run({
-                "selected_top_20": [self.candidate],
+                "selected_top_10": [self.candidate],
             })
 
         self.assertEqual(result["candidate_count"], 1)
