@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "175618699280-a958310f09e1",
+  "sent_at": "2026-12-24T17:56:18.699261+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_VIRTUALUSD",
+  "telegram_message_id": 2069,
+  "telegram_date": 1798134978,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/175618699280-a958310f09e1.image.PF_VIRTUALUSD.png"
+}
