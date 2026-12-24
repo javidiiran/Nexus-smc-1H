@@ -1233,7 +1233,8 @@ def _merge_level_box_candidate_retention(
             fresh.get("daily_top_10_priority")
             or (prior or {}).get("daily_top_10_priority")
         )
-        search_window_ms = (3 if daily_top10 else 1) * 60 * 60_000
+        prior_window_minutes = int((prior or {}).get("signal_search_window_minutes") or 0)
+        search_window_ms = max(180 if daily_top10 else 60, prior_window_minutes) * 60_000
         # A deadline rotates candidates only when the full top-20 pool exists.
         if age_ms < -5 * 60_000 or (
             len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and age_ms >= search_window_ms
@@ -1345,7 +1346,16 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             selected_dt = datetime.fromisoformat(str(old.get("selected_at") or "").replace("Z", "+00:00"))
             if selected_dt.tzinfo is None:
                 selected_dt = selected_dt.replace(tzinfo=timezone.utc)
-            deadline_ms = (3 if old.get("daily_top_10_priority") else 1) * 60 * 60_000
+            fresh_top10 = any(
+                str(item.get("symbol") or "").upper() == symbol
+                and item.get("daily_top_10_priority") is True
+                for item in fresh_candidates
+            )
+            previous_window_minutes = int(old.get("signal_search_window_minutes") or 0)
+            deadline_ms = max(
+                180 if (fresh_top10 or old.get("daily_top_10_priority")) else 60,
+                previous_window_minutes,
+            ) * 60_000
             if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and now_ms - int(selected_dt.timestamp() * 1000) >= deadline_ms:
                 expired_keys.add(f"{symbol}|{direction}")
         except (TypeError, ValueError, OverflowError):
@@ -1496,7 +1506,16 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 selected_dt = datetime.fromisoformat(str(old.get("selected_at") or "").replace("Z", "+00:00"))
                 if selected_dt.tzinfo is None:
                     selected_dt = selected_dt.replace(tzinfo=timezone.utc)
-                deadline_ms = (3 if old.get("daily_top_10_priority") else 1) * 60 * 60_000
+                fresh_top10 = any(
+                    str(item.get("symbol") or "").upper() == symbol
+                    and item.get("daily_top_10_priority") is True
+                    for item in fresh_candidates
+                )
+                previous_window_minutes = int(old.get("signal_search_window_minutes") or 0)
+                deadline_ms = max(
+                    180 if (fresh_top10 or old.get("daily_top_10_priority")) else 60,
+                    previous_window_minutes,
+                ) * 60_000
                 if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and now_ms - int(selected_dt.timestamp() * 1000) >= deadline_ms:
                     expired_keys.add(f"{symbol}|{direction}")
             except (TypeError, ValueError, OverflowError):
