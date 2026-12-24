@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _continuation_opportunity_score, _classify_level_position)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _continuation_opportunity_score, _directional_adx_er_priority, _classify_level_position)
 
 
 def hourly_candles(direction="bullish"):
@@ -195,6 +195,28 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIsNotNone(sell["stop"])
         self.assertLess(sell["target"], 100.0)
         self.assertGreater(sell["stop"], 100.0)
+
+    def test_continuation_score_uses_daily_adx_er_only_and_has_no_12h_horizon(self):
+        row = asset("PF_DAILY_WEIGHT")
+        row["daily_trend"].update({
+            "adx14": 32.0, "plus_di14": 35.0, "minus_di14": 12.0,
+            "efficiency_ratio_14d": 0.55, "return_7d_pct": 4.0,
+        })
+        row["timeframes"]["6h"] = {
+            "adx14": 99.0, "plus_di14": 1.0, "minus_di14": 99.0,
+            "efficiency_ratio_14d": 1.0, "direction": "bearish",
+        }
+        priority = _directional_adx_er_priority(row, "bullish")
+        self.assertIn("1d", priority)
+        self.assertNotIn("6h", priority)
+        score = _continuation_opportunity_score(
+            row, "bullish", {"qualified": False}, 1_000_000.0, 0.5,
+        )
+        self.assertEqual(score["score_type"], "uncalibrated_continuation_opportunity_score")
+        self.assertGreater(score["components"]["daily_adx"], 0.0)
+        self.assertGreater(score["components"]["daily_efficiency_ratio"], 0.0)
+        self.assertNotIn("12h_range_capacity", score["components"])
+        self.assertNotIn("expected_12h_range_pct", score)
 
     def test_continuation_quality_rejects_flat_history_without_structural_room(self):
         row = asset("PF_FLAT")
