@@ -185,6 +185,10 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
             "candidate_id": f"id-{symbol}", "symbol": symbol, "source_key": symbol,
             "direction": "bullish", "eligible": True, "score": score,
             "daily_return_24h_pct": daily, "change_6h_pct": 0.6,
+            "daily_top_10_priority": False,
+            "asset_1h_rsi": {"status": "ok", "allowed": True, "value": 65.0, "signal": 50.0},
+            "asset_1h_fatigue_guard": {"status": "healthy", "blocked": False},
+            "asset_1h_fatigue_allowed": True,
             "opportunity": {
                 "score": score, "adx_er_priority_score": score,
                 "forward_opportunity_score": score, "trend_quality_score": score / 2,
@@ -271,16 +275,18 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         retained = self.merge([fresh], [old], self.engine1_context([(old["symbol"], 102.0, 1.0)]))
         self.assertEqual(len(retained), 1)
 
-    def test_adx_er_priority_ranks_before_forward_opportunity_score(self):
+    def test_daily_top10_priority_ranks_before_adx_er_and_forward_opportunity(self):
         daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0, daily=1.0)
+        daily["daily_top_10_priority"] = True
         high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0, daily=-5.0)
         rows = [(daily["symbol"], 100.0, 1.0), (high_score["symbol"], 100.0, -5.0)]
         rows.extend((f"PF_MID{i}", 100.0, float(10 - i)) for i in range(9))
         selected = self.merge([daily, high_score], [], self.engine1_context(rows))
-        self.assertEqual(selected[0]["symbol"], "PF_SCORE")
+        self.assertEqual(selected[0]["symbol"], "PF_DAILY")
+        self.assertTrue(selected[0]["daily_top_10_priority"])
         self.assertGreater(
             selected[0]["opportunity"]["adx_er_priority_score"],
-            next(x for x in selected if x["symbol"] == "PF_DAILY")["opportunity"]["adx_er_priority_score"],
+            0.0,
         )
 
 
