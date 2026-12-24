@@ -1184,214 +1184,96 @@ def _merge_level_box_candidate_retention(
     btc_direction: str | None,
     now_ms: int,
 ) -> list[dict[str, Any]]:
-    """Retain candidates without a timer while the four asset admission gates remain valid."""
+    """Keep each confirmed SQZMOM candidate for one hour; a new pivot restarts its clock."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
 
-    assets = engine1_context.get("assets") or {}
-    assets_by_symbol = {
-        str((asset or {}).get("symbol") or key).upper(): asset
-        for key, asset in assets.items() if isinstance(asset, dict)
-    }
+    now_iso = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).isoformat()
     pool: dict[str, dict[str, Any]] = {}
 
-    def prepare(item: dict[str, Any], retained: bool) -> dict[str, Any] | None:
-        candidate = dict(item)
-        symbol = str(candidate.get("symbol") or "").upper()
-        candidate_direction = str(candidate.get("direction") or "").lower()
-        if not symbol or candidate_direction != direction:
-            return None
-        asset = assets_by_symbol.get(symbol)
-        if not isinstance(asset, dict) or asset.get("data_status") != "ok":
-            return None
-        latest_15m = asset.get("smc_15m_latest_breakout") or {}
-        latest_15m_event = latest_15m.get("event") or {}
-        latest_30m = asset.get("smc_30m_latest_breakout") or {}
-        latest_30m_event = latest_30m.get("event") or {}
-        latest_15m_direction = str(
-            latest_15m.get("direction") or latest_15m_event.get("direction") or ""
-        ).lower()
-        latest_30m_direction = str(
-            latest_30m.get("direction") or latest_30m_event.get("direction") or ""
-        ).lower()
-        if (latest_15m.get("status") != "ok" or latest_30m.get("status") != "ok"
-                or latest_15m_direction != direction or latest_30m_direction != direction):
-            return None
-        zone = candidate.get("swing_setup") or {}
-        if not isinstance(zone, dict) or zone.get("timeframe") != "15m" or zone.get("qualified") is not True:
-            return None
-        expected_location = "15m_support" if direction == "bullish" else "15m_resistance"
-        if zone.get("location") != expected_location:
-            return None
-        low = _number(zone.get("allowed_price_box_low"))
-        high = _number(zone.get("allowed_price_box_high"))
-        price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
-        if low is None or high is None or low >= high or price is None or price <= 0:
-            return None
-        # Persistence is strictly tied to the candidate's original 15m box.
-        # The 15m SMC event is an admission trigger; it is not a time-based expiry.
-        if not low <= price <= high:
-            return None
+    def trigger_id(item: dict[str, Any]) -> str:
+        setup = item.get("discovery_setup") or {}
+        trigger = setup.get("trigger_15m") or {}
+        return str(trigger.get("event_id") or trigger.get("pivot_candle_time") or "")
 
-        candles_15m = _quarter_hour_candles(asset)
-        if not _quarter_hour_candles_fresh(candles_15m, now_ms):
-            return None
-        candles = _hourly_candles(asset)
-        hourly_fresh = _hourly_candles_fresh(candles, now_ms)
-        if not hourly_fresh:
-            return None
-        rsi_value, rsi_signal = _rsi_signal_pair(candles)
-        rsi_ok = bool(
-            rsi_value is not None and rsi_signal is not None and (
-                rsi_value > rsi_signal if direction == "bullish" else rsi_value < rsi_signal
-            )
-        )
-        fatigue = evaluate_hourly_fatigue(candles, direction)
-        fatigue_ok = fatigue.get("status") != "unknown" and not fatigue.get("blocked")
-        if not rsi_ok or not fatigue_ok:
-            return None
+    def expiry_ms(item: dict[str, Any]) -> int:
+        explicit = _number(item.get("selection_expires_at_ms"))
+        if explicit is not None:
+            return int(explicit)
+        selected_at = item.get("selected_at") or item.get("last_selected_at")
+        try:
+            stamp = datetime.fromisoformat(str(selected_at).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            return int(stamp.timestamp() * 1000) + 60 * 60 * 1000
+        except (TypeError, ValueError):
+            return 0
 
-        current_rating = asset.get("technical_rating")
-        current_values = (current_rating.get("ratings") or {}) if isinstance(current_rating, dict) else {}
-        if isinstance(current_values, dict) and any(value is not None for value in current_values.values()):
-            candidate["technical_rating"] = current_rating
-        elif not candidate.get("technical_rating") and isinstance(current_rating, dict):
-            candidate["technical_rating"] = current_rating
+    # Existing rows survive until their own one-hour expiry while the BTC window stays open.
+    for old in previous_candidates:
+        if not isinstance(old, dict):
+            continue
+        symbol = str(old.get("symbol") or "").upper()
+        if (not symbol or str(old.get("direction") or "").lower() != direction
+                or expiry_ms(old) <= now_ms):
+            continue
+        item = dict(old)
+        item["selection_expires_at_ms"] = expiry_ms(old)
+        item["retained"] = True
+        item["selection_origin"] = "persistent_incumbent"
+        pool[symbol] = item
 
-        daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
-        momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
-        six_hour = _number(momentum.get("6bar"))
-        candidate["daily_return_24h_pct"] = daily
-        candidate["change_6h_pct"] = six_hour
-
-        # Preserve the admission-time box; refresh only its live observation.
-        zone = dict(zone)
-        zone["current_price"] = price
-        zone["price_position"] = "inside_box"
-        level_position = dict(zone.get("level_position") or {})
-        level_position.update({"eligible": True, "state": "inside_box"})
-        zone["level_position"] = level_position
-        candidate["swing_setup"] = zone
-        candidate["last_price"] = price
-        observed_1h_trend = _hourly_trend_direction(candles)
-        candidate["asset_1h_trend"] = {
-            "status": "ok" if observed_1h_trend in ("bullish", "bearish") else "unknown",
-            "direction": observed_1h_trend, "allowed": None,
-            "informational_only": True, "timeframe": "1h",
-        }
-        candidate["asset_1h_rsi"] = {
-            "status": "ok", "value": round(rsi_value, 4), "signal": round(rsi_signal, 4),
-            "allowed": True, "timeframe": "1h",
-        }
-        candidate["asset_1h_fatigue_guard"] = fatigue
-        candidate["asset_1h_fatigue_allowed"] = True
-        candidate["asset_latest_smc_breaks"] = {
-            "15m": {"status": latest_15m.get("status"), "direction": latest_15m_direction,
-                    "event": latest_15m_event},
-            "30m": {"status": latest_30m.get("status"), "direction": latest_30m_direction,
-                    "event": latest_30m_event},
-            "aligned_with_market_window": True,
-        }
-        candidate["asset_gate"] = {
-            "support_resistance_15m": True,
-            "rsi_1h": True,
-            "fatigue_1h": True,
-            "smc_breaks_15m_30m_aligned": True,
-            "passed": True,
-        }
-        zone_key = f"{low:.12g}|{high:.12g}"
-        candidate_id = hashlib.sha256(
-            f"{symbol}|{direction}|{zone_key}".encode("utf-8")
+    # A different confirmed SQZMOM pivot is a genuinely new selection and resets the hour.
+    for fresh in fresh_candidates:
+        if not isinstance(fresh, dict) or fresh.get("eligible") is not True:
+            continue
+        symbol = str(fresh.get("symbol") or "").upper()
+        if not symbol or str(fresh.get("direction") or "").lower() != direction:
+            continue
+        event_id = trigger_id(fresh)
+        if not event_id:
+            continue
+        prior = pool.get(symbol)
+        if prior and trigger_id(prior) == event_id and expiry_ms(prior) > now_ms:
+            item = dict(fresh)
+            item["selected_at"] = prior.get("selected_at") or now_iso
+            item["selection_expires_at_ms"] = expiry_ms(prior)
+            item["selection_origin"] = "persistent_incumbent"
+            item["retained"] = True
+        else:
+            item = dict(fresh)
+            item["selected_at"] = now_iso
+            item["selection_expires_at_ms"] = now_ms + 60 * 60 * 1000
+            item["selection_origin"] = "new_sqzmom_trigger"
+            item["retained"] = False
+        item["candidate_id"] = hashlib.sha256(
+            f"{symbol}|{direction}|{event_id}".encode("utf-8")
         ).hexdigest()[:32]
-        prior_same_id = str((pool.get(symbol) or {}).get("candidate_id") or "") == candidate_id
-        candidate["candidate_id"] = candidate_id
-        candidate.pop("retention_expires_at_ms", None)
-        candidate.pop("list_entered_at_ms", None)
-        candidate.pop("breakout_confirmed_at_ms", None)
-        candidate.pop("smc_15m_breakout", None)
-        candidate["retained"] = bool(retained or prior_same_id)
-        candidate["last_selected_at"] = utc_now().isoformat()
-        candidate["btc_direction"] = direction
-        candidate["retention_policy"] = (
-            "while_original_15m_box_contains_live_price_asset_1h_rsi_fatigue_and_latest_15m_30m_smc_breaks_remain_aligned"
-        )
-        return candidate
-
-    for item in previous_candidates:
-        prepared = prepare(item, True)
-        if prepared:
-            pool[prepared["symbol"]] = prepared
-    for item in fresh_candidates:
-        prepared = prepare(item, False)
-        if prepared:
-            existing = pool.get(prepared["symbol"])
-            # An already-retained candidate keeps its admission-time box.
-            # A recalculated box cannot silently move the persistence boundary.
-            if existing and existing.get("candidate_id") != prepared.get("candidate_id"):
-                continue
-            pool[prepared["symbol"]] = prepared
+        item["retention_policy"] = "fixed_one_hour_from_confirmed_sqzmom_selection; new_pivot_reselects_and_restarts"
+        item["btc_direction"] = direction
+        pool[symbol] = item
 
     candidates = list(pool.values())
 
-    # Recompute the same 12h forward-opportunity score for incumbents and
-    # newly discovered candidates. Persistence still controls membership:
-    # valid incumbents keep their slots and new candidates fill only vacancies.
-    candidate_assets = [
-        assets_by_symbol.get(str(item.get("symbol") or "").upper()) or {}
-        for item in candidates
-    ]
-    volumes = [
-        _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
-        for asset in candidate_assets
-    ]
-    max_quote_volume = max(
-        (value for value in volumes if value is not None and value > 0), default=0.0
-    )
-    range_values = sorted(
-        value for value in (
-            _historical_hourly_range_pct(asset, 168)
-            for asset in candidate_assets
-        ) if value is not None
-    )
-    universe_median_range = (
-        range_values[len(range_values) // 2] if range_values else None
-    )
-    for item in candidates:
-        asset = assets_by_symbol.get(str(item.get("symbol") or "").upper()) or {}
-        opportunity = _nexus_12h_opportunity_score(
-            asset, direction, item.get("swing_setup") or {},
-            max_quote_volume, universe_median_range,
-        )
-        item["opportunity"] = opportunity
-        item["score"] = opportunity["score"]
-        item["score_type"] = opportunity["score_type"]
-
-    def priority_key(item: dict[str, Any]) -> tuple[float, float, float, float]:
+    def priority_key(item: dict[str, Any]) -> tuple[bool, float, float, float, float]:
         opportunity = item.get("opportunity") or {}
         components = opportunity.get("components") or {}
         return (
+            bool(item.get("daily_top_10_priority")),
             _number(item.get("score")) or 0.0,
             _number(opportunity.get("forward_opportunity_score")) or 0.0,
             _number(components.get("structural_room")) or 0.0,
             _number(item.get("quote_volume_24h")) or 0.0,
         )
 
-    # Conservation rule: an already-listed coin that still passes its original
-    # box, RSI and fatigue gates cannot be displaced by a newly discovered coin.
-    retained_candidates = sorted(
-        [item for item in candidates if item.get("retained") is True],
-        key=priority_key, reverse=True,
-    )[:MAX_ACTIVE_CANDIDATES]
-    remaining_slots = max(0, MAX_ACTIVE_CANDIDATES - len(retained_candidates))
-    new_candidates = sorted(
-        [item for item in candidates if item.get("retained") is not True],
-        key=priority_key, reverse=True,
-    )[:remaining_slots]
-    selected = sorted(retained_candidates + new_candidates, key=priority_key, reverse=True)
+    selected = sorted(candidates, key=priority_key, reverse=True)[:MAX_ACTIVE_CANDIDATES]
     for rank, item in enumerate(selected, 1):
         item["rank"] = rank
-        item["selection_priority"] = "12h_forward_opportunity_score"
+        item["selection_priority"] = (
+            "daily_top_10_then_12h_forward_opportunity_score"
+            if item.get("daily_top_10_priority") else "12h_forward_opportunity_score"
+        )
     return selected
 
 
