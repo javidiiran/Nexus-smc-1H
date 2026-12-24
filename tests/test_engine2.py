@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position)
+from nexus.engine2 import (TrendIntelligenceEngine, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position)
 
 
 def hourly_candles(direction="bullish"):
@@ -24,14 +24,25 @@ def hourly_candles(direction="bullish"):
     return rows
 
 
+def quarter_hour_candles(direction="bullish"):
+    rows = hourly_candles(direction)
+    start_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - 89 * 15 * 60_000
+    for i, row in enumerate(rows):
+        row["time"] = start_ms + i * 15 * 60_000
+    return rows
+
+
 def asset(symbol, daily=1.0, six_hour=0.5, price=100.0):
     return {
         "symbol": symbol, "data_status": "ok",
         "daily_trend": {"return_24h_pct": daily},
-        "timeframes": {"1h": {"momentum_pct": {"6bar": six_hour}}},
+        "timeframes": {"1h": {"status": "ok", "direction": "bullish",
+                              "momentum_pct": {"6bar": six_hour}}},
         "last_price": price,
         "discovery_1h_candles": hourly_candles(),
-        # Deliberately no asset SMC breakout: it is no longer a selection condition.
+        "discovery_15m_candles": quarter_hour_candles(),
+        "smc_15m_breakout": {"status": "ok", "timeframe": "15m",
+                             "event": {"direction": "bullish", "event_id": "asset-15m-break"}},
     }
 
 
@@ -54,8 +65,8 @@ def context(direction="bullish", assets=None):
 
 def valid_zone(direction="bullish"):
     return {
-        "qualified": True, "timeframe": "1h",
-        "location": "1h_support" if direction == "bullish" else "1h_resistance",
+        "qualified": True, "timeframe": "15m",
+        "location": "15m_support" if direction == "bullish" else "15m_resistance",
         "zone_low": 99.5, "zone_high": 100.5, "atr": 1.0,
         "zone_score": 60.0, "distance_atr": 0.0,
         "level_position": {"eligible": True, "state": "inside_box"},
@@ -127,11 +138,11 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(result["selection_diagnostics"]["opportunity_quality_passed_count"], 0)
         self.assertEqual(result["selection_diagnostics"]["opportunity_quality_rejected_count"], 1)
 
-    def test_asset_is_selected_without_any_15m_smc_breakout(self):
+    def test_asset_is_selected_with_direction_aligned_15m_smc_trigger(self):
         result = self._run(context("bullish", {"PF_BUY": asset("PF_BUY")}))
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_BUY"])
         self.assertTrue(result["selected_top_20"][0]["asset_gate"]["passed"])
-        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "1h")
+        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "15m")
 
     def test_asset_must_be_inside_bullish_support_box(self):
         zone = valid_zone("bullish")
@@ -146,7 +157,25 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         result = self._run(context("bearish", {"PF_SELL": asset("PF_SELL")}),
                            zone=valid_zone("bearish"), rsi=(40.0, 50.0))
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_SELL"])
-        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["location"], "1h_resistance")
+        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["location"], "15m_resistance")
+
+    def test_asset_15m_smc_trigger_is_mandatory_for_initial_selection(self):
+        data = context("bullish", {"PF_NO_TRIGGER": asset("PF_NO_TRIGGER")})
+        data["assets"]["PF_NO_TRIGGER"]["smc_15m_breakout"] = {
+            "status": "no_recent_breakout", "event": None,
+        }
+        result = self._run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_15m_smc_trigger_missing_or_misaligned",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
+
+    def test_asset_1h_trend_confirmation_is_mandatory(self):
+        data = context("bullish", {"PF_WRONG_TREND": asset("PF_WRONG_TREND")})
+        data["assets"]["PF_WRONG_TREND"]["timeframes"]["1h"]["direction"] = "bearish"
+        result = self._run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_1h_trend_misaligned_or_unknown",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_asset_rsi_signal_alignment_remains_mandatory(self):
         result = self._run(context("bullish", {"PF_RSI": asset("PF_RSI")}), rsi=(45.0, 55.0))
@@ -187,25 +216,25 @@ class Engine2LevelSelectionTests(unittest.TestCase):
 
     def test_real_support_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bullish")
-        row_asset = {"last_price": 99.7, "discovery_1h_candles": candles}
-        zone = _hourly_swing_zone(row_asset, "bullish")
+        row_asset = {"last_price": 99.7, "discovery_15m_candles": quarter_hour_candles("bullish")}
+        zone = _quarter_hour_swing_zone(row_asset, "bullish")
         self.assertTrue(zone["qualified"])
         self.assertLessEqual(zone["zone_low"], 99.7)
         self.assertGreaterEqual(zone["zone_high"], 99.7)
         row_asset["last_price"] = 110.0
-        outside = _hourly_swing_zone(row_asset, "bullish")
+        outside = _quarter_hour_swing_zone(row_asset, "bullish")
         self.assertFalse(outside["qualified"])
 
     def test_real_resistance_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bearish")
-        row_asset = {"last_price": 100.3, "discovery_1h_candles": candles}
-        zone = _hourly_swing_zone(row_asset, "bearish")
+        row_asset = {"last_price": 100.3, "discovery_15m_candles": quarter_hour_candles("bearish")}
+        zone = _quarter_hour_swing_zone(row_asset, "bearish")
         self.assertTrue(zone["qualified"])
-        self.assertEqual(zone["location"], "1h_resistance")
+        self.assertEqual(zone["location"], "15m_resistance")
         self.assertLessEqual(zone["zone_low"], 100.3)
         self.assertGreaterEqual(zone["zone_high"], 100.3)
         row_asset["last_price"] = 90.0
-        outside = _hourly_swing_zone(row_asset, "bearish")
+        outside = _quarter_hour_swing_zone(row_asset, "bearish")
         self.assertFalse(outside["qualified"])
 
     def test_level_box_rejects_counter_correction_after_favorable_departure(self):
