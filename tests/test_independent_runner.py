@@ -213,7 +213,7 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         with patch.object(runner, "_rsi_signal_pair", return_value=(65.0, 50.0)), \
              patch.object(runner, "evaluate_hourly_fatigue",
                           return_value={"status": "healthy", "blocked": False, "score": 5}), \
-             patch.object(runner, "_nexus_12h_opportunity_score", side_effect=lambda asset, direction, zone, *_: {
+             patch.object(runner, "_continuation_opportunity_score", side_effect=lambda asset, direction, zone, *_: {
                  "score": 10.0, "forward_opportunity_score": 8.0,
                  "trend_quality_score": 2.0, "quality_passed": True,
              }):
