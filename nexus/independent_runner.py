@@ -49,6 +49,7 @@ INTERVALS = {"engine1": 10 * 60, "engine2": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 10
+SELECTION_POLICY_VERSION = "healthy_daily_trend_1h_pullback_base_daily_adx_er_top10_60m_v1"
 MAX_SIGNAL_LEVEL_EXTENSION_ATR = 0.75
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -1220,6 +1221,8 @@ def _merge_level_box_candidate_retention(
         if f"{symbol}|{direction}" in (expired_candidate_keys or set()):
             continue
         prior = previous_by_symbol.get(symbol)
+        if prior and prior.get("selection_policy_version") != SELECTION_POLICY_VERSION:
+            prior = None
         selected_at = (prior or {}).get("selected_at") or now_iso
         try:
             selected_dt = datetime.fromisoformat(str(selected_at).replace("Z", "+00:00"))
@@ -1244,7 +1247,7 @@ def _merge_level_box_candidate_retention(
         item["retained"] = bool(prior)
         item["retention_policy"] = "retain_while_healthy_daily_trend_1h_structure_rsi_fatigue_and_btc_window_valid; fixed_60m_signal_search"
         item["signal_search_window_minutes"] = 60
-        item["selection_policy_version"] = "healthy_daily_trend_1h_pullback_base_daily_adx_er_top10_60m_v1"
+        item["selection_policy_version"] = SELECTION_POLICY_VERSION
         item["btc_direction"] = direction
         item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_then_weighted_daily_adx_er_and_continuation_score"
         pool[symbol] = item
@@ -1313,8 +1316,11 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         return
 
     now_ms = int(utc_now().timestamp() * 1000)
-    current = list(document.get("selected_top_10") or document.get("selected_top_20")
-                   or document.get("active_candidates") or [])
+    current = (
+        list(document.get("selected_top_10") or document.get("selected_top_20")
+             or document.get("active_candidates") or [])
+        if document.get("selection_policy_version") == SELECTION_POLICY_VERSION else []
+    )
     fresh_result = TrendIntelligenceEngine().run(engine1_context)
     fresh_candidates = list(fresh_result.get("ranked_eligible_candidates") or fresh_result.get("selected_top_10") or fresh_result.get("selected_top_20") or [])
     fresh_symbols = {
@@ -1326,6 +1332,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             str(x) for x in (document.get("selection_expired_candidate_keys") or [])
             if str(x).endswith("|" + direction)
         } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
+        if document.get("selection_policy_version") == SELECTION_POLICY_VERSION else set()
     )
     for old in current:
         symbol = str(old.get("symbol") or "").upper()
@@ -1353,6 +1360,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     updated_at = utc_now().isoformat()
     updated.update({
         "selected_top_10": alive, "selected_top_20": alive,
+        "selection_policy_version": SELECTION_POLICY_VERSION,
         "selection_expired_candidate_keys": sorted(expired_keys),
         "active_candidates": alive,
         "selected_count": len(alive), "candidate_count": len(alive),
@@ -1452,13 +1460,17 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     # Closed-window cycles skip all candidate-selection work.
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
         previous_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
+        same_policy = (
+            isinstance(previous_document, dict)
+            and previous_document.get("selection_policy_version") == SELECTION_POLICY_VERSION
+        )
         previous_candidates = (
             (previous_document.get("selected_top_10") or previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
-            if isinstance(previous_document, dict) else []
+            if same_policy else []
         )
         previous_expired_keys = set(
             previous_document.get("selection_expired_candidate_keys") or []
-        ) if isinstance(previous_document, dict) else set()
+        ) if same_policy else set()
     else:
         previous_candidates = []
         previous_expired_keys = set()
@@ -1544,6 +1556,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
+        "selection_policy_version": SELECTION_POLICY_VERSION,
         "engine": "engine2_btc_permission_1h_pullback_continuation_top10_and_integrated_signal_monitor",
         "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
