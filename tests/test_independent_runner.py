@@ -829,7 +829,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "late_or_extended",
                          "rejection_reasons": []},
-            "selected_top_20": [], "all_asset_evaluations": [],
+            "selected_top_10": [], "all_asset_evaluations": [],
             "eligible_count": 0, "universe_count": 1,
         }
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
@@ -854,7 +854,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
         self.assertEqual(documents[-1]["selected_count"], 0)
-        self.assertEqual(documents[-1]["selected_top_20"], [])
+        self.assertEqual(documents[-1]["selected_top_10"], [])
         self.assertEqual(documents[-1]["btc_hourly_direction"], "bullish")
         send.assert_not_called()
 
@@ -898,7 +898,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
                          "rejection_reasons": []},
-            "selected_top_20": [], "all_asset_evaluations": [evaluation],
+            "selected_top_10": [], "all_asset_evaluations": [evaluation],
             "eligible_count": 0, "universe_count": 1,
         }
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
@@ -954,7 +954,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
                          "rejection_reasons": []},
-            "selected_top_20": [eligible_again],
+            "selected_top_10": [eligible_again],
             "all_asset_evaluations": [eligible_again],
             "eligible_count": 1, "universe_count": 1,
         }
@@ -1022,7 +1022,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
                          "rejection_reasons": []},
-            "selected_top_20": [candidate],
+            "selected_top_10": [candidate],
             "all_asset_evaluations": [{
                 key: value for key, value in candidate.items() if key != "candidate_id"
             } | {"eligible": True}],
@@ -1107,7 +1107,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         raw_result = {
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
                          "rejection_reasons": []},
-            "selected_top_20": [evaluation], "all_asset_evaluations": [evaluation],
+            "selected_top_10": [evaluation], "all_asset_evaluations": [evaluation],
             "eligible_count": 1, "universe_count": 1,
         }
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
@@ -1129,7 +1129,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
         self.assertEqual(documents[-1]["selected_count"], 1)
-        self.assertEqual(documents[-1]["selected_top_20"][0]["swing_setup"]["pivot_age_bars"], 2)
+        self.assertEqual(documents[-1]["selected_top_10"][0]["swing_setup"]["pivot_age_bars"], 2)
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
@@ -1165,7 +1165,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         raw_result = {
             "btc_gate": {"active": True, "direction": "bearish", "stage": "persistent",
                          "rejection_reasons": []},
-            "selected_top_20": [], "all_asset_evaluations": [],
+            "selected_top_10": [], "all_asset_evaluations": [],
             "eligible_count": 0, "universe_count": 1,
         }
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
@@ -1216,7 +1216,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         raw_result = {
             "btc_gate": {"active": True, "direction": "bearish", "stage": "early"},
-            "selected_top_20": [],
+            "selected_top_10": [],
             "all_asset_evaluations": [],
             "eligible_count": 0, "universe_count": 1,
         }
@@ -1236,7 +1236,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
         self.assertEqual(documents[-1]["selected_count"], 0)
-        self.assertEqual(documents[-1]["selected_top_20"], [])
+        self.assertEqual(documents[-1]["selected_top_10"], [])
         self.assertEqual(documents[-1]["active_candidates"], [])
 
     def plan(self, **updates):
@@ -1609,7 +1609,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         try:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": now, "source_engine1_generated_at": now,
-                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "source_engine1_fresh": True, "selected_top_10": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent"}},
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
@@ -1651,7 +1651,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch("nexus.independent_runner.load_json", side_effect=[
             ({"generated_at": datetime.now(timezone.utc).isoformat(),
               "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
-              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "source_engine1_fresh": True, "selected_top_10": [candidate],
               "btc_gate": {"active": True, "direction": "bullish",
                            "hourly_fatigue_guard": {"status": "healthy", "blocked": False}}}, "engine2"),
             ({"events": []}, "archive"),
@@ -1685,7 +1685,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
-                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "source_engine1_fresh": True, "selected_top_10": [candidate],
                   "btc_gate": {"active": False, "direction": None, "stage": "range"}},
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
@@ -1764,7 +1764,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch("nexus.independent_runner.load_json", side_effect=[
             ({"generated_at": now.isoformat(),
               "source_engine1_generated_at": now.isoformat(),
-              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "source_engine1_fresh": True, "selected_top_10": [candidate],
               "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
             ({"events": [archived]}, "archive"),
             ({"events": []}, "pending"),
@@ -1773,7 +1773,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "reason": "signal_issued", "resolved_at": now.isoformat(),
             }}}, "state"),
             {"generated_at": now.isoformat(), "source_engine1_generated_at": now.isoformat(),
-             "source_engine1_fresh": True, "selected_top_20": [candidate],
+             "source_engine1_fresh": True, "selected_top_10": [candidate],
              "btc_gate": {"active": True, "direction": "bullish"}},
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
@@ -1850,7 +1850,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"generated_at": now.isoformat(),
               "source_engine1_generated_at": now.isoformat(),
               "source_engine1_fresh": True,
-              "selected_top_20": [current],
+              "selected_top_10": [current],
               "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
@@ -1863,7 +1863,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                 run_engine2_signal_cycle("token", "owner/repo")
 
-        planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
+        planned = planner_class.return_value.run.call_args.args[0]["selected_top_10"]
         self.assertEqual([item["candidate_id"] for item in planned], ["still-selected"])
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertTrue(state_docs)
@@ -1901,7 +1901,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"generated_at": now.isoformat(),
               "source_engine1_generated_at": now.isoformat(),
               "source_engine1_fresh": True,
-              "selected_top_20": [current],
+              "selected_top_10": [current],
               "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
@@ -1912,7 +1912,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                 run_engine2_signal_cycle("token", "owner/repo")
 
-        planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
+        planned = planner_class.return_value.run.call_args.args[0]["selected_top_10"]
         self.assertEqual([item["symbol"] for item in planned], ["PF_NEWUSD"])
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertTrue(state_docs)
@@ -1949,7 +1949,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"generated_at": now.isoformat(),
               "source_engine1_generated_at": now.isoformat(),
               "source_engine1_fresh": True,
-              "selected_top_20": [],
+              "selected_top_10": [],
               "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
@@ -1977,7 +1977,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch(
             "nexus.independent_runner.load_json",
             side_effect=[
-                ({"selected_top_20": [], "generated_at": datetime.now(timezone.utc).isoformat(),
+                ({"selected_top_10": [], "generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_fresh": True}, "engine2-sha"),
                 ({"events": []}, "archive-sha"),
@@ -2041,7 +2041,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 side_effect=[
                     ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
-                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "source_engine1_fresh": True, "selected_top_10": [candidate],
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
                     ({"events": []}, "pending-sha"),
@@ -2055,7 +2055,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                         }
                     }}, "state-sha"),
                 ({"generated_at": now.isoformat(), "source_engine1_generated_at": now.isoformat(),
-                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "source_engine1_fresh": True, "selected_top_10": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish"}}, "latest-engine2"),
                     ({"events": []}, "archive-current"),
                 ],
@@ -2124,13 +2124,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
-                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "source_engine1_fresh": True, "selected_top_10": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "smc_breakout"}}, "engine2"),
                 ({"events": []}, "archive"),
                 ({"events": []}, "pending"),
                 ({"resolved_candidates": {}}, "state"),
                 ({"generated_at": datetime.now(timezone.utc).isoformat(), "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
-                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "source_engine1_fresh": True, "selected_top_10": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish"}}, "latest-engine2"),
                 ({"events": []}, "archive-current"),
             ]):
@@ -2335,13 +2335,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch("nexus.independent_runner.load_json", side_effect=[
             ({"generated_at": now.isoformat(),
               "source_engine1_generated_at": now.isoformat(),
-              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "source_engine1_fresh": True, "selected_top_10": [candidate],
               "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
             ({"resolved_candidates": {}}, "state"),
             ({"generated_at": now.isoformat(), "source_engine1_generated_at": now.isoformat(),
-              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "source_engine1_fresh": True, "selected_top_10": [candidate],
               "btc_gate": {"active": True, "direction": "bearish"}}, "latest-engine2"),
             ({"events": []}, "archive-current"),
         ]):
@@ -2511,7 +2511,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "btc_gate": {"active": False, "direction": None,
                          "rejection_reasons": ["btc_30m_smc_breakout_missing"]},
             "selected_top_10": [{"symbol": "PF_STALEUSD"}],
-            "selected_top_20": [{"symbol": "PF_STALEUSD"}],
+            "selected_top_10": [{"symbol": "PF_STALEUSD"}],
             "active_candidates": [{"symbol": "PF_STALEUSD"}],
         }
         with patch.object(runner, "load_json", return_value=(document, None)), \
@@ -2543,7 +2543,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "source_engine1_generated_at": now.isoformat(),
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_10": [candidate], "selected_top_20": [candidate],
+            "selected_top_10": [candidate], "selected_top_10": [candidate],
             "active_candidates": [candidate],
         }
         context = {"generated_at": now.isoformat(), "assets": {}}
@@ -2575,7 +2575,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "source_engine1_generated_at": now.isoformat(),
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_10": [candidate], "selected_top_20": [candidate],
+            "selected_top_10": [candidate], "selected_top_10": [candidate],
             "active_candidates": [candidate],
         }
         context = {"generated_at": now.isoformat(), "assets": {}}
@@ -2600,7 +2600,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         candidate = {"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}
         document = {
             "generated_at": now, "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_10": [candidate], "selected_top_20": [candidate],
+            "selected_top_10": [candidate], "selected_top_10": [candidate],
             "active_candidates": [candidate],
         }
         context = {"generated_at": now, "assets": {}}
@@ -2623,7 +2623,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
             "selected_top_10": [{"symbol": "PF_OLDUSD"}],
-            "selected_top_20": [{"symbol": "PF_OLDUSD"}],
+            "selected_top_10": [{"symbol": "PF_OLDUSD"}],
             "active_candidates": [{"symbol": "PF_OLDUSD"}],
         }
         live = {"allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
@@ -2646,7 +2646,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         raw_result = {
             "btc_gate": {"active": False, "direction": "bullish",
                          "rejection_reasons": ["btc_hourly_rsi_signal_misaligned_or_unknown"]},
-            "selected_top_20": [{"symbol": "PF_SHOULD_NOT_RETAIN"}],
+            "selected_top_10": [{"symbol": "PF_SHOULD_NOT_RETAIN"}],
             "all_asset_evaluations": [], "universe_count": 0, "eligible_count": 0,
             "selection_diagnostics": {},
         }
@@ -2664,7 +2664,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
                          if call.args[0] == runner.ENGINE2_PATH]
         self.assertEqual(len(engine2_saves), 1)
         published = engine2_saves[0]
-        self.assertEqual(published["selected_top_20"], [])
+        self.assertEqual(published["selected_top_10"], [])
         self.assertEqual(published["active_candidates"], [])
         self.assertFalse(published["btc_gate"]["active"])
         refresh.assert_called_once()
@@ -2716,7 +2716,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         self.assertFalse(published["source_engine1_fresh"])
         self.assertFalse(published["btc_gate"]["active"])
         self.assertEqual(published["btc_gate"]["rejection_reasons"], ["engine1_snapshot_missing"])
-        self.assertEqual(published["selected_top_20"], [])
+        self.assertEqual(published["selected_top_10"], [])
         refresh.assert_called_once_with(published, "token", "owner/repo")
 
 
@@ -2728,7 +2728,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
             "source_engine1_generated_at": now,
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_20": [{
+            "selected_top_10": [{
                 "symbol": "PF_TESTUSD", "direction": "bullish",
                 "candidate_id": "test-candidate",
             }],
@@ -2753,7 +2753,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
             runner.run_engine2_signal_cycle("token", "owner/repo")
         closed = save.call_args.args[1]
         self.assertFalse(closed["btc_gate"]["active"])
-        self.assertEqual(closed["selected_top_20"], [])
+        self.assertEqual(closed["selected_top_10"], [])
         self.assertFalse(closed["source_engine1_fresh"])
         refresh.assert_called_once_with(closed, "token", "owner/repo")
         save_state.assert_called_once()
@@ -2768,7 +2768,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
             "btc_gate": {"active": False, "direction": None},
-            "selected_top_20": [],
+            "selected_top_10": [],
         }
         state = {"resolved_candidates": {}, "candidate_windows": {"old": {"symbol": "PF_OLDUSD"}}}
         with patch.object(runner, "load_json", side_effect=[(document, None), ({"events": []}, None), ({"events": []}, None), (state, None)]), \
