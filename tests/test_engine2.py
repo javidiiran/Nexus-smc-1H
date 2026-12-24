@@ -404,7 +404,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         data["assets"]["PF_MISALIGNED_15M"]["smc_15m_latest_breakout"]["event"]["direction"] = "bearish"
         result = self._run(data)
         self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_latest_15m_30m_smc_breaks_missing_or_misaligned",
+        self.assertIn("asset_latest_15m_smc_break_missing_or_misaligned",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_closed_btc_window_always_returns_empty_list(self):
