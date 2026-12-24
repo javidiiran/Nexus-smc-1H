@@ -264,7 +264,7 @@ class HourlyContinuationStructureTests(unittest.TestCase):
 
 
 class Engine2LevelSelectionTests(unittest.TestCase):
-    def _run(self, data, zone=None, rsi=(60.0, 50.0), fatigue=None, score_fn=None):
+    def _run(self, data, zone=None, rsi=(60.0, 50.0), fatigue=None, score_fn=None, log_regression=None):
         direction = data["btc"]["smc_30m_latest_breakout"]["direction"]
         fatigue = fatigue or {"status": "healthy", "blocked": False, "score": 0}
         with patch.object(TrendIntelligenceEngine, "_btc_gate",
@@ -277,6 +277,13 @@ class Engine2LevelSelectionTests(unittest.TestCase):
              }), \
              patch("nexus.engine2._rsi_signal_pair", return_value=rsi), \
              patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue), \
+             patch("nexus.engine2._hourly_log_regression_midline", return_value=log_regression or {
+                 "status": "ok", "timeframe": "1h", "length": 150,
+                 "direction": direction, "slope": 0.01 if direction == "bullish" else -0.01,
+                 "slope_pct": 0.01 if direction == "bullish" else -0.01,
+                 "previous_midline": 100.0, "current_midline": 100.01 if direction == "bullish" else 99.99,
+                 "expected_direction": direction, "allowed": True, "reason": None,
+             }), \
              patch("nexus.engine2._continuation_opportunity_score", side_effect=score_fn or (
                  lambda *args: {
                      "score": 55.0, "score_type": "uncalibrated_continuation_opportunity_score",
@@ -478,6 +485,52 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIn(
             "asset_hourly_technical_rating_misaligned_or_unknown",
             result["all_asset_evaluations"][0]["rejection_reasons"],
+        )
+
+
+    def test_log_regression_midline_slope_is_directional_and_flat_or_missing_fails_closed(self):
+        from nexus.engine2 import _hourly_log_regression_midline
+        def candles_for(multiplier):
+            rows = []
+            start = int(datetime.now(timezone.utc).timestamp() * 1000) - 180 * 3600000
+            for index in range(180):
+                close = 100.0 * (1.001 ** (index * multiplier))
+                rows.append({
+                    "time": start + index * 3600000, "open": close,
+                    "high": close * 1.001, "low": close * 0.999,
+                    "close": close, "volume": 1000.0,
+                })
+            return rows
+
+        bullish = _hourly_log_regression_midline({"discovery_1h_candles": candles_for(1)}, "bullish")
+        bearish = _hourly_log_regression_midline({"discovery_1h_candles": candles_for(-1)}, "bearish")
+        flat = _hourly_log_regression_midline({"discovery_1h_candles": candles_for(0)}, "bullish")
+        missing = _hourly_log_regression_midline({"discovery_1h_candles": []}, "bullish")
+        self.assertTrue(bullish["allowed"], bullish)
+        self.assertTrue(bearish["allowed"], bearish)
+        self.assertEqual(flat["direction"], "neutral")
+        self.assertFalse(flat["allowed"])
+        self.assertEqual(missing["status"], "unknown")
+        self.assertFalse(missing["allowed"])
+
+    def test_log_regression_midline_is_a_mandatory_admission_gate(self):
+        wrong_slope = {
+            "status": "ok", "timeframe": "1h", "length": 150,
+            "direction": "bearish", "slope": -0.01, "slope_pct": -0.01,
+            "previous_midline": 100.0, "current_midline": 99.99,
+            "expected_direction": "bullish", "allowed": False,
+            "reason": "log_regression_midline_slope_misaligned_or_flat",
+        }
+        result = self._run(
+            context("bullish", {"PF_LOGREG_WRONG": asset("PF_LOGREG_WRONG")}),
+            log_regression=wrong_slope,
+        )
+        self.assertEqual(result["selected_top_10"], [])
+        evaluation = result["all_asset_evaluations"][0]
+        self.assertFalse(evaluation["asset_gate"]["log_regression_midline_1h"])
+        self.assertIn(
+            "asset_hourly_log_regression_midline_slope_misaligned_or_unknown",
+            evaluation["rejection_reasons"],
         )
 
     def test_asset_hourly_fatigue_is_a_mandatory_admission_gate(self):

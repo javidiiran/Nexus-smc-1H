@@ -9,7 +9,7 @@ At most 10 candidates are monitored for 60 minutes using the original
 from __future__ import annotations
 
 from typing import Any
-from math import log1p
+from math import exp, log, log1p
 from datetime import datetime, timezone
 
 from .fatigue_guard import evaluate_hourly_fatigue
@@ -126,6 +126,73 @@ def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
             break
         contiguous.append(row)
     return list(reversed(contiguous))
+
+
+def _log_regression_midline_value(closes: list[float], length: int = 150) -> float | None:
+    """Return the current price-space midline of a log-price linear regression."""
+    if len(closes) != length or any(value <= 0 for value in closes):
+        return None
+    values = [log(value) for value in closes]
+    x_mean = (length - 1) / 2.0
+    y_mean = sum(values) / length
+    denominator = sum((index - x_mean) ** 2 for index in range(length))
+    if denominator <= 0:
+        return None
+    slope = sum((index - x_mean) * (value - y_mean)
+                for index, value in enumerate(values)) / denominator
+    fitted_log_midline = y_mean + slope * ((length - 1) - x_mean)
+    try:
+        return exp(fitted_log_midline)
+    except OverflowError:
+        return None
+
+
+def _hourly_log_regression_midline(
+    asset: dict[str, Any], direction: str, length: int = 150,
+) -> dict[str, Any]:
+    """Require the 1H Log Regression Channel midline to slope with market direction.
+
+    The archived indicator fits a linear regression to log(close), then maps
+    the fitted midline back into price space. Compare adjacent rolling midline
+    endpoints so temporary candle pullbacks do not override the channel slope.
+    """
+    candles = _hourly_candles(asset)
+    closes = [_number(row.get("close")) for row in candles]
+    if len(closes) < length + 1 or any(value is None or value <= 0 for value in closes):
+        return {
+            "status": "unknown", "timeframe": "1h", "length": length,
+            "direction": "unknown", "slope": None, "slope_pct": None,
+            "previous_midline": None, "current_midline": None,
+            "expected_direction": direction if direction in ("bullish", "bearish") else None,
+            "allowed": False, "reason": "insufficient_or_invalid_1h_log_regression_data",
+        }
+    numeric_closes = [float(value) for value in closes]
+    previous_midline = _log_regression_midline_value(numeric_closes[-length-1:-1], length)
+    current_midline = _log_regression_midline_value(numeric_closes[-length:], length)
+    if previous_midline is None or current_midline is None:
+        return {
+            "status": "unknown", "timeframe": "1h", "length": length,
+            "direction": "unknown", "slope": None, "slope_pct": None,
+            "previous_midline": previous_midline, "current_midline": current_midline,
+            "expected_direction": direction if direction in ("bullish", "bearish") else None,
+            "allowed": False, "reason": "invalid_1h_log_regression_midline",
+        }
+    slope = current_midline - previous_midline
+    tolerance = max(abs(current_midline), abs(previous_midline), 1.0) * 1e-12
+    slope_direction = (
+        "bullish" if slope > tolerance else
+        "bearish" if slope < -tolerance else "neutral"
+    )
+    allowed = direction in ("bullish", "bearish") and slope_direction == direction
+    return {
+        "status": "ok", "timeframe": "1h", "length": length,
+        "direction": slope_direction, "slope": slope,
+        "slope_pct": (slope / previous_midline * 100.0) if previous_midline else None,
+        "previous_midline": previous_midline, "current_midline": current_midline,
+        "expected_direction": direction if direction in ("bullish", "bearish") else None,
+        "allowed": bool(allowed),
+        "reason": None if allowed else "log_regression_midline_slope_misaligned_or_flat",
+    }
 
 
 
@@ -1356,11 +1423,26 @@ class TrendIntelligenceEngine:
                 gate_active and technical_rating.get("status") == "ok"
                 and technical_rating_1h == expected_technical_rating
             )
+            log_regression_midline = (
+                _hourly_log_regression_midline(asset, direction)
+                if gate_active and hourly_data_fresh else {
+                    "status": "unknown", "timeframe": "1h", "length": 150,
+                    "direction": "unknown", "slope": None, "slope_pct": None,
+                    "previous_midline": None, "current_midline": None,
+                    "expected_direction": direction, "allowed": False,
+                    "reason": "stale_or_missing_1h_candles",
+                }
+            )
+            log_regression_midline_ok = bool(
+                gate_active and log_regression_midline.get("status") == "ok"
+                and log_regression_midline.get("allowed") is True
+            )
             is_eligible = bool(
                 gate_active and hourly_data_fresh
                 and daily_trend_ok
                 and continuation_setup.get("qualified") is True
                 and asset_fatigue_ok and asset_rsi_ok and technical_rating_1h_ok
+                and log_regression_midline_ok
             )
             rejection_reasons = []
             if not gate_active:
@@ -1378,6 +1460,8 @@ class TrendIntelligenceEngine:
                     rejection_reasons.append("asset_hourly_rsi_signal_misaligned_or_unknown")
                 if not technical_rating_1h_ok:
                     rejection_reasons.append("asset_hourly_technical_rating_misaligned_or_unknown")
+                if not log_regression_midline_ok:
+                    rejection_reasons.append("asset_hourly_log_regression_midline_slope_misaligned_or_unknown")
             symbol = str(asset.get("symbol") or key).upper()
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
@@ -1425,6 +1509,7 @@ class TrendIntelligenceEngine:
                     "expected": expected_technical_rating or None,
                     "allowed": technical_rating_1h_ok, "timeframe": "1h",
                 },
+                "asset_1h_log_regression_midline": log_regression_midline,
                 "pullback_setup": pullback_setup,
                 "asset_latest_smc_breaks": {
                     "15m": {"status": smc_15m_latest.get("status"),
@@ -1442,6 +1527,7 @@ class TrendIntelligenceEngine:
                     "continuation_structure_1h": continuation_setup.get("qualified") is True,
                     "rsi_1h": asset_rsi_ok, "fatigue_1h": asset_fatigue_ok,
                     "technical_rating_1h": technical_rating_1h_ok,
+                    "log_regression_midline_1h": log_regression_midline_ok,
                     "entry_trigger": "5m_signal_monitor_only",
                     "daily_adx_er": "weighted_ranking_only",
                     "passed": is_eligible,
