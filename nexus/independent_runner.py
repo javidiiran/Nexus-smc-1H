@@ -1902,7 +1902,7 @@ def _live_asset_level_rsi_gate(
     client: KrakenPublicClient, candidate: dict[str, Any],
     live_price: float | None, direction: str,
 ) -> dict[str, Any]:
-    """Fail closed unless the live quote remains in its original 15m box and fresh 1H RSI/fatigue agree."""
+    """Fail closed unless the live quote remains in its original 15m box and fresh 1H trend/RSI/fatigue agree."""
     zone = candidate.get("swing_setup") or {}
     low = _number(zone.get("allowed_price_box_low")) if isinstance(zone, dict) else None
     high = _number(zone.get("allowed_price_box_high")) if isinstance(zone, dict) else None
@@ -1920,6 +1920,8 @@ def _live_asset_level_rsi_gate(
         candles = _closed_candles(raw, 3600, now_ms)
         if not _hourly_candles_fresh(candles, now_ms):
             return {"allowed": False, "reason": "asset_1h_candles_stale_or_missing"}
+        if _hourly_trend_direction(candles) != direction:
+            return {"allowed": False, "reason": "asset_1h_trend_misaligned"}
         rsi_value, rsi_signal = _rsi_signal_pair(candles)
         if rsi_value is None or rsi_signal is None:
             return {"allowed": False, "reason": "asset_1h_rsi_unavailable"}
@@ -1936,7 +1938,7 @@ def _live_asset_level_rsi_gate(
                 "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
             }
         return {
-            "allowed": True, "reason": "live_asset_15m_box_1h_rsi_fatigue_confirmed",
+            "allowed": True, "reason": "live_asset_15m_box_1h_trend_rsi_fatigue_confirmed",
             "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
             "box_low": low, "box_high": high, "live_price": float(live_price),
         }
