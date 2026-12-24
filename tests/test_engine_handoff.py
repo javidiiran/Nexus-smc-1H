@@ -46,7 +46,7 @@ class EngineHandoffTests(unittest.TestCase):
         ]
         symbols = {
             str(item.get("symbol")): item
-            for item in (raw_result.get("selected_top_20") or [])
+            for item in (raw_result.get("selected_top_10") or [])
         }
         context = {
             "generated_at": datetime.now(timezone.utc).isoformat(), "btc": {},
@@ -115,25 +115,25 @@ class EngineHandoffTests(unittest.TestCase):
     def test_runner_passes_candidates_selected_by_sqzmom_and_other_asset_gates(self):
         item = candidate()
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
-               "selected_top_20": [item], "eligible_count": 1, "universe_count": 1}
+               "selected_top_10": [item], "eligible_count": 1, "universe_count": 1}
         document = self._run_engine2(raw, previous={"active_candidates": [
             {"symbol": "PF_OLD", "direction": "bearish", "swing_setup": {"invalid": True}}
         ]})
-        self.assertEqual([x["symbol"] for x in document["selected_top_20"]], ["PF_TESTUSD"])
+        self.assertEqual([x["symbol"] for x in document["selected_top_10"]], ["PF_TESTUSD"])
         self.assertEqual(document["resolved_blocks"], {})
         self.assertEqual(document["btc_gate"]["timeframe"], "30m")
 
     def test_runner_hands_off_up_to_ten_candidates(self):
         items = [candidate(f"PF_{i:02d}", "bullish", f"evt-{i}") for i in range(25)]
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
-               "selected_top_20": items, "eligible_count": 25, "universe_count": 25}
+               "selected_top_10": items, "eligible_count": 25, "universe_count": 25}
         document = self._run_engine2(raw)
         self.assertEqual(len(document["active_candidates"]), 10)
         self.assertEqual(document["selected_count"], 10)
 
     def test_candidate_id_is_stable_for_the_same_sqzmom_event(self):
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
-               "selected_top_20": [candidate()], "eligible_count": 1, "universe_count": 1}
+               "selected_top_10": [candidate()], "eligible_count": 1, "universe_count": 1}
         first = self._run_engine2(raw)
         second = self._run_engine2(raw, previous=first)
         self.assertEqual(first["active_candidates"][0]["candidate_id"],
@@ -141,11 +141,11 @@ class EngineHandoffTests(unittest.TestCase):
 
     def test_empty_new_smc_selection_clears_previous_candidates(self):
         raw = {"btc_gate": {"active": False, "direction": None, "timeframe": "30m"},
-               "selected_top_20": [], "eligible_count": 0, "universe_count": 1}
+               "selected_top_10": [], "eligible_count": 0, "universe_count": 1}
         previous = {"active_candidates": [candidate()], "resolved_blocks": {"old": {"reason": "legacy"}}}
         document = self._run_engine2(raw, previous=previous)
         self.assertEqual(document["active_candidates"], [])
-        self.assertEqual(document["selected_top_20"], [])
+        self.assertEqual(document["selected_top_10"], [])
 
 
 class FinalSignalGeometryTests(unittest.TestCase):
