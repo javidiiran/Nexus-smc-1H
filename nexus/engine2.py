@@ -1006,11 +1006,10 @@ def _six_hour_candles(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _directional_adx_er_priority(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Continuous ranking score from directional ADX and ER on 1D, 6H and 1H."""
+    """Continuous ranking score from directional ADX and ER on 1D and 6H only."""
     candles_1h = _hourly_candles(asset)
     candles_6h = _six_hour_candles(candles_1h)
-    frames, daily = asset.get("timeframes") or {}, asset.get("daily_trend") or {}
-    h1 = frames.get("1h") or {}
+    _, daily = asset.get("timeframes") or {}, asset.get("daily_trend") or {}
     d6 = _e2_dmi_adx(candles_6h, 14)
     closes_6h = [float(x["close"]) for x in candles_6h]
     er6 = _e2_efficiency_ratio(closes_6h, 14)
