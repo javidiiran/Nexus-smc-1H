@@ -160,15 +160,27 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
             "asset_gate": {"sqzmom_reversal_15m": True},
         }
 
+    def engine1_context(self, symbol, price=100.0):
+        return {"assets": {symbol: {
+            "symbol": symbol, "last_price": price,
+            "timeframes": {
+                "1h": {"ema": {"ema20": 100.0, "ema50": 98.0}, "atr14": 1.0},
+                "4h": {
+                    "status": "ok", "direction": "bullish",
+                    "trend_score": 70.0, "trend_stage": "strong_trend",
+                },
+            },
+        }}}
+
     def test_candidate_expires_after_one_hour_even_if_level_box_still_contains_price(self):
         candidate = self.candidate(expiry=self.now_ms + 60 * 60 * 1000)
         with patch.object(runner, "utc_now", return_value=self.now):
             retained = _merge_level_box_candidate_retention(
-                [], [candidate], {"assets": {}}, "bullish",
+                [], [candidate], self.engine1_context(candidate["symbol"]), "bullish",
                 self.now_ms + 59 * 60 * 1000,
             )
             expired = _merge_level_box_candidate_retention(
-                [self.candidate(event_id="pivot-1")], [candidate], {"assets": {}}, "bullish",
+                [self.candidate(event_id="pivot-1")], [candidate], self.engine1_context(candidate["symbol"]), "bullish",
                 self.now_ms + 61 * 60 * 1000,
             )
         self.assertEqual(len(retained), 1)
@@ -180,7 +192,7 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
         legacy.pop("asset_gate", None)
         with patch.object(runner, "utc_now", return_value=self.now):
             retained = _merge_level_box_candidate_retention(
-                [], [legacy], {"assets": {}}, "bullish", self.now_ms + 5 * 60 * 1000,
+                [], [legacy], self.engine1_context(legacy["symbol"]), "bullish", self.now_ms + 5 * 60 * 1000,
             )
         self.assertEqual(len(retained), 1)
 
@@ -200,7 +212,7 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
         fresh = self.candidate(event_id="pivot-1")
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_level_box_candidate_retention(
-                [fresh], [candidate], {"assets": {}}, "bullish", later_ms,
+                [fresh], [candidate], self.engine1_context(candidate["symbol"]), "bullish", later_ms,
             )
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["selected_at"], candidate["selected_at"])
@@ -213,12 +225,21 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
         later_ms = self.now_ms + 20 * 60 * 1000
         with patch.object(runner, "utc_now", return_value=self.now + timedelta(minutes=20)):
             selected = _merge_level_box_candidate_retention(
-                [fresh], [old], {"assets": {}}, "bullish", later_ms,
+                [fresh], [old], self.engine1_context(old["symbol"]), "bullish", later_ms,
             )
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
         self.assertEqual(selected[0]["selection_expires_at_ms"], old["selection_expires_at_ms"])
         self.assertEqual(selected[0]["selected_at"], old["selected_at"])
+
+    def test_retained_candidate_is_removed_after_leaving_the_1h_pullback_zone(self):
+        old = self.candidate()
+        context = self.engine1_context(old["symbol"], price=101.0)
+        with patch.object(runner, "utc_now", return_value=self.now):
+            retained = _merge_level_box_candidate_retention(
+                [], [old], context, "bullish", self.now_ms + 10 * 60 * 1000,
+            )
+        self.assertEqual(retained, [])
 
     def test_daily_directional_top_ten_precedes_opportunity_score(self):
         daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0)
