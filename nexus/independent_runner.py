@@ -1667,7 +1667,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
 def _live_asset_fatigue_gate(
     client: KrakenPublicClient, candidate: dict[str, Any], direction: str,
 ) -> dict[str, Any]:
-    """Apply only the fresh 1H asset-fatigue guard after Engine 2's three MACD slope checks."""
+    """Apply the fresh 1H asset-fatigue guard after the 5m final trigger."""
     try:
         now_ms = int(utc_now().timestamp() * 1000)
         raw = client.get_candles(str(candidate.get("symbol") or ""), "1h", lookback_hours=240)
@@ -2627,7 +2627,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         }
         _save_engine3_state_if_changed(
             empty_state, previous_state_document, token, repository,
-            "Persist empty NEXUS Engine 2 watchlist",
+            "Persist empty NEXUS Engine 2 candidate state",
         )
         empty_status = {
             "schema_version": "nexus.engine3.status.v1",
@@ -2650,7 +2650,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         }
         _save_engine3_status_if_due(
             empty_status, token, repository,
-            "Publish empty NEXUS Engine 2 candidate status",
+            "Publish empty NEXUS Engine 2 signal status",
         )
         return
 
@@ -2727,7 +2727,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     }
     _save_engine3_state_if_changed(
         current_state_document, previous_state_document, token, repository,
-        "Persist current NEXUS Engine 2 simultaneous MACD state",
+        "Persist current NEXUS Engine 2 five-minute trigger state",
     )
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
@@ -2843,8 +2843,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
                 ),
             })
             continue
-        # The asset's own 1H fatigue guard runs only after all three current
-        # 15M, 5M and 1M MACD slope checks pass simultaneously.
+        # The asset's own 1H fatigue guard runs only after the current 5m
+        # MACD histogram slope trigger passes.
         fatigue_guard = plan.get("hourly_fatigue_guard") or {}
         fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
         if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
@@ -3366,7 +3366,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         "plans": published_plans,
     }
     _save_engine3_status_if_due(
-        status, token, repository, "Publish NEXUS Engine 2 monitoring status",
+        status, token, repository, "Publish NEXUS Engine 2 signal-monitor status",
     )
     print(json.dumps({
         "engine": "engine2_signal", "status": "ok", "candidates": len(candidates),
