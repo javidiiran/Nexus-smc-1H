@@ -448,7 +448,13 @@ def send_current_assets_report() -> None:
         smc30 = btc.get("smc_30m_latest_breakout") or {}
         smc_event = smc30.get("event") or {}
         smc_direction = str(smc30.get("direction") or smc_event.get("direction") or "").lower()
-        smc_valid = smc30.get("status") == "ok" and smc_direction in ("bullish", "bearish")
+        smc_color = str(smc30.get("color") or smc_event.get("color") or "").lower()
+        expected_smc_color = "green" if smc_direction == "bullish" else "red" if smc_direction == "bearish" else ""
+        smc_valid = (
+            smc30.get("status") == "ok"
+            and smc_direction in ("bullish", "bearish")
+            and smc_color == expected_smc_color
+        )
         smc15 = btc.get("smc_15m_latest_breakout") or {}
         smc15_event = smc15.get("event") or {}
         smc15_direction = str(smc15.get("direction") or smc15_event.get("direction") or "").lower()
@@ -457,7 +463,7 @@ def send_current_assets_report() -> None:
             and smc15_direction in ("bullish", "bearish")
             and smc15_direction == smc_direction
         )
-        box_color = "🟢 سبز" if smc_direction == "bullish" else "🔴 قرمز" if smc_direction == "bearish" else "نامشخص"
+        box_color = "🟢 سبز" if smc_color == "green" else "🔴 قرمز" if smc_color == "red" else "نامشخص"
         candles_1h = _hourly_candles(btc)
         rsi_value, rsi_signal = _rsi_signal_pair(candles_1h)
         rsi_available = rsi_value is not None and rsi_signal is not None
