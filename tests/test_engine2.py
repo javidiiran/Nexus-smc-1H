@@ -207,8 +207,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_LEGACY_TRIGGER"])
         gate = result["selected_top_20"][0]["asset_gate"]
         self.assertEqual(set(gate), {
-            "sqzmom_reversal_15m", "rsi_1h", "fatigue_1h",
-            "smc_break_15m_aligned", "passed",
+            "rsi_1h", "fatigue_1h", "smc_break_15m_aligned", "passed",
         })
 
     def test_asset_1h_trend_is_informational_not_a_fifth_admission_gate(self):
@@ -219,14 +218,15 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertTrue(result["selected_top_20"][0]["asset_1h_trend"]["informational_only"])
         self.assertNotIn("trend_1h", result["selected_top_20"][0]["asset_gate"])
 
-    def test_stale_15m_candles_cannot_admit_a_candidate(self):
+    def test_stale_15m_sqzmom_candles_do_not_block_asset_selection(self):
         data = context("bullish", {"PF_STALE_15M": asset("PF_STALE_15M")})
         for row in data["assets"]["PF_STALE_15M"]["discovery_15m_candles"]:
             row["time"] -= 2 * 60 * 60_000
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("15m_candles_stale_or_missing",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_STALE_15M"])
+        self.assertNotIn("15m_candles_stale_or_missing",
+                         result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertTrue(result["all_asset_evaluations"][0]["asset_15m_sqzmom_trigger"]["informational_only"])
 
     def test_asset_rsi_signal_alignment_remains_mandatory(self):
         result = self._run(context("bullish", {"PF_RSI": asset("PF_RSI")}), rsi=(45.0, 55.0))
