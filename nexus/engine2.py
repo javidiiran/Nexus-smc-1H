@@ -306,7 +306,12 @@ def _classify_level_position(
 def _hourly_swing_zone(
     asset: dict[str, Any], direction: str, require_price_inside: bool = True,
 ) -> dict[str, Any]:
-    """Discover the active 1H support/resistance box and its current price position."""
+    """Find strong 1H support/resistance at sharp V / inverted-V reversals.
+
+    A single confirmed trough/peak is sufficient: the approach into the extreme
+    and the reaction away from it must both be meaningful and the reaction must
+    begin within three closed candles. Repeated nearby lows/highs are not required.
+    """
     if direction not in ("bullish", "bearish"):
         return {"qualified": False, "timeframe": "1h", "reason": "direction_unavailable"}
     candles = _hourly_candles(asset)
@@ -319,91 +324,103 @@ def _hourly_swing_zone(
     atr = _e2_atr(candles, 14)
     if atr is None or atr <= 0:
         return {"qualified": False, "timeframe": "1h", "reason": "1h_atr_unavailable"}
+
     window = candles[-168:]
     side = "low" if direction == "bullish" else "high"
-    observations = [{"index": i, "price": float(bar[side])} for i, bar in enumerate(window)]
-    observations.sort(key=lambda item: item["price"])
-    clusters: list[dict[str, Any]] = []
-    for point in observations:
-        target = next((cluster for cluster in clusters
-                       if abs(cluster["mean"] - point["price"]) <= 0.45 * atr), None)
-        if target is None:
-            target = {"points": [], "mean": point["price"]}
-            clusters.append(target)
-        target["points"].append(point)
     candidates, rejected = [], []
-    for cluster in clusters:
-        chronological = sorted(cluster["points"], key=lambda item: item["index"])
-        independent = []
-        for point in chronological:
-            if independent and point["index"] - independent[-1]["index"] < 4:
-                old = independent[-1]
-                if ((side == "low" and point["price"] < old["price"]) or
-                        (side == "high" and point["price"] > old["price"])):
-                    independent[-1] = point
-            else:
-                independent.append(point)
-        if len(independent) < 2:
+    for i in range(4, len(window) - 3):
+        pivot = float(window[i][side])
+        before = window[i - 4:i]
+        after = window[i + 1:i + 4]
+        if direction == "bullish":
+            is_pivot = (
+                pivot <= min(float(row["low"]) for row in before)
+                and pivot < min(float(row["low"]) for row in after)
+            )
+            approach_atr = (max(float(row["high"]) for row in before) - pivot) / atr
+            reaction_atr = (max(float(row["high"]) for row in after) - pivot) / atr
+            reaction_threshold = pivot + 0.35 * atr
+            reaction_bars = next(
+                (offset for offset, row in enumerate(after, start=1)
+                 if float(row["close"]) >= reaction_threshold), None,
+            )
+            location = "1h_support"
+            zone_low = pivot - 0.12 * atr
+            zone_high = pivot + max(0.65 * atr, min(1.10 * atr, 0.0075 * price))
+        else:
+            is_pivot = (
+                pivot >= max(float(row["high"]) for row in before)
+                and pivot > max(float(row["high"]) for row in after)
+            )
+            approach_atr = (pivot - min(float(row["low"]) for row in before)) / atr
+            reaction_atr = (pivot - min(float(row["low"]) for row in after)) / atr
+            reaction_threshold = pivot - 0.35 * atr
+            reaction_bars = next(
+                (offset for offset, row in enumerate(after, start=1)
+                 if float(row["close"]) <= reaction_threshold), None,
+            )
+            location = "1h_resistance"
+            zone_low = pivot - max(0.65 * atr, min(1.10 * atr, 0.0075 * price))
+            zone_high = pivot + 0.12 * atr
+
+        if not is_pivot:
             continue
-        level = sum(item["price"] for item in independent) / len(independent)
-        age = len(window) - 1 - independent[-1]["index"]
+        age = len(window) - 1 - i
         if age > 120:
             continue
-        inward_width = max(0.65 * atr, min(1.10 * atr, 0.0075 * price))
-        outward_buffer = 0.12 * atr
-        if side == "low":
-            zone_low, zone_high = level - outward_buffer, level + inward_width
-            invalidated = any(row["close"] < zone_low - 0.20 * atr
-                              for row in window[independent[-1]["index"] + 1:])
-            location = "1h_support"
-        else:
-            zone_low, zone_high = level - inward_width, level + outward_buffer
-            invalidated = any(row["close"] > zone_high + 0.20 * atr
-                              for row in window[independent[-1]["index"] + 1:])
-            location = "1h_resistance"
+        # A fast, meaningful move into the extreme and away from it is the
+        # defining evidence; a cluster of adjacent candles at one price is not.
+        if approach_atr < 0.35 or reaction_atr < 0.35 or reaction_bars is None:
+            continue
+        invalidated = (
+            any(float(row["close"]) < zone_low - 0.20 * atr for row in window[i + 1:])
+            if direction == "bullish" else
+            any(float(row["close"]) > zone_high + 0.20 * atr for row in window[i + 1:])
+        )
         if invalidated:
             continue
-        reactions = []
-        for point in independent:
-            future = window[point["index"] + 1:min(len(window), point["index"] + 9)]
-            if not future:
-                continue
-            reaction = ((max(row["high"] for row in future) - point["price"]) / atr
-                        if side == "low" else
-                        (point["price"] - min(row["low"] for row in future)) / atr)
-            reactions.append(max(0.0, reaction))
-        average_reaction = sum(reactions) / len(reactions) if reactions else 0.0
+
         position = _classify_level_position(candles, price, direction, zone_low, zone_high, atr)
         if require_price_inside and not position.get("eligible"):
             rejected.append(position.get("reason") or "price_outside_1h_support_resistance_box")
             continue
-        touch_score = 18.0 * _clamp(len(independent) / 4.0)
-        reaction_score = 14.0 * _clamp(average_reaction / 1.8)
-        freshness_score = 10.0 * _clamp(1.0 - age / 120.0)
-        score = min(100.0, touch_score + reaction_score + freshness_score
-                    + float(position.get("proximity_score") or 0.0))
+
+        reversal_strength = min(approach_atr, reaction_atr)
+        strength_score = 35.0 * _clamp(reversal_strength / 1.5)
+        reaction_score = 25.0 * _clamp(reaction_atr / 2.0)
+        speed_score = 20.0 * _clamp((4.0 - reaction_bars) / 3.0)
+        freshness_score = 20.0 * _clamp(1.0 - age / 120.0)
+        structural_score = min(100.0, strength_score + reaction_score + speed_score + freshness_score)
+        score = min(100.0, structural_score + float(position.get("proximity_score") or 0.0))
         if score < 18.0:
             continue
         candidates.append({
             "qualified": True, "timeframe": "1h", "location": location,
             "zone_low": zone_low, "zone_high": zone_high,
-            "box_center": (zone_low + zone_high) / 2.0, "level": level,
+            "box_center": (zone_low + zone_high) / 2.0, "level": pivot,
+            "pivot_price": pivot, "pivot_candle_time": window[i].get("time"),
+            "pivot_shape": "fast_v_reversal" if direction == "bullish" else "fast_inverted_v_reversal",
             "age_bars": age, "age_hours": age, "age_minutes": age * 60,
             "distance_atr": position.get("distance_atr"),
             "center_distance_atr": position.get("center_distance_atr"),
             "signed_center_distance_atr": position.get("signed_center_distance_atr"),
-            "atr": atr, "price": price, "touch_count": len(independent),
-            "average_rejection_atr": average_reaction, "zone_score": round(score, 2),
+            "atr": atr, "price": price, "touch_count": 1,
+            "approach_atr": round(approach_atr, 4),
+            "average_rejection_atr": round(reaction_atr, 4),
+            "reversal_speed_bars": reaction_bars,
+            "reversal_strength_atr": round(reversal_strength, 4),
+            "zone_score": round(score, 2),
             "selection_score": round(score + 5.0 * _clamp(1.0 - age / 120.0), 3),
             "price_position": position.get("state"), "level_position": position,
-            "price_box_rule": "mandatory_price_inside_original_1h_support_resistance_box",
+            "price_box_rule": "single_sharp_swing_pivot_with_rapid_reversal",
             "reason": position.get("reason"),
         })
     if not candidates:
-        return {"qualified": False, "timeframe": "1h",
-                "reason": rejected[0] if rejected else "no_structural_1h_support_resistance_box"}
+        return {
+            "qualified": False, "timeframe": "1h",
+            "reason": rejected[0] if rejected else "no_recent_fast_reversal_swing_level",
+        }
     return max(candidates, key=lambda item: item["selection_score"])
-
 
 
 
