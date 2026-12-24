@@ -184,6 +184,15 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIn("asset_1h_trend_misaligned_or_unknown",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
+    def test_stale_15m_candles_cannot_admit_a_candidate(self):
+        data = context("bullish", {"PF_STALE_15M": asset("PF_STALE_15M")})
+        for row in data["assets"]["PF_STALE_15M"]["discovery_15m_candles"]:
+            row["time"] -= 2 * 60 * 60_000
+        result = self._run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_15m_smc_trigger_missing_or_misaligned",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
+
     def test_asset_rsi_signal_alignment_remains_mandatory(self):
         result = self._run(context("bullish", {"PF_RSI": asset("PF_RSI")}), rsi=(45.0, 55.0))
         self.assertEqual(result["selected_top_20"], [])
