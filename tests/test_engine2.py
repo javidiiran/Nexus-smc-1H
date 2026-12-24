@@ -303,7 +303,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertTrue(gate["active"])
         self.assertEqual(gate["direction"], "bullish")
         data["btc"]["smc_15m_latest_breakout"]["event"]["direction"] = "bearish"
-        with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \\
+        with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch("nexus.engine2.evaluate_hourly_fatigue",
                    return_value={"status": "healthy", "blocked": False}):
             misaligned_15m = TrendIntelligenceEngine._btc_gate(data)
