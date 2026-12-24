@@ -198,6 +198,41 @@ def _recent_smc_breakouts(
     return events[:max(1, int(limit))]
 
 
+def _latest_calculated_level_range(
+    candles_1h: list[dict[str, Any]], candles_15m: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Reuse Engine 2's exact 15m box discovery for BTC/XAUT and any symbol without a saved box."""
+    if len(candles_1h) < 55 or len(candles_15m) < 80:
+        return None
+    price = _num(candles_15m[-1], "close")
+    if price is None or price <= 0:
+        return None
+    try:
+        from .engine2 import _hourly_trend_direction, _quarter_hour_swing_zone
+        direction = _hourly_trend_direction(candles_1h)
+        directions = [direction] if direction in ("bullish", "bearish") else ["bullish", "bearish"]
+        asset = {"discovery_15m_candles": candles_15m, "last_price": price}
+        zones = []
+        for candidate_direction in directions:
+            zone = _quarter_hour_swing_zone(
+                asset, candidate_direction, require_price_inside=False,
+            )
+            if zone.get("qualified") is True:
+                zones.append(zone)
+        if not zones:
+            return None
+        chosen = max(zones, key=lambda item: float(item.get("selection_score") or 0.0))
+        return {
+            "low": float(chosen["zone_low"]),
+            "high": float(chosen["zone_high"]),
+            "direction": "BUY" if chosen.get("location") == "15m_support" else "SELL",
+            "source": "latest_engine2_15m_level_discovery",
+            "price_inside_box": bool(chosen.get("level_position", {}).get("eligible")),
+        }
+    except Exception:
+        return None
+
+
 def _draw_smc_breakout_boxes(
     image: Image.Image, events: list[dict[str, Any]], chart_x_for_time: Any,
     price_to_y: Any, pmin: float, pmax: float,
@@ -427,6 +462,8 @@ def render_asset_chart(
     )
     pmin = min(lows + log_lower) if log_lower else min(lows)
     pmax = max(highs + log_upper) if log_upper else max(highs)
+    if not level_range:
+        level_range = _latest_calculated_level_range(h1_all, m15_all)
     range_low = _num(level_range or {}, "low")
     range_high = _num(level_range or {}, "high")
     has_level_range = (
