@@ -138,137 +138,148 @@ class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
         self.assertAlmostEqual(result["PF_TESTUSD"]["until_ts"], existing_until.timestamp())
 
 
-class SQZMOMOneHourPersistenceTests(unittest.TestCase):
+class OneHourBoxPersistentCandidateTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime.now(timezone.utc)
         self.now_ms = int(self.now.timestamp() * 1000)
 
+    def engine1_context(self, symbols_prices):
+        assets = {}
+        for symbol, price, daily_return in symbols_prices:
+            candles = []
+            start = self.now_ms - 99 * 60 * 60 * 1000
+            for index in range(100):
+                close = 99.5 + index * 0.004
+                candles.append({
+                    "time": start + index * 60 * 60 * 1000,
+                    "open": close - 0.01, "high": close + 0.5,
+                    "low": close - 0.5, "close": close, "volume": 1000.0,
+                })
+            assets[symbol] = {
+                "symbol": symbol, "last_price": price, "last_closed_price": price,
+                "daily_trend": {
+                    "return_24h_pct": daily_return, "direction": "bullish",
+                    "trend_stage": "persistent", "range_like": False,
+                    "late_or_extended": False,
+                },
+                "timeframes": {
+                    "1h": {"status": "ok", "direction": "bullish",
+                           "momentum_pct": {"6bar": 0.6}},
+                    "4h": {"status": "ok", "direction": "bullish",
+                           "trend_score": 70.0, "trend_stage": "strong_trend"},
+                },
+                "discovery_1h_candles": candles,
+                "derivatives": {"quote_volume_24h": 1_000_000.0},
+            }
+        return {"generated_at": self.now.isoformat(), "assets": assets}
+
     def candidate(self, symbol="PF_KEEPUSD", event_id="pivot-1", score=10.0,
-                  selected_at=None, expiry=None):
+                  selected_at=None, zone_low=99.0, zone_high=101.0, daily=1.0):
         selected_at = selected_at or self.now.isoformat()
+        zone = {
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "zone_low": zone_low, "zone_high": zone_high, "atr": 1.0,
+            "price": 100.0, "level_position": {"eligible": True, "state": "inside_box_range"},
+        }
         return {
-            "symbol": symbol, "source_key": symbol, "direction": "bullish",
-            "eligible": True, "score": score, "daily_return_24h_pct": 1.0,
-            "opportunity": {"score": score, "forward_opportunity_score": score,
-                            "components": {"structural_room": 1.0}},
-            "discovery_setup": {"trigger_15m": {
+            "candidate_id": f"id-{symbol}", "symbol": symbol, "source_key": symbol,
+            "direction": "bullish", "eligible": True, "score": score,
+            "daily_return_24h_pct": daily, "change_6h_pct": 0.6,
+            "opportunity": {
+                "score": score, "forward_opportunity_score": score,
+                "trend_quality_score": score / 2,
+                "components": {"structural_room": 1.0},
+            },
+            "discovery_setup": {"zone": zone, "trigger_15m": {
                 "qualified": True, "direction": "bullish", "event_id": event_id,
                 "pivot_candle_time": self.now_ms,
             }},
+            "swing_setup": {
+                "qualified": True, "timeframe": "1h",
+                "allowed_price_box_low": zone_low, "allowed_price_box_high": zone_high,
+            },
             "selected_at": selected_at,
-            "selection_expires_at_ms": expiry if expiry is not None else self.now_ms + 60 * 60 * 1000,
-            "selection_policy_version": "sqzmom15_v1",
-            "asset_gate": {"sqzmom_reversal_15m": True},
+            "selection_expires_at_ms": self.now_ms - 1,
+            "selection_policy_version": "legacy",
+            "asset_gate": {"rsi_1h": True, "fatigue_1h": True},
         }
 
-    def engine1_context(self, symbol, price=100.0):
-        return {"assets": {symbol: {
-            "symbol": symbol, "last_price": price,
-            "timeframes": {
-                "1h": {"ema": {"ema20": 100.0, "ema50": 98.0}, "atr14": 1.0},
-                "4h": {
-                    "status": "ok", "direction": "bullish",
-                    "trend_score": 70.0, "trend_stage": "strong_trend",
-                },
-            },
-        }}}
+    def merge(self, fresh, previous, context, now_ms=None):
+        with patch.object(runner, "_rsi_signal_pair", return_value=(65.0, 50.0)), \
+             patch.object(runner, "evaluate_hourly_fatigue",
+                          return_value={"status": "healthy", "blocked": False, "score": 5}), \
+             patch.object(runner, "_nexus_12h_opportunity_score", side_effect=lambda asset, direction, zone, *_: {
+                 "score": 10.0, "forward_opportunity_score": 8.0,
+                 "trend_quality_score": 2.0, "quality_passed": True,
+             }):
+            return _merge_level_box_candidate_retention(
+                fresh, previous, context, "bullish", now_ms or self.now_ms,
+            )
 
-    def test_candidate_expires_after_one_hour_even_if_level_box_still_contains_price(self):
-        candidate = self.candidate(expiry=self.now_ms + 60 * 60 * 1000)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            retained = _merge_level_box_candidate_retention(
-                [], [candidate], self.engine1_context(candidate["symbol"]), "bullish",
-                self.now_ms + 59 * 60 * 1000,
-            )
-            expired = _merge_level_box_candidate_retention(
-                [self.candidate(event_id="pivot-1")], [candidate], self.engine1_context(candidate["symbol"]), "bullish",
-                self.now_ms + 61 * 60 * 1000,
-            )
+    def test_candidate_persists_beyond_one_hour_while_original_box_and_conditions_hold(self):
+        selected_at = (self.now - timedelta(hours=4)).isoformat()
+        candidate = self.candidate(selected_at=selected_at)
+        retained = self.merge([], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
         self.assertEqual(len(retained), 1)
-        self.assertEqual(expired, [])
+        self.assertEqual(retained[0]["selected_at"], selected_at)
+        self.assertNotIn("selection_expires_at_ms", retained[0])
+        self.assertIn("no_time_expiry", retained[0]["retention_policy"])
 
     def test_previous_candidate_is_retained_without_sqzmom_metadata(self):
         legacy = self.candidate()
         legacy.pop("selection_policy_version", None)
         legacy.pop("asset_gate", None)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            retained = _merge_level_box_candidate_retention(
-                [], [legacy], self.engine1_context(legacy["symbol"]), "bullish", self.now_ms + 5 * 60 * 1000,
-            )
+        legacy["discovery_setup"].pop("trigger_15m", None)
+        retained = self.merge([], [legacy], self.engine1_context([(legacy["symbol"], 100.0, 1.0)]))
         self.assertEqual(len(retained), 1)
 
-    def test_support_resistance_box_is_not_required_for_one_hour_retention(self):
+    def test_original_1h_support_resistance_box_is_mandatory_for_retention(self):
         candidate = self.candidate()
+        candidate["discovery_setup"].pop("zone")
         candidate.pop("swing_setup", None)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            retained = _merge_level_box_candidate_retention(
-                [], [candidate], self.engine1_context(candidate["symbol"]), "bullish", self.now_ms + 10 * 60 * 1000,
-            )
-        self.assertEqual(len(retained), 1)
-        self.assertNotIn("swing_setup", retained[0])
-
-    def test_same_sqzmom_event_does_not_restart_the_one_hour_clock(self):
-        candidate = self.candidate()
-        later_ms = self.now_ms + 20 * 60 * 1000
-        fresh = self.candidate(event_id="pivot-1")
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [fresh], [candidate], self.engine1_context(candidate["symbol"]), "bullish", later_ms,
-            )
-        self.assertEqual(len(selected), 1)
-        self.assertEqual(selected[0]["selected_at"], candidate["selected_at"])
-        self.assertEqual(selected[0]["selection_expires_at_ms"], candidate["selection_expires_at_ms"])
-        self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
-
-    def test_new_sqzmom_event_does_not_reselect_or_restart_one_hour(self):
-        old = self.candidate(event_id="pivot-old")
-        fresh = self.candidate(event_id="pivot-new")
-        later_ms = self.now_ms + 20 * 60 * 1000
-        with patch.object(runner, "utc_now", return_value=self.now + timedelta(minutes=20)):
-            selected = _merge_level_box_candidate_retention(
-                [fresh], [old], self.engine1_context(old["symbol"]), "bullish", later_ms,
-            )
-        self.assertEqual(len(selected), 1)
-        self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
-        self.assertEqual(selected[0]["selection_expires_at_ms"], old["selection_expires_at_ms"])
-        self.assertEqual(selected[0]["selected_at"], old["selected_at"])
-
-    def test_retained_candidate_is_removed_after_leaving_the_1h_pullback_zone(self):
-        old = self.candidate()
-        context = self.engine1_context(old["symbol"], price=101.0)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            retained = _merge_level_box_candidate_retention(
-                [], [old], context, "bullish", self.now_ms + 10 * 60 * 1000,
-            )
+        retained = self.merge([], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
         self.assertEqual(retained, [])
 
-    def test_daily_directional_top_ten_precedes_opportunity_score(self):
-        daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0)
-        high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0)
-        assets = {"PF_DAILY": {
-            "symbol": "PF_DAILY",
-            "daily_trend": {
-                "return_24h_pct": 30.0, "direction": "bullish",
-                "trend_stage": "persistent", "range_like": False,
-                "late_or_extended": False,
-            },
-            "timeframes": {"4h": {
-                "status": "ok", "direction": "bullish",
-                "trend_score": 70.0, "trend_stage": "strong_trend",
-            }},
-        }}
-        for index in range(10):
-            symbol = f"PF_MID{index}"
-            assets[symbol] = {"symbol": symbol, "daily_trend": {"return_24h_pct": 20.0-index}}
-        assets["PF_SCORE"] = {"symbol": "PF_SCORE", "daily_trend": {"return_24h_pct": -50.0}}
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [high_score, daily], [], {"assets": assets}, "bullish", self.now_ms,
-            )
-        self.assertEqual(selected[0]["symbol"], "PF_DAILY")
-        self.assertTrue(selected[0]["daily_top_10_priority"])
-        self.assertTrue(selected[0]["trend_and_daily_top_10_priority"])
-        self.assertFalse(selected[1]["daily_top_10_priority"])
+    def test_same_sqzmom_event_does_not_change_candidate_identity_or_selected_at(self):
+        candidate = self.candidate()
+        fresh = self.candidate(event_id="pivot-1", zone_low=98.0, zone_high=102.0)
+        selected = self.merge(
+            [fresh], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]),
+            self.now_ms + 20 * 60 * 1000,
+        )
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["candidate_id"], candidate["candidate_id"])
+        self.assertEqual(selected[0]["selected_at"], candidate["selected_at"])
+        self.assertEqual(selected[0]["discovery_setup"]["zone"]["zone_low"], 99.0)
+        self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
+
+    def test_new_sqzmom_event_does_not_restart_candidate_or_replace_original_box(self):
+        old = self.candidate(event_id="pivot-old")
+        fresh = self.candidate(event_id="pivot-new", zone_low=98.0, zone_high=102.0)
+        selected = self.merge(
+            [fresh], [old], self.engine1_context([(old["symbol"], 100.0, 1.0)]),
+            self.now_ms + 20 * 60 * 1000,
+        )
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["candidate_id"], old["candidate_id"])
+        self.assertEqual(selected[0]["selected_at"], old["selected_at"])
+        self.assertEqual(selected[0]["discovery_setup"]["zone"]["zone_high"], 101.0)
+
+    def test_retained_candidate_is_removed_after_leaving_the_original_1h_box(self):
+        old = self.candidate()
+        retained = self.merge([], [old], self.engine1_context([(old["symbol"], 102.0, 1.0)]))
+        self.assertEqual(retained, [])
+
+    def test_daily_top_ten_marker_does_not_override_forward_opportunity_ranking(self):
+        daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0, daily=1.0)
+        high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0, daily=-5.0)
+        rows = [(daily["symbol"], 100.0, 1.0), (high_score["symbol"], 100.0, -5.0)]
+        rows.extend((f"PF_MID{i}", 100.0, float(10 - i)) for i in range(9))
+        selected = self.merge([daily, high_score], [], self.engine1_context(rows))
+        self.assertEqual(selected[0]["symbol"], "PF_SCORE")
+        self.assertTrue(next(x for x in selected if x["symbol"] == "PF_DAILY")["daily_top_10_priority"])
+
+
 
 
 class AutomaticSignalGateTests(unittest.TestCase):

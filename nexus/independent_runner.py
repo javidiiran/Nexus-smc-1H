@@ -1319,6 +1319,7 @@ def _merge_level_box_candidate_retention(
         item["retained"] = True
         item["selection_origin"] = "persistent_incumbent"
         item["retention_policy"] = "while_original_1h_box_and_required_conditions_remain_valid_no_time_expiry"
+        item.pop("selection_expires_at_ms", None)
         return item
 
     for old in previous_candidates:
