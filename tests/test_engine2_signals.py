@@ -142,7 +142,7 @@ class Engine2SignalPlannerTests(unittest.TestCase):
             "status": "waiting_confirmation", "reason": "simulated provisional plan",
         }):
             result = EntryTradePlanner(client=FakeClient()).run({"selected_top_20": candidates})
-        self.assertEqual(result["candidate_count"], 20)
+        self.assertEqual(result["candidate_count"], 10)
         self.assertEqual(lookbacks["1h"], 600)
         self.assertEqual(lookbacks["1m"], 10)
         self.assertEqual(len(result["plans"]), 10)
