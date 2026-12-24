@@ -1248,7 +1248,9 @@ def _merge_level_box_candidate_retention(
         price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
         zone = ((old.get("discovery_setup") or {}).get("zone")
                 or old.get("swing_setup") or {})
-        if str(zone.get("timeframe") or "").lower() != "1h":
+        expected_location = "1h_support" if direction == "bullish" else "1h_resistance"
+        if (str(zone.get("timeframe") or "").lower() != "1h"
+                or zone.get("location") != expected_location):
             return None
         zone_low = _number(zone.get("zone_low", zone.get("allowed_price_box_low")))
         zone_high = _number(zone.get("zone_high", zone.get("allowed_price_box_high")))
@@ -1341,7 +1343,10 @@ def _merge_level_box_candidate_retention(
         if not symbol or str(fresh.get("direction") or "").lower() != direction:
             continue
         fresh_zone = (fresh.get("discovery_setup") or {}).get("zone") or {}
-        if fresh_zone.get("qualified") is not True or str(fresh_zone.get("timeframe") or "").lower() != "1h":
+        expected_location = "1h_support" if direction == "bullish" else "1h_resistance"
+        if (fresh_zone.get("qualified") is not True
+                or str(fresh_zone.get("timeframe") or "").lower() != "1h"
+                or fresh_zone.get("location") != expected_location):
             continue
         fresh_low = _number(fresh_zone.get("zone_low"))
         fresh_high = _number(fresh_zone.get("zone_high"))

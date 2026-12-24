@@ -453,7 +453,7 @@ def _hourly_swing_zone(
         age = len(window) - 1 - independent[-1]["index"]
         if age > 120:
             continue
-        inward_width = max(0.45 * atr, min(0.85 * atr, 0.0075 * price))
+        inward_width = max(0.65 * atr, min(1.10 * atr, 0.0075 * price))
         outward_buffer = 0.12 * atr
         if side == "low":
             zone_low, zone_high = level - outward_buffer, level + inward_width
