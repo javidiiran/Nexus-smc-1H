@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
-from telegram_controller import TelegramAPIError, clear_final_signal_archive, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, send_current_assets_report, send_asset_detail, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
+from telegram_controller import TelegramAPIError, clear_final_signal_archive, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, send_current_assets_report, send_asset_detail, send_engine2_filter_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
 from main import build_engine1_report
 
 
@@ -125,7 +125,7 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.GITHUB_TOKEN", ""):
             rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"])
+                         ["current_assets", "market_report", "show_top20", "engine2_filter_report", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"])
         self.assertIn("پنجره بسته", rows[-1][0]["text"])
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.clear_final_signal_archive")
@@ -452,6 +452,53 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.send_asset_chart_photos")
     @patch("telegram_controller.send_report")
     @patch("telegram_controller.github_get")
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.github_read_json")
+    def test_engine2_filter_report_shows_each_gate_and_zero_candidate_reason(self, read_json, send):
+        read_json.return_value = {
+            "generated_at": "2026-12-24T12:00:00+00:00",
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "universe_count": 3, "eligible_count": 1, "selected_count": 0,
+            "selection_diagnostics": {
+                "rejection_counts": {
+                    "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": 2,
+                    "asset_hourly_rsi_signal_misaligned_or_unknown": 1,
+                },
+                "opportunity_quality_passed_count": 0,
+                "opportunity_quality_rejected_count": 1,
+            },
+            "per_asset": [
+                {"symbol": "PF_A", "asset_gate": {"sqzmom_reversal_15m": True, "rsi_1h": True,
+                 "fatigue_1h": True, "smc_breaks_15m_30m_aligned": True}},
+                {"symbol": "PF_B", "asset_gate": {"sqzmom_reversal_15m": False, "rsi_1h": False,
+                 "fatigue_1h": True, "smc_breaks_15m_30m_aligned": True}},
+                {"symbol": "PF_C", "asset_gate": {"sqzmom_reversal_15m": False, "rsi_1h": True,
+                 "fatigue_1h": False, "smc_breaks_15m_30m_aligned": False}},
+            ],
+        }
+        send_engine2_filter_report()
+        report = send.call_args.args[0]
+        self.assertIn("تریگر SQZMOM پانزده‌دقیقه‌ای: عبور 1 | رد 2", report)
+        self.assertIn("هم‌جهتی RSI یک‌ساعته: عبور 2 | رد 1", report)
+        self.assertIn("غیرمسدود بودن خستگی یک‌ساعته: عبور 2 | رد 1", report)
+        self.assertIn("هم‌جهتی شکست‌های SMC پانزده و سی‌دقیقه‌ای: عبور 2 | رد 1", report)
+        self.assertIn("تعداد نهایی فهرست پس از ماندگاری نامزدها: 0", report)
+        self.assertIn("ممکن است یک ارز در چند مورد شمرده شود", report)
+        read_json.assert_called_once_with("data/engine2_filter_report.json")
+
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.github_read_json")
+    def test_engine2_filter_report_explains_closed_btc_window_without_asset_scan(self, read_json, send):
+        read_json.return_value = {
+            "generated_at": "2026-12-24T12:00:00+00:00",
+            "btc_gate": {"active": False, "rejection_reasons": ["btc_hourly_rsi_signal_misaligned_or_unknown"]},
+            "per_asset": [], "selected_count": 0,
+        }
+        send_engine2_filter_report()
+        report = send.call_args.args[0]
+        self.assertIn("اسکن ارزها انجام نشده", report)
+        self.assertIn("RSI یک‌ساعته BTC با خط سیگنال هم‌جهت نیست", report)
+
     def test_top20_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send, charts):
         import base64
         import json
