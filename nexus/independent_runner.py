@@ -552,6 +552,11 @@ def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> 
                 "btc_30m_smc_data_stale": "داده شکست 30m قدیمی",
                 "btc_30m_smc_direction_mismatch": "جهت شکست 30m",
                 "btc_30m_smc_color_mismatch": "رنگ شکست 30m",
+                "btc_15m_smc_breakout_missing_or_misaligned_with_30m": "شکست 15m/30m",
+                "btc_15m_smc_breakout_unavailable": "شکست 15m",
+                "btc_15m_smc_direction_mismatch": "جهت شکست 15m",
+                "btc_15m_smc_data_unavailable": "داده شکست 15m",
+                "btc_15m_smc_data_stale": "داده شکست 15m قدیمی",
                 "btc_hourly_fatigue_blocked": "خستگی 1h",
                 "btc_hourly_fatigue_blocked_or_unknown": "خستگی 1h",
                 "btc_hourly_fatigue_data_unavailable": "داده خستگی 1h",
@@ -930,6 +935,14 @@ def _btc_30m_breakout_notification(context: dict[str, Any]) -> str:
     except (TypeError, ValueError, OverflowError, OSError):
         local_time = "نامشخص"
     direction = "صعودی / BUY 🟢" if event.get("direction") == "bullish" else "نزولی / SELL 🔴"
+    smc_15m = btc.get("smc_15m_latest_breakout") or {}
+    event_15m = smc_15m.get("event") or {}
+    direction_15m = str(smc_15m.get("direction") or event_15m.get("direction") or "").lower()
+    direction_30m = str(event.get("direction") or "").lower()
+    confirmation_15m = (
+        "هم‌جهت" if direction_15m == direction_30m and direction_15m in ("bullish", "bearish")
+        else "مخالف" if direction_15m in ("bullish", "bearish") else "ناموجود"
+    )
     technical = btc.get("technical_rating") or {}
     ratings = technical.get("ratings") or {}
     macd = (btc.get("technical_macd") or {}).get("timeframes") or {}
@@ -950,7 +963,8 @@ def _btc_30m_breakout_notification(context: dict[str, Any]) -> str:
         )
     return "\n".join([
         "🚨 NEXUS SMC | شکست جدید بیت‌کوین در ۳۰ دقیقه",
-        f"جهت شکست و جهت مجاز بازار: {direction}",
+        f"جهت شکست SMC در ۳۰ دقیقه: {direction}",
+        f"تأیید آخرین شکست SMC در ۱۵ دقیقه: {confirmation_15m}",
         f"زمان کندل شکست: {local_time} (تهران)",
         f"محدوده باکس SMC: {event.get('low', 'نامشخص')} تا {event.get('high', 'نامشخص')}",
         f"قیمت بسته‌شدن کندل شکست: {event.get('close', 'نامشخص')}",
