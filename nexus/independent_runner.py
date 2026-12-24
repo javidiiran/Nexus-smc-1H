@@ -1808,7 +1808,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
-        "engine": "engine2_btc_15m_30m_window_15m_box_trigger_1h_confirmation_selector",
+        "engine": "engine2_btc_four_condition_permission_asset_four_condition_selector",
         "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
