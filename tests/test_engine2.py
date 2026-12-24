@@ -119,6 +119,39 @@ def valid_zone(direction="bullish"):
     }
 
 
+class HourlySupportResistanceBoxTests(unittest.TestCase):
+    def test_hourly_box_helper_finds_buy_support_and_sell_resistance(self):
+        buy_asset = asset("PF_BUY", price=100.0)
+        sell_asset = asset("PF_SELL", price=100.0)
+        sell_asset["daily_trend"]["direction"] = "bearish"
+        sell_asset["timeframes"]["1h"]["direction"] = "bearish"
+        sell_asset["timeframes"]["4h"]["direction"] = "bearish"
+        buy_zone = _hourly_swing_zone(buy_asset, "bullish")
+        sell_zone = _hourly_swing_zone(sell_asset, "bearish")
+        self.assertTrue(buy_zone["qualified"], buy_zone)
+        self.assertTrue(sell_zone["qualified"], sell_zone)
+        self.assertEqual(buy_zone["timeframe"], "1h")
+        self.assertEqual(buy_zone["location"], "1h_support")
+        self.assertEqual(sell_zone["timeframe"], "1h")
+        self.assertEqual(sell_zone["location"], "1h_resistance")
+        self.assertTrue(buy_zone["level_position"]["eligible"])
+        self.assertTrue(sell_zone["level_position"]["eligible"])
+
+    def test_hourly_box_helper_rejects_price_outside_the_original_zone(self):
+        extended = asset("PF_EXTENDED", price=103.0)
+        zone = _hourly_swing_zone(extended, "bullish")
+        self.assertFalse(zone["qualified"])
+        self.assertIn("price", zone.get("reason", "") + "price")
+
+    def test_hourly_box_helper_fails_closed_when_hourly_candles_are_stale(self):
+        stale = asset("PF_STALE", price=100.0)
+        for candle in stale["discovery_1h_candles"]:
+            candle["time"] -= 10 * 60 * 60 * 1000
+        zone = _hourly_swing_zone(stale, "bullish")
+        self.assertFalse(zone["qualified"])
+        self.assertEqual(zone["reason"], "1h_candles_stale_or_missing")
+
+
 class Engine2LevelSelectionTests(unittest.TestCase):
     def _run(self, data, zone=None, rsi=(60.0, 50.0), fatigue=None, score_fn=None):
         direction = data["btc"]["smc_30m_latest_breakout"]["direction"]
