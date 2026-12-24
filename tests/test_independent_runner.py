@@ -174,6 +174,16 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
         self.assertEqual(len(retained), 1)
         self.assertEqual(expired, [])
 
+    def test_legacy_box_selected_candidate_is_not_migrated_into_sqzmom_list(self):
+        legacy = self.candidate()
+        legacy.pop("selection_policy_version", None)
+        legacy.pop("asset_gate", None)
+        with patch.object(runner, "utc_now", return_value=self.now):
+            retained = _merge_level_box_candidate_retention(
+                [], [legacy], {"assets": {}}, "bullish", self.now_ms + 5 * 60 * 1000,
+            )
+        self.assertEqual(retained, [])
+
     def test_support_resistance_box_is_not_required_for_one_hour_retention(self):
         candidate = self.candidate()
         candidate.pop("swing_setup", None)
@@ -2383,6 +2393,36 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         self.assertEqual(updated["live_asset_revalidation"]["policy"], "fixed_one_hour_from_selection; no support_resistance_box_revalidation")
         output.assert_called_once_with(False)
         ensure.assert_not_called()
+
+    def test_live_monitor_removes_legacy_box_candidate_after_sqzmom_migration(self):
+        now = datetime.now(timezone.utc)
+        now_ms = int(now.timestamp() * 1000)
+        candidate = {
+            "candidate_id": "legacy-box",
+            "symbol": "PF_LEGACYUSD", "direction": "bullish",
+            "selected_at": now.isoformat(),
+            "selection_expires_at_ms": now_ms + 30 * 60 * 1000,
+            "asset_gate": {"support_resistance_15m": True},
+        }
+        document = {
+            "generated_at": now.isoformat(),
+            "source_engine1_generated_at": now.isoformat(),
+            "source_engine1_fresh": True,
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "selected_top_20": [candidate], "active_candidates": [candidate],
+        }
+        with patch.object(runner, "load_json", return_value=(document, None)), \
+             patch.object(runner, "KrakenPublicClient"), \
+             patch.object(runner, "_btc_final_signal_gate",
+                          return_value={"allowed": True, "btc_direction": "bullish"}), \
+             patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_refresh_telegram_market_window_button"), \
+             patch.object(runner, "_set_engine2_workflow_output") as output:
+            runner.run_engine2_live_gate_cycle("token", "owner/repo")
+        updated = save.call_args.args[1]
+        self.assertEqual(updated["selected_top_20"], [])
+        self.assertEqual(updated["live_asset_revalidation"]["legacy_box_candidate_count"], 1)
+        output.assert_called_once_with(False)
 
     def test_live_monitor_keeps_selected_candidate_for_one_hour_without_asset_box_revalidation(self):
         now = datetime.now(timezone.utc)
