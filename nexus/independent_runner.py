@@ -1190,7 +1190,7 @@ def _merge_level_box_candidate_retention(
     btc_direction: str | None,
     now_ms: int,
 ) -> list[dict[str, Any]]:
-    """Keep each confirmed SQZMOM candidate for one hour; a new pivot restarts its clock."""
+    """Keep admitted candidates for one hour from first selection; SQZMOM is not a selector."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
@@ -1211,11 +1211,6 @@ def _merge_level_box_candidate_retention(
     pool: dict[str, dict[str, Any]] = {}
     previous_by_symbol: dict[str, dict[str, Any]] = {}
 
-    def trigger_id(item: dict[str, Any]) -> str:
-        setup = item.get("discovery_setup") or {}
-        trigger = setup.get("trigger_15m") or {}
-        return str(trigger.get("event_id") or trigger.get("pivot_candle_time") or "")
-
     def expiry_ms(item: dict[str, Any]) -> int:
         explicit = _number(item.get("selection_expires_at_ms"))
         if explicit is not None:
@@ -1229,22 +1224,18 @@ def _merge_level_box_candidate_retention(
         except (TypeError, ValueError):
             return 0
 
-    # Existing rows survive until their own one-hour expiry while the BTC window stays open.
     for old in previous_candidates:
         if not isinstance(old, dict):
             continue
         symbol = str(old.get("symbol") or "").upper()
         if not symbol or str(old.get("direction") or "").lower() != direction:
             continue
-        old_gate = old.get("asset_gate") or {}
-        if (old.get("selection_policy_version") != "sqzmom15_v1"
-                and old_gate.get("sqzmom_reversal_15m") is not True):
-            continue  # Do not carry pre-SQZMOM box-based candidates across the migration.
         previous_by_symbol[symbol] = old
-        if expiry_ms(old) <= now_ms:
+        expiry = expiry_ms(old)
+        if expiry <= now_ms:
             continue
         item = dict(old)
-        item["selection_expires_at_ms"] = expiry_ms(old)
+        item["selection_expires_at_ms"] = expiry
         item["retained"] = True
         item["selection_origin"] = "persistent_incumbent"
         source_key = str(item.get("source_key") or symbol)
@@ -1252,64 +1243,54 @@ def _merge_level_box_candidate_retention(
         item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
         pool[symbol] = item
 
-    # A different confirmed SQZMOM pivot is a genuinely new selection and resets the hour.
     for fresh in fresh_candidates:
         if not isinstance(fresh, dict) or fresh.get("eligible") is not True:
             continue
         symbol = str(fresh.get("symbol") or "").upper()
         if not symbol or str(fresh.get("direction") or "").lower() != direction:
             continue
-        event_id = trigger_id(fresh)
-        if not event_id:
-            continue
         prior = pool.get(symbol) or previous_by_symbol.get(symbol)
-        if prior and trigger_id(prior) == event_id:
-            # The same pivot may refresh its metadata, but it cannot restart an expired hour.
-            if expiry_ms(prior) <= now_ms:
-                continue
-            item = dict(fresh)
-            item["selected_at"] = prior.get("selected_at") or now_iso
-            item["selection_expires_at_ms"] = expiry_ms(prior)
-            item["selection_origin"] = "persistent_incumbent"
-            item["retained"] = True
+        if prior:
+            expiry = expiry_ms(prior)
+            if expiry <= now_ms:
+                # A candidate that has genuinely expired may be selected again.
+                item = dict(fresh)
+                item["selected_at"] = now_iso
+                item["selection_expires_at_ms"] = now_ms + 60 * 60 * 1000
+                item["selection_origin"] = "new_selection"
+                item["retained"] = False
+            else:
+                item = dict(fresh)
+                item["selected_at"] = prior.get("selected_at") or now_iso
+                item["selection_expires_at_ms"] = expiry
+                item["selection_origin"] = "persistent_incumbent"
+                item["retained"] = True
         else:
             item = dict(fresh)
             item["selected_at"] = now_iso
             item["selection_expires_at_ms"] = now_ms + 60 * 60 * 1000
-            item["selection_origin"] = "new_sqzmom_trigger"
+            item["selection_origin"] = "new_selection"
             item["retained"] = False
         item["candidate_id"] = hashlib.sha256(
-            f"{symbol}|{direction}|{event_id}".encode("utf-8")
+            f"{symbol}|{direction}|{item.get('selected_at')}".encode("utf-8")
         ).hexdigest()[:32]
-        item["retention_policy"] = "fixed_one_hour_from_confirmed_sqzmom_selection; new_pivot_reselects_and_restarts"
-        item["selection_policy_version"] = "sqzmom15_v1"
+        item["retention_policy"] = "fixed_one_hour_from_first_selection; sqzmom_does_not_restart"
+        item["selection_policy_version"] = "three_gate_1h_rsi_fatigue_15m_smc_v1"
         item["btc_direction"] = direction
         source_key = str(item.get("source_key") or symbol)
         item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
         item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
         pool[symbol] = item
 
-    candidates = list(pool.values())
-
-    def priority_key(item: dict[str, Any]) -> tuple[bool, float, float, float, float]:
-        opportunity = item.get("opportunity") or {}
-        components = opportunity.get("components") or {}
-        return (
-            bool(item.get("daily_top_10_priority")),
-            _number(item.get("score")) or 0.0,
-            _number(opportunity.get("forward_opportunity_score")) or 0.0,
-            _number(components.get("structural_room")) or 0.0,
-            _number(item.get("quote_volume_24h")) or 0.0,
-        )
-
-    selected = sorted(candidates, key=priority_key, reverse=True)[:MAX_ACTIVE_CANDIDATES]
-    for rank, item in enumerate(selected, 1):
-        item["rank"] = rank
-        item["selection_priority"] = (
-            "daily_top_10_then_12h_forward_opportunity_score"
-            if item.get("daily_top_10_priority") else "12h_forward_opportunity_score"
-        )
-    return selected
+    return sorted(
+        pool.values(),
+        key=lambda item: (
+            not bool(item.get("daily_top_10_priority")),
+            -float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
+            -float((item.get("opportunity") or {}).get("score") or 0.0),
+            str(item.get("symbol") or ""),
+        ),
+    )[:MAX_CANDIDATES]
 
 
 def _set_engine2_workflow_output(has_candidates: bool) -> None:
@@ -1397,10 +1378,6 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     legacy_rejected = []
     for item in current:
         item_gate = item.get("asset_gate") or {}
-        if (item.get("selection_policy_version") != "sqzmom15_v1"
-                and item_gate.get("sqzmom_reversal_15m") is not True):
-            legacy_rejected.append(str(item.get("symbol") or "unknown").upper())
-            continue
         expiry = _number(item.get("selection_expires_at_ms"))
         if expiry is None:
             selected_at = item.get("selected_at") or item.get("last_selected_at")
@@ -1449,13 +1426,13 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
 
 
 def run_engine2_cycle(token: str, repository: str) -> None:
-    """Publish BTC-permitted candidates passing the five-bar 15m SQZMOM and three remaining asset gates."""
+    """Publish BTC-permitted candidates passing the three non-SQZMOM asset admission gates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
         now = utc_now().isoformat()
         closed = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "engine": "engine2_btc_permission_sqzmom_15m_trigger_1h_confirmation_selector",
+            "engine": "engine2_btc_permission_three_asset_gate_selector",
             "generated_at": now, "source_engine1_generated_at": None,
             "source_engine1_fresh": False,
             "btc_gate": {
@@ -1540,7 +1517,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     else:
         selected = []
     for candidate in selected:
-        candidate.setdefault("selection_origin", "new_sqzmom_trigger")
+        candidate.setdefault("selection_origin", "new_selection")
         candidate.setdefault("selected_at", now)
         candidate["source_engine1_generated_at"] = context.get("generated_at")
 
@@ -1553,7 +1530,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         and (item.get("opportunity") or {}).get("quality_passed") is not True
     )
     new_quality_passed_count = sum(
-        1 for item in selected if item.get("selection_origin") == "new_sqzmom_trigger"
+        1 for item in selected if item.get("selection_origin") == "new_selection"
     )
     selection_diagnostics = dict(raw_result.get("selection_diagnostics") or {})
     selection_diagnostics.update({
@@ -1563,7 +1540,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     })
 
     filter_report = {
-        "generated_at": now, "engine": "engine2_sqzmom_15m_selection",
+        "generated_at": now, "engine": "engine2_three_gate_selection",
         "btc_gate": gate, "universe_count": raw_result.get("universe_count", 0),
         "eligible_count": raw_result.get("eligible_count", len(selected)),
         "selected_count": len(selected),
@@ -1622,7 +1599,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC market permission remains unchanged and requires four simultaneous checks: latest BTC 30m SMC breakout sets direction; latest BTC 15m SMC breakout matches it; BTC 1H directional fatigue is not blocking; and BTC 1H RSI/SMA9 aligns. After the BTC window opens, each asset must pass exactly four admission checks: a confirmed 15m SQZMOM V-shaped trough below zero for BUY or inverted-V peak above zero for SELL, with the pivot in the last five closed 15m candles; aligned asset 1H RSI/SMA9; non-blocking asset 1H fatigue; and latest valid asset 15m and 30m SMC breaks aligned with BTC. Support/resistance boxes are informational only and never gate admission or persistence. Each selection persists for one hour from selection; a new SQZMOM pivot immediately creates a new selection and restarts its hour. Rank daily directional top-ten assets first, then use the unchanged 12h forward-opportunity score. Engine 3 entry filters and signal rules remain unchanged.",
+        "policy": "BTC market permission remains unchanged. After the BTC window opens, each asset must pass exactly three admission checks: aligned asset 1H RSI/SMA9; non-blocking asset 1H fatigue; and latest valid asset 15m SMC break aligned with BTC. Asset 30m SMC alignment and asset 15m SQZMOM are not admission gates. Support/resistance boxes are informational only. Each selection persists for one hour from first selection; SQZMOM pivots do not create or renew selections. Rank daily directional top-ten assets first, then use the unchanged 12h forward-opportunity score. Engine 3 entry filters and signal rules remain unchanged.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
