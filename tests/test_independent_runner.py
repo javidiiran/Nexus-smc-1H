@@ -16,7 +16,7 @@ def _level_asset_fixture(now, price):
                               "momentum_pct": {"6bar": 0.5}}},
         "discovery_1h_candles": [
             {"time": now_ms - 89 * 3600000 + i * 3600000, "open": 100.0,
-             "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+             "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
             for i in range(90)
         ],
         "discovery_15m_candles": [
