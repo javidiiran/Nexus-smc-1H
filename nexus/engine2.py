@@ -1344,7 +1344,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 receives only the canonical Engine 2 list. Each listed asset passed exactly four asset gates after the four-condition BTC market window opened: inside original 15m box, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m/30m SMC breaks. Engine 3 retains its independent entry filters and signal rules.",
+                "instruction": "Engine 3 receives only the canonical Engine 2 list. Each listed asset passed the confirmed five-bar 15m SQZMOM reversal, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m/30m SMC gates. Support/resistance boxes do not gate selection. Engine 3 entry filters and signal rules are unchanged.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
