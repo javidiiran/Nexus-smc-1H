@@ -634,6 +634,79 @@ def _btc_rsi_status_line(gate: dict[str, Any]) -> str:
     return f"{'✅' if state == 'تأیید' else '⛔'} RSI یک‌ساعته BTC: {value:.2f} | خط سیگنال SMA9: {signal:.2f} | {relation} | {state}"
 
 
+def send_engine2_filter_report() -> None:
+    """Show the latest persisted per-filter Engine 2 diagnostics without rescanning."""
+    report = github_read_json("data/engine2_filter_report.json")
+    gate = report.get("btc_gate") or {}
+    rows = [item for item in (report.get("per_asset") or []) if isinstance(item, dict)]
+    diagnostics = report.get("selection_diagnostics") or {}
+    scanned = len(rows)
+    generated = _tehran_report_time(report.get("generated_at"))
+    gate_active = gate.get("active") is True
+    lines = [
+        "🔎 NEXUS SMC | گزارش تفکیکی فیلترهای موتور دوم",
+        f"زمان آخرین چرخه: {generated} (وقت تهران)",
+        f"وضعیت پنجره BTC: {'باز' if gate_active else 'بسته / نامعتبر'}",
+        f"تعداد ارزهای ارزیابی‌شده: {scanned}",
+    ]
+    if not gate_active:
+        reasons = gate.get("rejection_reasons") or ["btc_market_window_closed"]
+        labels = {
+            "btc_30m_smc_breakout_unavailable": "شکست معتبر SMC سی‌دقیقه‌ای BTC موجود نیست",
+            "btc_15m_smc_breakout_missing_or_misaligned_with_30m": "تأیید هم‌جهت SMC پانزده‌دقیقه‌ای BTC برقرار نیست",
+            "btc_hourly_fatigue_blocked_or_unknown": "خستگی یک‌ساعته BTC مسدودکننده یا نامشخص است",
+            "btc_hourly_rsi_signal_misaligned_or_unknown": "RSI یک‌ساعته BTC با خط سیگنال هم‌جهت نیست یا نامشخص است",
+            "btc_live_gate_closed": "کنترل نهایی زنده BTC مجوز را رد کرده است",
+            "engine1_snapshot_stale": "داده ورودی موتور اول قدیمی است",
+        }
+        lines.append("⛔ اسکن ارزها انجام نشده؛ چون پنجره BTC بسته است.")
+        lines.extend(f"علت: {labels.get(str(reason), str(reason))}" for reason in reasons)
+        send_report("\n".join(lines))
+        return
+
+    gate_fields = [
+        ("sqzmom_reversal_15m", "تریگر SQZMOM پانزده‌دقیقه‌ای"),
+        ("rsi_1h", "هم‌جهتی RSI یک‌ساعته"),
+        ("fatigue_1h", "غیرمسدود بودن خستگی یک‌ساعته"),
+        ("smc_breaks_15m_30m_aligned", "هم‌جهتی شکست‌های SMC پانزده و سی‌دقیقه‌ای"),
+    ]
+    for field, label in gate_fields:
+        passed = [item for item in rows if (item.get("asset_gate") or {}).get(field) is True]
+        failed = [item for item in rows if (item.get("asset_gate") or {}).get(field) is not True]
+        lines.append(f"\n{label}: عبور {len(passed)} | رد {len(failed)}")
+        if failed:
+            symbols = [str(item.get("symbol") or "?") for item in failed]
+            lines.append("ردشده‌ها: " + "، ".join(symbols[:30]) +
+                         (f" و {len(symbols) - 30} ارز دیگر" if len(symbols) > 30 else ""))
+
+    rejection_counts = diagnostics.get("rejection_counts") or {}
+    if rejection_counts:
+        reason_labels = {
+            "asset_hourly_rsi_signal_misaligned_or_unknown": "عدم هم‌جهتی RSI یک‌ساعته",
+            "asset_hourly_fatigue_blocked_or_unknown": "خستگی یک‌ساعته مسدود/نامشخص",
+            "asset_latest_15m_30m_smc_breaks_missing_or_misaligned": "شکست‌های SMC هم‌جهت نیستند یا موجود نیستند",
+            "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": "نبود الگوی برگشت معتبر SQZMOM در پنج کندل بسته",
+            "insufficient_sqzmom_history_or_direction": "تاریخچه SQZMOM یا جهت کافی نیست",
+            "insufficient_sqzmom_histogram": "تاریخچه هیستوگرام SQZMOM کافی نیست",
+            "sqzmom_pivot_not_confirmed_or_outside_five_bar_window": "پیوت SQZMOM تأیید نشده یا خارج از پنجره پنج‌کندلی است",
+            "15m_candles_stale_or_missing": "داده پانزده‌دقیقه‌ای قدیمی یا ناقص است",
+        }
+        lines.append("\nجزئیات علت‌های رد (ممکن است یک ارز در چند مورد شمرده شود):")
+        for reason, count in sorted(rejection_counts.items(), key=lambda pair: (-pair[1], pair[0])):
+            lines.append(f"• {reason_labels.get(reason, reason)}: {count}")
+
+    lines.extend([
+        "",
+        f"عبور از هر چهار شرط ورود: {report.get('eligible_count', diagnostics.get('eligible_count', 0))}",
+        f"ردشده در کنترل کیفیت فرصت ۱۲ساعته: {diagnostics.get('opportunity_quality_rejected_count', 0)}",
+        f"عبور از کنترل کیفیت فرصت ۱۲ساعته: {diagnostics.get('opportunity_quality_passed_count', 0)}",
+        f"تعداد نهایی فهرست پس از ماندگاری نامزدها: {report.get('selected_count', 0)}",
+        "",
+        "توجه: آمار رد هر فیلتر مستقل است و هم‌پوشانی دارد؛ بنابراین جمع ردها الزاماً برابر تعداد کل ارزها نیست.",
+    ])
+    send_report("\n".join(lines))
+
+
 def send_top20_candidates() -> None:
     """Render the single twenty-candidate Engine 2 ranking."""
     document = github_read_json("data/engine2_candidates.json")
@@ -1285,7 +1358,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     # Report buttons only read the latest persisted engine snapshots. They never
     # start a scan or emit a misleading "processing" chat message.
-    report_actions = {"show_top20", "entry_points", "signal_archive", "market_report", "current_assets", "market_window_status"}
+    report_actions = {"show_top20", "engine2_filter_report", "entry_points", "signal_archive", "market_report", "current_assets", "market_window_status"}
     is_asset_detail = isinstance(action, str) and action.startswith("asset_detail|")
     _answer_callback(
         callback,
@@ -1299,6 +1372,8 @@ def handle_update(update: dict[str, Any]) -> bool:
             send_asset_detail(action.split("|", 1)[1])
         elif action == "show_top20":
             send_top20_candidates()
+        elif action == "engine2_filter_report":
+            send_engine2_filter_report()
         elif action == "market_report":
             send_market_report()
         elif action == "current_assets":
@@ -1360,6 +1435,7 @@ def keyboard() -> dict[str, Any]:
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
+        [{"text": "🔎 گزارش فیلترهای موتور دوم", "callback_data": "engine2_filter_report"}],
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
