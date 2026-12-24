@@ -156,6 +156,8 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
             }},
             "selected_at": selected_at,
             "selection_expires_at_ms": expiry if expiry is not None else self.now_ms + 60 * 60 * 1000,
+            "selection_policy_version": "sqzmom15_v1",
+            "asset_gate": {"sqzmom_reversal_15m": True},
         }
 
     def test_candidate_expires_after_one_hour_even_if_level_box_still_contains_price(self):
@@ -2349,6 +2351,8 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "direction": "bullish",
             "selected_at": (now - timedelta(hours=1, seconds=1)).isoformat(),
             "selection_expires_at_ms": now_ms - 1000,
+            "selection_policy_version": "sqzmom15_v1",
+            "asset_gate": {"sqzmom_reversal_15m": True},
         }
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
@@ -2388,6 +2392,8 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "symbol": "PF_LIVEUSD", "direction": "bullish",
             "selected_at": now.isoformat(),
             "selection_expires_at_ms": now_ms + 30 * 60 * 1000,
+            "selection_policy_version": "sqzmom15_v1",
+            "asset_gate": {"sqzmom_reversal_15m": True},
         }
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
@@ -2454,6 +2460,8 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "symbol": "PF_OLDUSD", "direction": "bearish",
             "selected_at": now.isoformat(),
             "selection_expires_at_ms": now_ms + 20 * 60 * 1000,
+            "selection_policy_version": "sqzmom15_v1",
+            "asset_gate": {"sqzmom_reversal_15m": True},
         }
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
