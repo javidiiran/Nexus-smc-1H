@@ -738,6 +738,21 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(kwargs["timeout"], 30)
 
     @patch("nexus.independent_runner.requests.post")
+    @patch("nexus.independent_runner.requests.get")
+    def test_engine1_does_not_queue_another_long_lived_engine2_monitor(self, get, post):
+        get.return_value.json.return_value = {
+            "workflow_runs": [{
+                "head_branch": "main", "status": "in_progress",
+                "run_started_at": "2026-12-24T17:00:00+00:00",
+            }]
+        }
+        self.assertTrue(_dispatch_engine2_refill(
+            "token", "owner/repo", source_generated_at="2026-12-24T18:00:00+00:00"
+        ))
+        get.assert_called_once()
+        post.assert_not_called()
+
+    @patch("nexus.independent_runner.requests.post")
     def test_engine1_package_dispatches_engine2_with_force_reselect_only_when_requested(self, post):
         post.return_value.status_code = 204
         self.assertTrue(_dispatch_engine2_refill("token", "owner/repo", force_reselect=True))
