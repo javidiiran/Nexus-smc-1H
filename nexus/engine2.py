@@ -908,7 +908,7 @@ def _nexus_12h_opportunity_score(
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: unchanged BTC permission window; 15m box/trigger with 1H confirmation."""
+    """Engine 2: BTC 15m/30m SMC window; 15m box/trigger and 1H confirmation."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -917,6 +917,9 @@ class TrendIntelligenceEngine:
         event = smc.get("event") or {}
         direction = str(smc.get("direction") or event.get("direction") or "").lower()
         breakout_color = str(smc.get("color") or event.get("color") or "").lower()
+        smc_15m = btc.get("smc_15m_latest_breakout") or {}
+        event_15m = smc_15m.get("event") or {}
+        direction_15m = str(smc_15m.get("direction") or event_15m.get("direction") or "").lower()
         expected_color = "green" if direction == "bullish" else "red" if direction == "bearish" else ""
         candles_1h = _hourly_candles(btc)
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
@@ -937,7 +940,12 @@ class TrendIntelligenceEngine:
             smc.get("status") == "ok" and direction in ("bullish", "bearish")
             and breakout_color == expected_color
         )
-        valid = smc_ok and fatigue_ok and rsi_aligned
+        smc_15m_aligned = (
+            smc_15m.get("status") == "ok"
+            and direction_15m in ("bullish", "bearish")
+            and direction_15m == direction
+        )
+        valid = smc_ok and smc_15m_aligned and fatigue_ok and rsi_aligned
         return {
             "active": valid, "direction": direction if smc_ok else None,
             "hourly_fatigue_guard": fatigue, "fatigue_allowed": fatigue_ok, "hourly_data_fresh": hourly_data_fresh,
@@ -950,6 +958,13 @@ class TrendIntelligenceEngine:
             "stage_fa": "شکست SMC نیم‌ساعته" if valid else "نامشخص",
             "timeframe": "30m", "source": "Scanner-1 LuxAlgo SMC latest BTC breakout",
             "breakout_color": breakout_color,
+            "smc_15m_confirmation": {
+                "status": smc_15m.get("status", "unavailable"),
+                "direction": direction_15m or None,
+                "event": event_15m,
+                "aligned_with_30m": smc_15m_aligned,
+                "timeframe": "15m",
+            },
             "event": event if valid else None,
             "last_closed_candle_time": event.get("candle_time"),
             # Preserve every independently failed mandatory BTC gate condition.
@@ -960,6 +975,7 @@ class TrendIntelligenceEngine:
                 if valid else
                 (
                     (["btc_30m_smc_breakout_unavailable"] if not smc_ok else [])
+                    + (["btc_15m_smc_breakout_missing_or_misaligned_with_30m"] if smc_ok and not smc_15m_aligned else [])
                     + (["btc_hourly_fatigue_blocked_or_unknown"] if smc_ok and not fatigue_ok else [])
                     + (["btc_hourly_rsi_signal_misaligned_or_unknown"] if smc_ok and not rsi_aligned else [])
                 )
@@ -997,6 +1013,25 @@ class TrendIntelligenceEngine:
                 gate_active and fifteen_data_fresh and smc_15m.get("status") == "ok"
                 and str(smc_15m_event.get("direction") or "").lower() == direction
             )
+            smc_15m_latest = asset.get("smc_15m_latest_breakout") or {}
+            smc_15m_latest_event = smc_15m_latest.get("event") or {}
+            smc_30m_latest = asset.get("smc_30m_latest_breakout") or {}
+            smc_30m_latest_event = smc_30m_latest.get("event") or {}
+            smc_15m_latest_direction = str(
+                smc_15m_latest.get("direction") or smc_15m_latest_event.get("direction") or ""
+            ).lower()
+            smc_30m_latest_direction = str(
+                smc_30m_latest.get("direction") or smc_30m_latest_event.get("direction") or ""
+            ).lower()
+            smc_15m_latest_ok = (
+                smc_15m_latest.get("status") == "ok"
+                and smc_15m_latest_direction == direction
+            )
+            smc_30m_latest_ok = (
+                smc_30m_latest.get("status") == "ok"
+                and smc_30m_latest_direction == direction
+            )
+            smc_dual_timeframe_ok = smc_15m_latest_ok and smc_30m_latest_ok
             asset_fatigue = evaluate_hourly_fatigue(candles_1h, direction) if hourly_data_fresh else {
                 "status": "unknown", "blocked": False, "reason": "stale_or_missing_1h_candles"
             }
@@ -1016,7 +1051,8 @@ class TrendIntelligenceEngine:
             zone_ok = bool(gate_active and zone.get("qualified") is True
                            and zone.get("level_position", {}).get("eligible") is True)
             is_eligible = bool(
-                zone_ok and trigger_15m_ok and trend_1h_ok and asset_rsi_ok and asset_fatigue_ok
+                zone_ok and trigger_15m_ok and trend_1h_ok and smc_dual_timeframe_ok
+                and asset_rsi_ok and asset_fatigue_ok
             )
 
             rejection_reasons = []
@@ -1029,6 +1065,8 @@ class TrendIntelligenceEngine:
                     rejection_reasons.append("asset_15m_smc_trigger_missing_or_misaligned")
                 if not trend_1h_ok:
                     rejection_reasons.append("asset_1h_trend_misaligned_or_unknown")
+                if not smc_dual_timeframe_ok:
+                    rejection_reasons.append("asset_latest_15m_30m_smc_breaks_missing_or_misaligned")
                 if not asset_rsi_ok:
                     rejection_reasons.append("asset_hourly_rsi_signal_misaligned_or_unknown")
                 if not asset_fatigue_ok:
@@ -1078,10 +1116,20 @@ class TrendIntelligenceEngine:
                 "asset_15m_smc_trigger": {"status": smc_15m.get("status"),
                                           "event": smc_15m_event, "allowed": trigger_15m_ok,
                                           "timeframe": "15m"},
+                "asset_latest_smc_breaks": {
+                    "15m": {"status": smc_15m_latest.get("status"),
+                            "direction": smc_15m_latest_direction or None,
+                            "event": smc_15m_latest_event},
+                    "30m": {"status": smc_30m_latest.get("status"),
+                            "direction": smc_30m_latest_direction or None,
+                            "event": smc_30m_latest_event},
+                    "aligned_with_market_window": smc_dual_timeframe_ok,
+                },
                 "asset_1h_fatigue_guard": asset_fatigue,
                 "asset_1h_fatigue_allowed": asset_fatigue_ok,
                 "asset_gate": {"support_resistance_15m": zone_ok, "smc_trigger_15m": trigger_15m_ok,
-                               "trend_1h": trend_1h_ok, "rsi_1h": asset_rsi_ok,
+                               "trend_1h": trend_1h_ok, "smc_breaks_15m_30m_aligned": smc_dual_timeframe_ok,
+                               "rsi_1h": asset_rsi_ok,
                                "fatigue_1h": asset_fatigue_ok,
                                "hourly_data_fresh": hourly_data_fresh, "passed": is_eligible},
                 "daily_return_24h_pct": daily, "change_6h_pct": six_hour,
