@@ -898,16 +898,23 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "qualified": True, "timeframe": "15m", "location": "15m_support",
-            "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0,
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+            "current_price": 100.0,
+            "level_position": {"eligible": True, "state": "inside_box_range"},
         }
         candidate = {
             "candidate_id": "exit-from-engine2_signal", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
             "eligible": True, "swing_setup": dict(old_box),
-            "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:new-event"}},
+            "discovery_setup": {"timeframe": "1h", "zone": {
+                "qualified": True, "timeframe": "1h", "location": "1h_support",
+                "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0, "price": 100.0,
+                "level_position": {"eligible": True, "state": "inside_box_range"},
+            }, "trigger_15m": {"event_id": "sqzmom15:new-event"}},
         }
         context = {
             "generated_at": now.isoformat(),
@@ -930,7 +937,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
         engine_class.return_value.run.return_value = raw_result
         previous_candidate = dict(candidate)
-        previous_candidate["discovery_setup"] = {"trigger_15m": {"event_id": "sqzmom15:old-event"}}
+        previous_candidate["discovery_setup"] = {"timeframe": "1h", "zone": {
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0, "price": 100.0,
+            "level_position": {"eligible": True, "state": "inside_box_range"},
+        }, "trigger_15m": {"event_id": "sqzmom15:old-event"}}
         previous = {"btc_hourly_direction": "bullish", "active_candidates": [previous_candidate],
                     "resolved_blocks": {}}
         engine2_signal_state = {"resolved_candidates": {
@@ -962,17 +973,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "qualified": True, "timeframe": "15m", "location": "15m_support",
-            "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0,
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+            "current_price": 100.0,
+            "level_position": {"eligible": True, "state": "inside_box_range"},
             "pivot_price": 100.0, "pivot_age_bars": 7,
         }
         new_box = dict(old_box, pivot_age_bars=2)
         evaluation = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
             "eligible": True, "score": 90.0, "swing_setup": new_box,
-            "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:new-pivot"}},
+            "discovery_setup": {"timeframe": "1h", "zone": {
+                "qualified": True, "timeframe": "1h", "location": "1h_support",
+                "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0, "price": 100.0,
+                "level_position": {"eligible": True, "state": "inside_box_range"},
+            }, "trigger_15m": {"event_id": "sqzmom15:new-pivot"}},
         }
         context = {
             "generated_at": now.isoformat(),
