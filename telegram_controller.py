@@ -293,7 +293,7 @@ def _market_window_button_state() -> tuple[str, str, str]:
         }
         reasons = gate.get("rejection_reasons") or []
         if not reasons and status.get("engine2_signal_closed_reason"):
-            reasons = [status["engine3_closed_reason"]]
+            reasons = [status.get("engine2_signal_closed_reason") or status["engine3_closed_reason"]]
         readable = [reason_labels.get(str(item), str(item)) for item in reasons]
         if not readable:
             readable = ["علت بسته‌بودن در snapshot ثبت نشده است"]
