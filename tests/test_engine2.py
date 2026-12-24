@@ -232,7 +232,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertTrue(result["selected_top_20"][0]["asset_gate"]["passed"])
         self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "1h")
         self.assertTrue(result["selected_top_20"][0]["asset_gate"]["continuation_structure_1h"])
-        self.assertTrue(result["selected_top_20"][0]["asset_gate"]["directional_trigger_15m"])
+        self.assertEqual(result["selected_top_20"][0]["asset_gate"]["entry_trigger"], "5m_signal_monitor_only")
 
     def test_support_resistance_zone_does_not_change_opportunity_score(self):
         sample = asset("PF_ZONEUSD")
@@ -270,9 +270,9 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_LEGACY_TRIGGER"])
         gate = result["selected_top_20"][0]["asset_gate"]
         self.assertEqual(set(gate), {
-            "continuation_structure_1h", "directional_trigger_15m",
-            "trend_4h_aligned", "daily_trend_aligned",
-            "adx_er_daily_6h", "rsi_1h", "fatigue_1h", "passed",
+            "continuation_structure_1h", "trend_4h_aligned", "daily_trend_aligned",
+            "daily_and_4h_trend", "entry_trigger", "adx_er_daily_6h",
+            "rsi_1h", "fatigue_1h", "passed",
         })
 
     def test_asset_1h_trend_alignment_is_informational_during_pullback(self):
@@ -283,15 +283,15 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertTrue(result["all_asset_evaluations"][0]["asset_gate"]["passed"])
         self.assertTrue(result["all_asset_evaluations"][0]["asset_1h_trend"]["informational_only"])
 
-    def test_stale_15m_sqzmom_candles_block_the_required_directional_trigger(self):
+    def test_stale_15m_sqzmom_candles_do_not_block_new_admission(self):
         data = context("bullish", {"PF_STALE_15M": asset("PF_STALE_15M")})
         for row in data["assets"]["PF_STALE_15M"]["discovery_15m_candles"]:
             row["time"] -= 2 * 60 * 60_000
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_15m_candles_stale_or_missing",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
-        self.assertFalse(result["all_asset_evaluations"][0]["asset_15m_sqzmom_trigger"]["informational_only"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_STALE_15M"])
+        self.assertNotIn("asset_15m_candles_stale_or_missing",
+                         result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertTrue(result["all_asset_evaluations"][0]["asset_15m_sqzmom_trigger"]["informational_only"])
 
     def test_asset_outside_1h_support_box_can_be_selected_when_structure_is_valid(self):
         zone = valid_zone("bullish")
@@ -311,14 +311,14 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         result = self._run(data)
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_SMC"])
 
-    def test_asset_without_aligned_4h_trend_is_not_selected(self):
+    def test_asset_without_aligned_4h_trend_is_still_selected(self):
         data = context("bullish", {"PF_NO_4H_TREND": asset("PF_NO_4H_TREND")})
         data["assets"]["PF_NO_4H_TREND"]["timeframes"]["4h"]["direction"] = "bearish"
         data["assets"]["PF_NO_4H_TREND"]["timeframes"]["4h"]["trend_score"] = -70.0
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_4h_trend_missing_or_misaligned",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_4H_TREND"])
+        self.assertNotIn("asset_4h_trend_missing_or_misaligned",
+                         result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_asset_rsi_signal_alignment_is_a_mandatory_admission_gate(self):
         result = self._run(context("bullish", {"PF_RSI": asset("PF_RSI")}), rsi=(45.0, 55.0))
@@ -354,7 +354,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in selected],
                          [f"PF_A{i:02d}" for i in list(range(9, -1, -1)) + list(range(24, 14, -1))])
         self.assertEqual(sum(bool(x["daily_top_10_priority"]) for x in selected), 10)
-        self.assertTrue(all(x["asset_gate"]["daily_trend_aligned"] for x in selected))
+        self.assertTrue(all(x["asset_gate"]["daily_and_4h_trend"] == "informational_only_not_admission" for x in selected))
         self.assertTrue(all(x.get("change_6h_pct") is not None for x in selected))
         self.assertTrue(all(x["selection_priority"] == "daily_directional_top_10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
                             for x in selected))
@@ -381,13 +381,13 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             self.assertEqual(selected[0]["symbol"], "PF_TREND_LEADER")
             self.assertTrue(selected[0]["trend_and_daily_top_10_priority"])
             self.assertTrue(selected[0]["daily_top_10_priority"])
-            self.assertTrue(selected[0]["asset_gate"]["daily_trend_aligned"])
+            self.assertEqual(selected[0]["asset_gate"]["daily_and_4h_trend"], "informational_only_not_admission")
             self.assertEqual(
                 selected[0]["selection_priority"],
                 "daily_directional_top_10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity",
             )
 
-    def test_range_or_late_daily_trends_are_rejected_from_the_shortlist(self):
+    def test_range_or_late_daily_trends_are_informational_not_admission_gates(self):
         row = asset("PF_NOT_TRENDING", 9.0)
         row["daily_trend"].update({
             "direction": "bullish", "trend_stage": "persistent",
@@ -398,9 +398,9 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             "trend_stage": "strong_trend", "trend_score": 75.0,
         }
         result = self._run(context("bullish", {"PF_NOT_TRENDING": row}))
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_daily_trend_not_aligned_or_unhealthy",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NOT_TRENDING"])
+        self.assertNotIn("asset_daily_trend_not_aligned_or_unhealthy",
+                         result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_engine2_sqzmom_histogram_matches_engine1_lazybear_calculation(self):
         candles = quarter_hour_candles()
