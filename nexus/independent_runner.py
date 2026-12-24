@@ -1450,11 +1450,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             _refresh_telegram_market_window_button(document, token, repository)
         _set_engine2_workflow_output(False)
         return
-    if not engine2_handoff_is_fresh(document):
-        _close_engine2_handoff(document, token, repository, "engine2_handoff_stale")
-        _set_engine2_workflow_output(False)
-        return
-
+    # Candidate age is measured from its own selection timestamp, not from Engine 1 refreshes.
     live = _btc_final_signal_gate(KrakenPublicClient(), direction)
     live_direction = str(live.get("btc_direction") or "").lower()
     if live.get("allowed") is not True or live_direction != direction:
