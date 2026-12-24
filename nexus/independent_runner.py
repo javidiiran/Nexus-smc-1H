@@ -2185,7 +2185,17 @@ def _deliver_pending_signal_events(
                     continue
                 event["delivery_status"] = "charts_pending"
                 event["text_delivered_at"] = utc_now().isoformat()
-                changed = True
+                # Persist the successful text delivery before attempting the
+                # separate chart-button message, so a chart/API failure cannot
+                # cause the signal text to be sent again on the next cycle.
+                events[:] = retained_events
+                save_json(
+                    ENGINE2_SIGNAL_PENDING_DELIVERY_PATH,
+                    {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
+                    token, repository, "Persist NEXUS signal text delivery before chart buttons",
+                    compress=True,
+                )
+                changed = False
                 delivery_status = "charts_pending"
             except Exception as exc:
                 print(
