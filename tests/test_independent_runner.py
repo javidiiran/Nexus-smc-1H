@@ -1119,19 +1119,21 @@ class AutomaticSignalGateTests(unittest.TestCase):
         value.update(updates)
         return value
 
-    def test_signal_requires_only_5m_confirmation_and_live_market_price(self):
+    def test_signal_requires_15m_trigger_then_5m_confirmation_and_live_market_price(self):
         self.assertTrue(live_entry_confirmed(self.plan(), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(), None))
         self.assertTrue(live_entry_confirmed(self.plan(), 101.0))
 
-    def test_15m_and_1m_are_informational_not_final_entry_gates(self):
-        for key in ("15m_trigger", "1m_macd_alignment"):
-            plan = self.plan()
-            plan[key] = {"confirmed": False}
-            self.assertTrue(live_entry_confirmed(plan, 100.0), key)
+    def test_15m_is_mandatory_5m_is_mandatory_and_1m_is_informational(self):
+        plan = self.plan()
+        plan["15m_trigger"] = {"confirmed": False}
+        self.assertFalse(live_entry_confirmed(plan, 100.0), "15m_trigger")
         plan = self.plan()
         plan["5m_alignment"] = {"confirmed": False}
         self.assertFalse(live_entry_confirmed(plan, 100.0), "5m_alignment")
+        plan = self.plan()
+        plan["1m_macd_alignment"] = {"confirmed": False}
+        self.assertTrue(live_entry_confirmed(plan, 100.0), "1m_macd_alignment")
 
     def test_live_price_stop_target_reward_risk_and_btc_are_not_additional_signal_gates(self):
         plan = self.plan(
@@ -2052,7 +2054,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(save.call_args.kwargs["compress"])
 
 
-    def test_signal_gate_requires_all_three_filters_and_live_price_not_entry_zone_touch(self):
+    def test_signal_gate_requires_ordered_15m_and_5m_filters_not_entry_zone_touch(self):
         plan = {
             "status": "setup_ready",
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
@@ -2071,11 +2073,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(live_entry_confirmed(plan, 99.0))
         self.assertTrue(live_entry_confirmed(plan, 110.0))
         self.assertFalse(live_entry_confirmed(plan, None))
-        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
-            plan[key]["sequence_passed"] = False
+        plan["15m_trigger"]["sequence_passed"] = False
         self.assertFalse(live_entry_confirmed(plan, 99.0))
-        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
-            plan[key]["sequence_passed"] = True
+        plan["15m_trigger"]["sequence_passed"] = True
+        plan["5m_alignment"]["sequence_passed"] = False
+        self.assertFalse(live_entry_confirmed(plan, 99.0))
+        plan["5m_alignment"]["sequence_passed"] = True
+        plan["1m_macd_alignment"]["sequence_passed"] = False
         self.assertTrue(live_entry_confirmed(plan, 99.0))
         self.assertIn("entry_zone", plan)
         self.assertEqual(plan["planned_entry"], 99.0)
