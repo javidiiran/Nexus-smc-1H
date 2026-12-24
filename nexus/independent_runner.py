@@ -582,8 +582,8 @@ def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> 
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top10"}],
-        [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
-        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
+        [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۱۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
         [{"text": "🗑 پاک کردن سیگنال‌های نهایی", "callback_data": "clear_signal_archive"}],
         [{"text": f"{icon} {label}", "callback_data": "market_window_status"}],
@@ -2657,7 +2657,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
 
     planner = EntryTradePlanner()
     # Engine 2 plans the exact canonical Engine 2 selected_top_20 snapshot that
-    # the Telegram "لیست ۲۰ ارز" button displays; no local re-ranking or rebuild.
+    # the Telegram "لیست ۱۰ ارز" button displays; no local re-ranking or rebuild.
     ranked = {
         "selected_top_10": candidates, "selected_top_20": candidates,
         "generated_at": document.get("generated_at"),
