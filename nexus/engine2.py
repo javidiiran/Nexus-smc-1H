@@ -1081,7 +1081,7 @@ def _nexus_12h_opportunity_score(
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: four-condition BTC window and four-condition per-asset admission."""
+    """Engine 2: four-condition BTC window and six-condition per-asset admission."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -1233,8 +1233,9 @@ class TrendIntelligenceEngine:
                     asset_rsi < asset_rsi_signal if direction == "bearish" else False
                 )
             )
-            # Preserve the three existing gates and add the requested pullback setup:
-            # aligned 4H trend plus price near 1H EMA20/EMA50. SQZMOM stays diagnostic.
+            # Admission requires aligned 1H RSI, non-blocking 1H fatigue, latest
+            # aligned 15m SMC, healthy daily+4H trend and a 1H corrective-base zone.
+            # SQZMOM stays diagnostic only.
             is_eligible = bool(
                 asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok
                 and trend_4h_ok and daily_trend_ok and pullback_setup.get("qualified") is True
