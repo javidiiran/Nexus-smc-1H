@@ -1416,6 +1416,8 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         "live_asset_revalidation": {
             "status": "ok", "checked": len(current), "retained": len(alive),
             "expired_count": len(expired), "expired_symbols": expired,
+            "legacy_box_candidate_count": len(legacy_rejected),
+            "legacy_box_candidate_symbols": legacy_rejected,
             "policy": "fixed_one_hour_from_selection; no support_resistance_box_revalidation",
         },
         "candidate_set_hash": _candidate_set_hash(alive, gate),
