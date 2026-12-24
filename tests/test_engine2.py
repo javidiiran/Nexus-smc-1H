@@ -248,7 +248,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 20)
         self.assertEqual([x["symbol"] for x in selected[:10]],
-                         [f"PF_A{i:02d}" for i in range(10)])
+                         [f"PF_A{i:02d}" for i in range(9, -1, -1)])
         self.assertEqual([x["symbol"] for x in selected[10:]],
                          [f"PF_A{i:02d}" for i in range(24, 14, -1)])
         self.assertTrue(all(x["daily_top_10_priority"] for x in selected[:10]))
