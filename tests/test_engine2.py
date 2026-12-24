@@ -87,6 +87,9 @@ def asset(symbol, daily=1.0, six_hour=0.5, price=100.0):
             },
         },
         "last_price": price,
+        "technical_rating": {
+            "status": "ok", "ratings": {"1h": "BULLISH"},
+        },
         "discovery_1h_candles": hourly_candles(),
         "discovery_15m_candles": quarter_hour_candles(),
         "smc_15m_breakout": {"status": "ok", "timeframe": "15m",
@@ -112,6 +115,10 @@ def context(direction="bullish", assets=None):
             else {"ema20": 98.0, "ema50": 100.0}
         )
         row["timeframes"]["1h"]["atr14"] = 1.0
+        row.setdefault("technical_rating", {"status": "ok", "ratings": {}})
+        row["technical_rating"].setdefault("ratings", {})["1h"] = (
+            "BULLISH" if direction == "bullish" else "BEARISH"
+        )
         row["timeframes"]["4h"] = {
             "status": "ok", "direction": direction,
             "trend_score": 70.0 if direction == "bullish" else -70.0,
@@ -391,7 +398,8 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         gate = result["selected_top_10"][0]["asset_gate"]
         self.assertEqual(set(gate), {
             "daily_trend_healthy", "continuation_structure_1h",
-            "rsi_1h", "fatigue_1h", "entry_trigger", "daily_adx_er", "passed",
+            "rsi_1h", "fatigue_1h", "technical_rating_1h",
+            "entry_trigger", "daily_adx_er", "passed",
         })
 
     def test_asset_1h_trend_alignment_is_informational_during_pullback(self):
@@ -444,6 +452,33 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(result["selected_top_10"], [])
         self.assertIn("asset_hourly_rsi_signal_misaligned_or_unknown",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
+
+    def test_asset_hourly_technical_rating_must_align_with_market_direction(self):
+        for direction, rating in (("bullish", "BEARISH"), ("bearish", "BULLISH")):
+            row = asset("PF_RATING_MISMATCH")
+            data = context(direction, {"PF_RATING_MISMATCH": row})
+            data["assets"]["PF_RATING_MISMATCH"]["technical_rating"]["ratings"]["1h"] = rating
+            result = self._run(data)
+            self.assertEqual(result["selected_top_10"], [])
+            evaluation = result["all_asset_evaluations"][0]
+            self.assertFalse(evaluation["asset_gate"]["technical_rating_1h"])
+            self.assertIn(
+                "asset_hourly_technical_rating_misaligned_or_unknown",
+                evaluation["rejection_reasons"],
+            )
+
+    def test_missing_hourly_technical_rating_fails_closed(self):
+        row = asset("PF_NO_RATING")
+        data = context("bullish", {"PF_NO_RATING": row})
+        data["assets"]["PF_NO_RATING"]["technical_rating"] = {
+            "status": "unavailable", "ratings": {"1h": None},
+        }
+        result = self._run(data)
+        self.assertEqual(result["selected_top_10"], [])
+        self.assertIn(
+            "asset_hourly_technical_rating_misaligned_or_unknown",
+            result["all_asset_evaluations"][0]["rejection_reasons"],
+        )
 
     def test_asset_hourly_fatigue_is_a_mandatory_admission_gate(self):
         result = self._run(context("bullish", {"PF_TIRED": asset("PF_TIRED")}),
