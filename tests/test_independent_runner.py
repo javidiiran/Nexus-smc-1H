@@ -11,7 +11,8 @@ def _level_asset_fixture(now, price):
     now_ms = int(now.timestamp() * 1000)
     return {
         "symbol": "PF_EXITUSD", "data_status": "ok", "last_price": price,
-        "daily_trend": {"return_24h_pct": 1.0},
+        "daily_trend": {"return_24h_pct": 1.0, "direction": "bullish",
+                          "trend_stage": "persistent", "range_like": False, "late_or_extended": False},
         "timeframes": {"1h": {"status": "ok", "direction": "bullish",
                               "momentum_pct": {"6bar": 0.5}}},
         "discovery_1h_candles": [
