@@ -1,7 +1,7 @@
 """NEXUS FUTURES Engine 2 — four-part BTC permission and four-part asset admission.
 
 BTC permission remains unchanged. Each asset must pass a five-closed-bar 15m
-SQZMOM reversal, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest
+SQZMOM histogram turn regardless of zero-line position, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest
 15m SMC break. Support/resistance boxes are informational only.
 """
 from __future__ import annotations
