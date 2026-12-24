@@ -407,6 +407,110 @@ def _classify_level_position(
 
 
 
+def _hourly_swing_zone(
+    asset: dict[str, Any], direction: str, require_price_inside: bool = True,
+) -> dict[str, Any]:
+    """Discover the active 1H support/resistance box and its current price position."""
+    if direction not in ("bullish", "bearish"):
+        return {"qualified": False, "timeframe": "1h", "reason": "direction_unavailable"}
+    candles = _hourly_candles(asset)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    if not _hourly_candles_fresh(candles, now_ms):
+        return {"qualified": False, "timeframe": "1h", "reason": "1h_candles_stale_or_missing"}
+    price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
+    if len(candles) < 60 or price is None or price <= 0:
+        return {"qualified": False, "timeframe": "1h", "reason": "insufficient_closed_1h_ohlcv"}
+    atr = _e2_atr(candles, 14)
+    if atr is None or atr <= 0:
+        return {"qualified": False, "timeframe": "1h", "reason": "1h_atr_unavailable"}
+    window = candles[-168:]
+    side = "low" if direction == "bullish" else "high"
+    observations = [{"index": i, "price": float(bar[side])} for i, bar in enumerate(window)]
+    observations.sort(key=lambda item: item["price"])
+    clusters: list[dict[str, Any]] = []
+    for point in observations:
+        target = next((cluster for cluster in clusters
+                       if abs(cluster["mean"] - point["price"]) <= 0.45 * atr), None)
+        if target is None:
+            target = {"points": [], "mean": point["price"]}
+            clusters.append(target)
+        target["points"].append(point)
+    candidates, rejected = [], []
+    for cluster in clusters:
+        chronological = sorted(cluster["points"], key=lambda item: item["index"])
+        independent = []
+        for point in chronological:
+            if independent and point["index"] - independent[-1]["index"] < 4:
+                old = independent[-1]
+                if ((side == "low" and point["price"] < old["price"]) or
+                        (side == "high" and point["price"] > old["price"])):
+                    independent[-1] = point
+            else:
+                independent.append(point)
+        if len(independent) < 2:
+            continue
+        level = sum(item["price"] for item in independent) / len(independent)
+        age = len(window) - 1 - independent[-1]["index"]
+        if age > 120:
+            continue
+        inward_width = max(0.45 * atr, min(0.85 * atr, 0.0075 * price))
+        outward_buffer = 0.12 * atr
+        if side == "low":
+            zone_low, zone_high = level - outward_buffer, level + inward_width
+            invalidated = any(row["close"] < zone_low - 0.20 * atr
+                              for row in window[independent[-1]["index"] + 1:])
+            location = "1h_support"
+        else:
+            zone_low, zone_high = level - inward_width, level + outward_buffer
+            invalidated = any(row["close"] > zone_high + 0.20 * atr
+                              for row in window[independent[-1]["index"] + 1:])
+            location = "1h_resistance"
+        if invalidated:
+            continue
+        reactions = []
+        for point in independent:
+            future = window[point["index"] + 1:min(len(window), point["index"] + 9)]
+            if not future:
+                continue
+            reaction = ((max(row["high"] for row in future) - point["price"]) / atr
+                        if side == "low" else
+                        (point["price"] - min(row["low"] for row in future)) / atr)
+            reactions.append(max(0.0, reaction))
+        average_reaction = sum(reactions) / len(reactions) if reactions else 0.0
+        position = _classify_level_position(candles, price, direction, zone_low, zone_high, atr)
+        if require_price_inside and not position.get("eligible"):
+            rejected.append(position.get("reason") or "price_outside_1h_support_resistance_box")
+            continue
+        touch_score = 18.0 * _clamp(len(independent) / 4.0)
+        reaction_score = 14.0 * _clamp(average_reaction / 1.8)
+        freshness_score = 10.0 * _clamp(1.0 - age / 120.0)
+        score = min(100.0, touch_score + reaction_score + freshness_score
+                    + float(position.get("proximity_score") or 0.0))
+        if score < 18.0:
+            continue
+        candidates.append({
+            "qualified": True, "timeframe": "1h", "location": location,
+            "zone_low": zone_low, "zone_high": zone_high,
+            "box_center": (zone_low + zone_high) / 2.0, "level": level,
+            "age_bars": age, "age_hours": age, "age_minutes": age * 60,
+            "distance_atr": position.get("distance_atr"),
+            "center_distance_atr": position.get("center_distance_atr"),
+            "signed_center_distance_atr": position.get("signed_center_distance_atr"),
+            "atr": atr, "price": price, "touch_count": len(independent),
+            "average_rejection_atr": average_reaction, "zone_score": round(score, 2),
+            "selection_score": round(score + 5.0 * _clamp(1.0 - age / 120.0), 3),
+            "price_position": position.get("state"), "level_position": position,
+            "price_box_rule": "mandatory_price_inside_original_1h_support_resistance_box",
+            "reason": position.get("reason"),
+        })
+    if not candidates:
+        return {"qualified": False, "timeframe": "1h",
+                "reason": rejected[0] if rejected else "no_structural_1h_support_resistance_box"}
+    return max(candidates, key=lambda item: item["selection_score"])
+
+
+
+
 def _e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str, float | None]:
     if len(candles) < period * 2 + 1:
         return {"plus_di": None, "minus_di": None, "adx": None}
@@ -1171,10 +1275,9 @@ class TrendIntelligenceEngine:
             hourly_data_fresh = _hourly_candles_fresh(candles_1h, now_ms)
             candles_15m = _quarter_hour_candles(asset)
             fifteen_data_fresh = _quarter_hour_candles_fresh(candles_15m, now_ms)
-            # Support/resistance boxes remain optional context only; they never gate admission.
-            zone = _quarter_hour_swing_zone(asset, direction, require_price_inside=False) if gate_active and fifteen_data_fresh else {
-                "qualified": False,
-                "reason": "btc_market_window_closed" if not gate_active else "15m_candles_stale_or_missing",
+            # The 1H support/resistance box is the mandatory early-base location.
+            zone = _hourly_swing_zone(asset, direction, require_price_inside=True) if gate_active else {
+                "qualified": False, "timeframe": "1h", "reason": "btc_market_window_closed",
             }
             sqzmom_trigger = _sqzmom_reversal_trigger(candles_15m, direction) if gate_active and fifteen_data_fresh else {
                 "qualified": False, "direction": direction, "timeframe": "15m",
@@ -1186,7 +1289,8 @@ class TrendIntelligenceEngine:
             hourly_state = (asset.get("timeframes") or {}).get("1h") or {}
             trend_1h = hourly_state.get("direction")
             trend_1h_ok = bool(
-                gate_active and hourly_state.get("status") == "ok" and trend_1h == direction
+                gate_active and hourly_state.get("status") == "ok"
+                and str(trend_1h or "").lower() == direction
             )
             price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
             trend_4h_ok = _four_hour_trend_aligned(asset, direction)
@@ -1233,38 +1337,40 @@ class TrendIntelligenceEngine:
                     asset_rsi < asset_rsi_signal if direction == "bearish" else False
                 )
             )
-            # Admission requires aligned 1H RSI, non-blocking 1H fatigue, latest
-            # aligned 15m SMC, healthy daily+4H trend and a 1H corrective-base zone.
-            # SQZMOM stays diagnostic only.
+            # Admission requires healthy permitted-direction daily/4H/1H trend,
+            # aligned 1H RSI, non-exhausted 1H momentum and price inside its 1H
+            # support/resistance base box. Asset 15m SMC/SQZMOM remain diagnostics;
+            # 15m MACD is the entry trigger and 5m MACD is final confirmation.
+            box_1h_ok = bool(zone.get("qualified") is True)
             is_eligible = bool(
-                asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok
-                and trend_4h_ok and daily_trend_ok and pullback_setup.get("qualified") is True
+                asset_rsi_ok and asset_fatigue_ok and trend_1h_ok
+                and trend_4h_ok and daily_trend_ok and box_1h_ok
             )
 
             rejection_reasons = []
             if not gate_active:
                 rejection_reasons.append("btc_30m_smc_gate_closed")
             else:
-                if not smc_asset_break_ok:
-                    rejection_reasons.append("asset_latest_15m_smc_break_missing_or_misaligned")
                 if not asset_rsi_ok:
                     rejection_reasons.append("asset_hourly_rsi_signal_misaligned_or_unknown")
                 if not asset_fatigue_ok:
                     rejection_reasons.append("asset_hourly_fatigue_blocked_or_unknown")
+                if not trend_1h_ok:
+                    rejection_reasons.append("asset_1h_trend_missing_or_misaligned")
                 if not trend_4h_ok:
                     rejection_reasons.append("asset_4h_trend_missing_or_misaligned")
                 if not daily_trend_ok:
                     rejection_reasons.append("asset_daily_trend_not_aligned_or_extended")
-                if pullback_setup.get("qualified") is not True:
-                    rejection_reasons.append("asset_1h_price_not_in_pullback_zone")
+                if not box_1h_ok:
+                    rejection_reasons.append("asset_price_outside_1h_support_resistance_box")
 
             symbol = str(asset.get("symbol") or key).upper()
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
             six_hour = _number(momentum.get("6bar"))
             swing_setup = {
-                "qualified": zone.get("qualified") is True, "informational_only": True, "timeframe": "15m",
-                "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
+                "qualified": zone.get("qualified") is True, "informational_only": False, "timeframe": "1h",
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
                 "location": zone.get("location"),
                 "allowed_price_box_low": zone.get("zone_low"),
                 "allowed_price_box_high": zone.get("zone_high"),
@@ -1278,7 +1384,7 @@ class TrendIntelligenceEngine:
                 "level_position": zone.get("level_position") or {},
                 "price_position": zone.get("price_position"),
                 "max_favorable_extension_atr": 0.0,
-                "price_box_rule": "informational_only_not_an_admission_or_retention_gate",
+                "price_box_rule": "mandatory_price_inside_original_1h_support_resistance_box",
             }
             item = {
                 "symbol": symbol, "source_key": str(key),
@@ -1297,7 +1403,7 @@ class TrendIntelligenceEngine:
                     "allowed": asset_rsi_ok, "timeframe": "1h",
                 },
                 "asset_1h_trend": {"status": "ok" if trend_1h in ("bullish", "bearish") else "unknown",
-                                   "direction": trend_1h, "allowed": None, "informational_only": True,
+                                   "direction": trend_1h, "allowed": trend_1h_ok, "informational_only": False,
                                    "timeframe": "1h"},
                 "asset_4h_trend": {
                     "direction": (((asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
@@ -1323,10 +1429,10 @@ class TrendIntelligenceEngine:
                 "asset_gate": {
                     "rsi_1h": asset_rsi_ok,
                     "fatigue_1h": asset_fatigue_ok,
-                    "smc_break_15m_aligned": smc_asset_break_ok,
+                    "trend_1h_aligned": trend_1h_ok,
                     "trend_4h_aligned": trend_4h_ok,
                     "daily_trend_aligned": daily_trend_ok,
-                    "pullback_1h": pullback_setup.get("qualified") is True,
+                    "support_resistance_box_1h": box_1h_ok,
                     "passed": is_eligible,
                 },
                 "daily_return_24h_pct": daily, "change_6h_pct": six_hour,
@@ -1399,10 +1505,9 @@ class TrendIntelligenceEngine:
         selected = sorted(
             quality_eligible,
             key=lambda item: (
-                bool(item.get("trend_and_daily_top_10_priority")),
-                bool(item.get("daily_top_10_priority")),
                 float(item.get("score") or 0.0),
                 float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
+                float((item.get("opportunity") or {}).get("trend_quality_score") or 0.0),
                 float((item.get("opportunity") or {}).get("components", {}).get("structural_room") or 0.0),
                 float(item.get("quote_volume_24h") or 0.0),
             ),
@@ -1424,7 +1529,7 @@ class TrendIntelligenceEngine:
         }
         return {
             "schema_version": SCHEMA_VERSION,
-            "engine": "scanner1_btc_four_condition_permission_asset_4h_trend_1h_pullback_selector",
+            "engine": "scanner1_btc_permission_1h_box_trend_selector_and_integrated_entry_monitor",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": gate,
@@ -1435,26 +1540,27 @@ class TrendIntelligenceEngine:
                 "policy": "BTC permission requires four simultaneous checks: latest BTC 30m SMC breakout, latest BTC 15m SMC breakout aligned with 30m, non-blocking directional BTC 1H fatigue, and direction-aligned BTC 1H RSI/SMA9. Engine 2 scans only while all four pass.",
             },
             "selection_policy": {
-                "max_selected": MAX_CANDIDATES, "discovery_timeframe": "15m",
-                "asset_location_rule": "support_resistance_boxes_are_informational_only_and_never_gate_selection",
+                "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
+                "asset_location_rule": "price_must_remain_inside_the_original_1h_support_resistance_box",
                 "asset_admission_conditions": [
+                    "daily, 4H and 1H trend align with the permitted BTC direction; daily trend is early/developing or healthy/persistent",
                     "asset 1H RSI(14) and SMA9 signal line align with the permitted direction",
                     "asset 1H directional fatigue is not blocked and data is fresh",
-                    "latest valid asset 15m SMC breakout aligns with the permitted direction",
+                    "current price is inside the active 1H support box for BUY or resistance box for SELL",
                 ],
-                "primary_selection_trigger": "aligned 1H RSI, non-blocking 1H fatigue, aligned latest 15m asset SMC break, healthy daily+4H trend, and 1H EMA20/EMA50 corrective base; 15m SQZMOM is not an admission gate",
+                "primary_selection_trigger": "healthy permitted-direction daily/4H/1H trend, aligned 1H RSI, non-exhausted 1H momentum and price inside its 1H support/resistance correction-base box; 15m MACD is the entry trigger and 5m MACD is final confirmation",
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
                 "asset_smc_alignment_rule": "Only the latest valid asset 15m SMC breakout must align with the BTC market-window direction; asset 30m SMC alignment is not required.",
-                "candidate_retention": "Retain each admitted candidate for exactly one hour from its first selection while the BTC market window remains open; SQZMOM events do not select candidates or restart the retention clock. Support/resistance boxes are not used.",
-                "ranking_priority": ["market_aligned_daily_trend_leader_and_directional_top_10", "daily_top_10_directional_priority", "12h_forward_opportunity_score_descending", "structural_room", "liquidity"],
+                "candidate_retention": "Retain without a time expiry while the BTC window/direction, required trend/RSI/fatigue conditions and the original 1H support/resistance box remain valid; remove on box exit or failure of a required condition.",
+                "ranking_priority": ["12h_forward_opportunity_score_descending", "trend_quality", "remaining_structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
                 "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
                                   "minimum_potential_reward_risk": 1.0,
                                   "description": "Require intact confirmed 1H swing target with at least 15% of estimated 12h range and >=1R structural reward/risk."},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "BTC window gates are unchanged. Asset admission requires aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC break. The asset 15m SQZMOM trigger is informational only and never gates selection. Support/resistance boxes are informational only. Retention is one hour from first selection; SQZMOM events do not restart it. Daily directional top-10 coins receive ranking priority before the unchanged 12h opportunity score.",
+                "note": "BTC window gates are unchanged. Asset admission uses healthy daily/4H/1H trend, aligned 1H RSI, non-blocking 1H fatigue and price inside the original 1H support/resistance box. Asset 15m SMC is diagnostic only. Candidates persist without a timer while the original 1H box and required conditions remain valid. Daily and six-hour directional returns are ranking inputs; positive daily top-10 status is a purple display marker, not a ranking override.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -1473,7 +1579,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_10": selected, "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine2_signal": {
-                "instruction": "Engine 2 itself continuously monitors the canonical ten-asset list. Each asset passed aligned daily+4H trend, 1H EMA20/EMA50 corrective-base zone, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC gate. Daily and six-hour directional momentum feed ranking; the global positive daily top ten receive a purple marker. Signal trigger is 15m MACD slope followed by final 5m MACD slope.",
+                "instruction": "There is no standalone Engine 3 process: Engine 2 continuously monitors its canonical ten-asset list. Each candidate passes daily/4H/1H trend alignment, 1H RSI, 1H fatigue and its original 1H support/resistance box. Candidates persist without a time expiry while these conditions and the original box remain valid. Daily and six-hour directional momentum feed ranking; positive daily top-10 status is a purple marker. Entry is a 15m MACD slope trigger followed by 5m MACD slope confirmation.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
