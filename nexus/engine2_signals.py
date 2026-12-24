@@ -1043,7 +1043,7 @@ class EntryTradePlanner:
         self.client = client or KrakenPublicClient()
 
     def run(self, ranked: dict[str, Any]) -> dict[str, Any]:
-        candidates = ranked.get("selected_top_20") or []
+        candidates = ranked.get("selected_top_10") or []
         symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         if hasattr(self.client, "get_many_sequential"):
