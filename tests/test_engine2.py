@@ -355,7 +355,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                 "market_aligned_trend_and_directional_daily_top_10",
             )
 
-    def test_trend_leader_priority_rejects_range_or_late_daily_trends(self):
+    def test_range_or_late_daily_trends_are_rejected_from_the_shortlist(self):
         row = asset("PF_NOT_TRENDING", 9.0)
         row["daily_trend"].update({
             "direction": "bullish", "trend_stage": "persistent",
@@ -366,9 +366,9 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             "trend_stage": "strong_trend", "trend_score": 75.0,
         }
         result = self._run(context("bullish", {"PF_NOT_TRENDING": row}))
-        candidate = result["selected_top_20"][0]
-        self.assertTrue(candidate["daily_top_10_priority"])
-        self.assertFalse(candidate["trend_and_daily_top_10_priority"])
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_daily_trend_not_aligned_or_extended",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_engine2_sqzmom_histogram_matches_engine1_lazybear_calculation(self):
         candles = quarter_hour_candles()
