@@ -460,46 +460,47 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.send_report")
     @patch("telegram_controller.github_read_json")
-    def test_engine2_filter_report_shows_each_gate_and_zero_candidate_reason(self, read_json, send):
+    def test_engine2_filter_report_uses_current_admission_gates_and_level_diagnostics(self, read_json, send):
         read_json.return_value = {
             "generated_at": "2026-12-24T12:00:00+00:00",
             "btc_gate": {"active": True, "direction": "bullish"},
-            "universe_count": 3, "eligible_count": 1, "selected_count": 0,
+            "universe_count": 3, "eligible_count": 1, "selected_count": 1,
             "selection_diagnostics": {
                 "rejection_counts": {
-                    "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": 2,
+                    "no_recent_confirmed_base_pivot": 2,
                     "asset_hourly_rsi_signal_misaligned_or_unknown": 1,
-                    "asset_4h_trend_missing_or_misaligned": 1,
-                    "asset_daily_trend_not_aligned_or_extended": 1,
-                    "asset_1h_price_not_in_pullback_zone": 1,
+                    "daily_trend_not_healthy_or_not_aligned": 1,
+                    "pullback_base_or_initial_directional_response_not_confirmed": 1,
                 },
+                "support_box_count": 1, "resistance_box_count": 0,
+                "support_resistance_box_1h_count": 1,
                 "opportunity_quality_passed_count": 0,
                 "opportunity_quality_rejected_count": 1,
+                "selection_cap": 10, "persistent_quality_override_count": 1,
             },
             "per_asset": [
-                {"symbol": "PF_A", "asset_gate": {"rsi_1h": True,
-                 "fatigue_1h": True, "smc_break_15m_aligned": True,
-                 "trend_4h_aligned": True, "daily_trend_aligned": True, "pullback_1h": True}},
-                {"symbol": "PF_B", "asset_gate": {"rsi_1h": False,
-                 "fatigue_1h": True, "smc_break_15m_aligned": True,
-                 "trend_4h_aligned": False, "daily_trend_aligned": False, "pullback_1h": False}},
-                {"symbol": "PF_C", "asset_gate": {"rsi_1h": True,
-                 "fatigue_1h": False, "smc_break_15m_aligned": False,
-                 "trend_4h_aligned": True, "daily_trend_aligned": True, "pullback_1h": False}},
+                {"symbol": "PF_A", "asset_gate": {"daily_trend_healthy": True,
+                 "continuation_structure_1h": True, "rsi_1h": True, "fatigue_1h": True}},
+                {"symbol": "PF_B", "asset_gate": {"daily_trend_healthy": False,
+                 "continuation_structure_1h": False, "rsi_1h": True, "fatigue_1h": True}},
+                {"symbol": "PF_C", "asset_gate": {"daily_trend_healthy": True,
+                 "continuation_structure_1h": False, "rsi_1h": False, "fatigue_1h": False}},
             ],
         }
         send_engine2_filter_report()
         report = send.call_args.args[0]
-        self.assertNotIn("تریگر SQZMOM پانزده‌دقیقه‌ای", report)
-        self.assertIn("هم‌جهتی RSI یک‌ساعته: عبور 2 | رد 1", report)
-        self.assertIn("غیرمسدود بودن خستگی یک‌ساعته: عبور 2 | رد 1", report)
-        self.assertIn("هم‌جهتی آخرین شکست SMC پانزده‌دقیقه‌ای: عبور 2 | رد 1", report)
-        self.assertIn("روند تأییدشده چهار‌ساعته در جهت مجاز: عبور 2 | رد 1", report)
-        self.assertIn("روند روزانه سالم و هم‌جهت با بازار: عبور 2 | رد 1", report)
-        self.assertIn("قرارداشتن قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50: عبور 1 | رد 2", report)
-        self.assertIn("عبور از هر شش شرط انتخاب: 1", report)
-        self.assertIn("تعداد نهایی فهرست پس از ماندگاری نامزدها: 0", report)
-        self.assertIn("ممکن است یک ارز در چند مورد شمرده شود", report)
+        self.assertIn("روند روزانه سالم و هم‌جهت: عبور 2 | رد 1", report)
+        self.assertIn("ساختار اصلاح، کف/سقف و شروع برگشت در 1H: عبور 1 | رد 2", report)
+        self.assertIn("هم‌جهتی RSI یک‌ساعته با خط سیگنال: عبور 2 | رد 1", report)
+        self.assertIn("معلوم و غیرمسدود بودن خستگی یک‌ساعته: عبور 2 | رد 1", report)
+        self.assertIn("باکس حمایت شناسایی‌شده: 1", report)
+        self.assertIn("باکس مقاومت شناسایی‌شده: 0", report)
+        self.assertIn("شرط اجباری ورود به فهرست نیست", report)
+        self.assertIn("عبور از شروط اجباری انتخاب پیش از رتبه‌بندی: 1", report)
+        self.assertIn("کیفیت ساختاری (صرفاً تشخیصی، نه فیلتر حذف): 1", report)
+        self.assertIn("نامزدهای حفظ‌شده با قاعده ماندگاری: 1", report)
+        self.assertNotIn("SQZMOM", report)
+        self.assertNotIn("فرصت ۱۲ساعته", report)
         read_json.assert_called_once_with("data/engine2_filter_report.json")
 
     @patch("telegram_controller.send_report")
