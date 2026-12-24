@@ -1844,7 +1844,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC market permission requires four simultaneous checks: latest BTC 30m SMC breakout sets direction; latest BTC 15m SMC breakout matches it; BTC 1H directional fatigue is not blocking; and BTC 1H RSI/SMA9 aligns. Engine 2 scans only while all four pass. A new asset must pass four core admission checks: live price inside its permitted 15m support/resistance box; asset 1H trend aligned with BTC; a fresh asset SMC trigger in the latest three closed 15m candles; and the asset's latest valid 15m and 30m SMC breaks both aligned with the BTC window. The existing asset 1H RSI/SMA9 and fatigue guards remain mandatory. Retained candidates stay only while their original 15m box contains live price, both latest asset SMC breaks remain aligned, and 1H trend/RSI/fatigue controls remain valid; no fixed two-hour expiry applies. Rank only admitted assets by the unchanged 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas remain removed. Engine 3 keeps the existing simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored. Candidate lifetime follows Engine 2 list persistence.",
+        "policy": "BTC market permission requires exactly four simultaneous checks: latest BTC 30m SMC breakout sets direction; latest BTC 15m SMC breakout matches it; BTC 1H directional fatigue is not blocking; and BTC 1H RSI/SMA9 aligns. Engine 2 scans only while all four pass. After the BTC window opens, each asset must pass exactly four admission checks: live price inside its permitted 15m support/resistance box; asset 1H RSI/SMA9 aligned with the signal direction; asset 1H directional fatigue not blocking; and the latest valid asset 15m and 30m SMC breakouts both aligned with the BTC-permitted direction. A separate 1H trend-direction filter and the legacy standalone 15m trigger are diagnostic only and are not extra admission or persistence gates. Retained candidates stay only while those same four asset conditions remain valid; there is no fixed time expiry. Rank only admitted assets by the unchanged 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas remain removed. Engine 3 requires the simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored, followed by the asset 1H fatigue guard. Candidate lifetime follows Engine 2 list persistence.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
@@ -3028,9 +3028,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         )
         plan["live_price_in_level_entry_window"] = swing_box_status
         plan["swing_box_active"] = swing_box_status
-        # The displayed 1H level state is diagnostic; Engine 2 removes a candidate on exit from its original box,
-        # and the final signal gate independently rechecks the live quote against that same immutable box.
-        # All three current MACD slope checks passed in this cycle; no legacy
+        # The displayed level state is diagnostic; Engine 2 controls list membership using
+        # the original 15m box and the other three asset admission conditions.
+        # Engine 3's final asset-side control is only fresh 1H fatigue after the
+        # three simultaneous MACD slope checks; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto them.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
         plan["live_entry_confirmed"] = entry_confirmed_live
