@@ -222,11 +222,11 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
                 fresh, previous, context, "bullish", now_ms or self.now_ms,
             )
 
-    def test_candidate_expires_after_one_hour_even_if_structure_remains_qualified(self):
+    def test_candidate_is_retained_past_one_hour_when_pool_has_fewer_than_twenty(self):
         selected_at = (self.now - timedelta(hours=4)).isoformat()
         candidate = self.candidate(selected_at=selected_at)
-        expired = self.merge([candidate], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
-        self.assertEqual(expired, [])
+        retained = self.merge([candidate], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
+        self.assertEqual([x["symbol"] for x in retained], [candidate["symbol"]])
 
     def test_previous_candidate_is_not_retained_without_a_current_fresh_setup(self):
         legacy = self.candidate()
@@ -1205,21 +1205,21 @@ class AutomaticSignalGateTests(unittest.TestCase):
         value.update(updates)
         return value
 
-    def test_signal_requires_15m_trigger_then_5m_confirmation_and_live_market_price(self):
+    def test_signal_requires_5m_trigger_and_live_market_price(self):
         self.assertTrue(live_entry_confirmed(self.plan(), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(), None))
         self.assertTrue(live_entry_confirmed(self.plan(), 101.0))
 
-    def test_15m_is_mandatory_5m_is_mandatory_and_1m_is_informational(self):
+    def test_5m_is_the_only_macd_timeframe_gate(self):
         plan = self.plan()
         plan["15m_trigger"] = {"confirmed": False}
-        self.assertFalse(live_entry_confirmed(plan, 100.0), "15m_trigger")
+        self.assertTrue(live_entry_confirmed(plan, 100.0), "15m is informational")
         plan = self.plan()
         plan["5m_alignment"] = {"confirmed": False}
-        self.assertFalse(live_entry_confirmed(plan, 100.0), "5m_alignment")
+        self.assertFalse(live_entry_confirmed(plan, 100.0), "5m is mandatory")
         plan = self.plan()
         plan["1m_macd_alignment"] = {"confirmed": False}
-        self.assertTrue(live_entry_confirmed(plan, 100.0), "1m_macd_alignment")
+        self.assertTrue(live_entry_confirmed(plan, 100.0), "1m is informational")
 
     def test_live_price_stop_target_reward_risk_and_btc_are_not_additional_signal_gates(self):
         plan = self.plan(
@@ -2140,7 +2140,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(save.call_args.kwargs["compress"])
 
 
-    def test_signal_gate_requires_ordered_15m_and_5m_filters_not_entry_zone_touch(self):
+    def test_signal_gate_uses_5m_filter_not_entry_zone_touch(self):
         plan = {
             "status": "setup_ready",
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
@@ -2160,8 +2160,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(live_entry_confirmed(plan, 110.0))
         self.assertFalse(live_entry_confirmed(plan, None))
         plan["15m_trigger"]["sequence_passed"] = False
-        self.assertFalse(live_entry_confirmed(plan, 99.0))
-        plan["15m_trigger"]["sequence_passed"] = True
+        self.assertTrue(live_entry_confirmed(plan, 99.0))
         plan["5m_alignment"]["sequence_passed"] = False
         self.assertFalse(live_entry_confirmed(plan, 99.0))
         plan["5m_alignment"]["sequence_passed"] = True
