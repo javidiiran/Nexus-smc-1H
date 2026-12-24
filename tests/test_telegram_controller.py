@@ -662,7 +662,7 @@ class TelegramControllerTests(unittest.TestCase):
             "source_engine1_fresh": False,
             "btc_gate": {"active": True, "direction": "bullish"},
             "selected_count": 10,
-            "selected_top_10": engine2_candidates, "selected_top_20": engine2_candidates,
+            "selected_top_10": engine2_candidates, "selected_top_10": engine2_candidates, "selected_top_20": engine2_candidates,
             "active_candidates": engine2_candidates,
         }
         latest_engine1 = {
