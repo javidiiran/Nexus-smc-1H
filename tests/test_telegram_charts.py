@@ -49,6 +49,7 @@ class TelegramChartTests(unittest.TestCase):
                 candles(40, 99.0, 900),
                 level_range={"low": 99.0, "high": 101.0, "direction": "BUY"},
                 btc_candles_1h=candles(120, 65000.0),
+                btc_candles_30m=candles(480, 64000.0, 1800),
             )
         self.assertTrue(image_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
         image = Image.open(BytesIO(image_bytes))
@@ -85,6 +86,7 @@ class TelegramChartTests(unittest.TestCase):
             render_asset_chart(
                 "PF_TESTUSD", candles(480), candles(480, 98.0, 1800),
                 candles(120, 99.0, 900), btc_candles_1h=candles(480, 65000.0),
+                btc_candles_30m=candles(480, 64000.0, 1800),
             )
         self.assertEqual([len(call.args[0]) for call in trend_view.call_args_list], [20, 20])
         self.assertEqual([call.args[1] for call in trend_view.call_args_list], ["PF_XBTUSD", "PF_TESTUSD"])
