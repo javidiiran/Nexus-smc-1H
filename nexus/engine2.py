@@ -1601,7 +1601,7 @@ class TrendIntelligenceEngine:
             item for item in eligible
             if (item.get("opportunity") or {}).get("quality_passed") is True
         ]
-        selected = sorted(
+        ranked_eligible = sorted(
             eligible,
             key=lambda item: (
                 int(bool(item.get("daily_top_10_priority"))),
@@ -1613,10 +1613,11 @@ class TrendIntelligenceEngine:
                 float(item.get("quote_volume_24h") or 0.0),
             ),
             reverse=True,
-        )[:MAX_CANDIDATES]
-        for rank, item in enumerate(selected, 1):
+        )
+        for rank, item in enumerate(ranked_eligible, 1):
             item["rank"] = rank
             item["selection_priority"] = "daily_directional_top_10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
+        selected = ranked_eligible[:MAX_CANDIDATES]
 
         rejection_counts = {
             reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
@@ -1676,7 +1677,9 @@ class TrendIntelligenceEngine:
                 "trend_and_daily_top_10_count": sum(1 for x in eligible if x.get("trend_and_daily_top_10_priority")),
                 "selection_cap": MAX_CANDIDATES,
             },
-            "selected_top_10": selected, "selected_top_20": selected, "all_asset_evaluations": evaluations,
+            "selected_top_10": selected, "selected_top_20": selected,
+            "ranked_eligible_candidates": ranked_eligible,
+            "all_asset_evaluations": evaluations,
             "handoff_to_engine2_signal": {
                 "instruction": "There is no standalone Engine 3 process: Engine 2 continuously monitors its canonical top-20 list. Admission requires the 1H pullback-to-continuation structure, direction-aligned 1H RSI and non-blocked 1H fatigue while the BTC window is open. Daily directional top-10 candidates rank first; ADX/ER 1D and 6H rank the remainder. No 15M SQZMOM or daily/4H asset-trend admission gate is used. Signal entry is monitored with the original 5M formula. Search deadline is 1H, extended to 3H for daily top-10; if fewer than 20 qualify, time alone never removes them.",
                 "candidate_symbols": [x["symbol"] for x in selected],
