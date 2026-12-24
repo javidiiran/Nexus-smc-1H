@@ -846,6 +846,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "exit-from-engine3", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
             "swing_setup": dict(old_box),
+            "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:exit-event"}},
         }
         context = {
             "generated_at": now.isoformat(),
@@ -893,7 +894,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
-    def test_engine2_allows_reentry_after_a_new_1h_pivot_forms(
+    def test_engine2_allows_reentry_after_a_new_sqzmom_pivot_forms(
         self, fresh_check, supplement, engine_class, save, send
     ):
         now = datetime.now(timezone.utc)
@@ -908,6 +909,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         evaluation = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
             "eligible": True, "score": 90.0, "swing_setup": new_box,
+            "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:new-pivot"}},
         }
         context = {
             "generated_at": now.isoformat(),
@@ -2336,15 +2338,15 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         refresh.assert_called_once_with(closed, "token", "owner/repo")
         output.assert_called_once_with(False)
 
-    def test_live_monitor_prunes_candidate_without_a_valid_level_box(self):
+    def test_live_monitor_expires_candidate_after_one_hour_without_box_checks(self):
         now = datetime.now(timezone.utc)
         now_ms = int(now.timestamp() * 1000)
         candidate = {
-            "candidate_id": "expired-box",
+            "candidate_id": "expired-sqzmom",
             "symbol": "PF_EXPIREDUSD",
             "direction": "bullish",
-            "list_entered_at_ms": now_ms - 2 * 60 * 60 * 1000 - 1000,
-            "retention_expires_at_ms": now_ms - 1000,
+            "selected_at": (now - timedelta(hours=1, seconds=1)).isoformat(),
+            "selection_expires_at_ms": now_ms - 1000,
         }
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
@@ -2369,95 +2371,44 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         self.assertEqual(updated["selected_top_20"], [])
         self.assertEqual(updated["active_candidates"], [])
         self.assertEqual(updated["selected_count"], 0)
-        self.assertEqual(updated["removed_outside_level_box_or_asset_gate_count"], 1)
-        self.assertTrue(updated["live_asset_revalidation"]["market_fetch_skipped"])
+        self.assertEqual(updated["live_asset_revalidation"]["expired_count"], 1)
+        self.assertEqual(updated["live_asset_revalidation"]["policy"], "fixed_one_hour_from_selection; no support_resistance_box_revalidation")
         output.assert_called_once_with(False)
         ensure.assert_not_called()
 
-    def test_live_monitor_revalidates_with_current_kraken_price_and_15m_and_hourly_candles(self):
+    def test_live_monitor_keeps_selected_candidate_for_one_hour_without_asset_box_revalidation(self):
         now = datetime.now(timezone.utc)
         now_ms = int(now.timestamp() * 1000)
-        symbol = "PF_LIVEUSD"
         candidate = {
-            "candidate_id": "old-candidate-id",
-            "selection_origin": "persistent_incumbent",
-            "opportunity": {"quality_passed": False},
-            "symbol": symbol,
-            "direction": "bullish",
-            "daily_return_24h_pct": 1.5,
-            "change_6h_pct": 0.8,
-            "quote_volume_24h": 2_000_000,
-            "swing_setup": {
-                "qualified": True, "timeframe": "15m", "location": "15m_support",
-                "allowed_price_box_low": 99.5, "allowed_price_box_high": 100.5,
-                "atr": 1.0, "current_price": 100.0,
-                "level_position": {"eligible": True, "state": "inside_box"},
-            },
+            "candidate_id": "sqzmom-candidate",
+            "symbol": "PF_LIVEUSD", "direction": "bullish",
+            "selected_at": now.isoformat(),
+            "selection_expires_at_ms": now_ms + 30 * 60 * 1000,
         }
-        candles = [
-            {"time": now_ms - (100 - i) * 3600000, "open": 100.0,
-             "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
-            for i in range(100)
-        ]
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
             "generated_at": now.isoformat(),
             "source_engine1_generated_at": (now - timedelta(hours=2)).isoformat(),
             "source_engine1_fresh": False,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_20": [candidate],
-            "active_candidates": [candidate],
+            "selected_top_20": [candidate], "active_candidates": [candidate],
         }
-        candles15 = [
-            {"time": now_ms - (100 - i) * 15 * 60_000, "open": 100.0,
-             "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001,
-             "volume": 1000.0}
-            for i in range(100)
-        ]
         market = MagicMock()
-        candles30 = [
-            {"time": now_ms - 30 * 60_000 - (239 - i) * 30 * 60_000,
-             "open": 100.0, "high": 100.3, "low": 99.8,
-             "close": 100.0 + i * 0.001, "volume": 1000.0}
-            for i in range(240)
-        ]
-        market.get_many_1h.return_value = ({symbol: candles}, [])
-        market.get_many_15m.return_value = ({symbol: candles15}, [])
-        market.get_many_30m.return_value = ({symbol: candles30}, [])
         live = {"allowed": True, "btc_direction": "bullish"}
-        with patch.object(runner, "load_json", return_value=(document, None)) as load, \
-             patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
+        with patch.object(runner, "load_json", return_value=(document, None)), \
              patch.object(runner, "KrakenPublicClient", return_value=market), \
              patch.object(runner, "_btc_final_signal_gate", return_value=live), \
-             patch.object(runner, "_load_ticker_prices", return_value={symbol: 100.1}), \
-             patch.object(runner, "_rsi_signal_pair", return_value=(60.0, 50.0)), \
-             patch.object(runner, "evaluate_hourly_fatigue",
-                           return_value={"status": "healthy", "blocked": False}), \
-              patch("nexus.smc_breakout.latest_smc_breakout",
-                    return_value={"direction": "bullish", "event_id": "live-same-direction"}), \
              patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
              patch.object(runner, "_set_engine2_workflow_output") as output, \
              patch.object(runner, "_ensure_engine3_monitor") as ensure:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
-        load.assert_called_once_with(runner.ENGINE2_PATH, "token", "owner/repo", default={})
-        market.get_many_1h.assert_called_once_with([symbol], lookback_hours=240)
-        market.get_many_15m.assert_called_once_with([symbol], lookback_hours=72)
-        market.get_many_30m.assert_called_once_with([symbol], lookback_hours=240)
-        updated = save.call_args.args[1]
-        self.assertEqual(len(updated["selected_top_20"]), 1)
-        self.assertEqual(updated["selected_top_20"][0]["last_price"], 100.1)
-        self.assertEqual(updated["live_asset_revalidation"]["status"], "ok")
-        self.assertEqual(updated["live_asset_revalidation"]["retained"], 1)
-        self.assertEqual(
-            updated["live_asset_revalidation"]["retained_by_persistence_below_new_quality_floor"], 1
-        )
-        self.assertEqual(updated["selection_diagnostics"]["live_retained_count"], 1)
-        self.assertEqual(updated["newly_selected_count"], 0)
-        self.assertEqual(updated["retained_count"], 1)
-        self.assertEqual(updated["persistent_quality_override_count"], 1)
-        self.assertEqual(updated["filter_report_summary"]["selected_count"], 1)
-        self.assertEqual(updated["filter_report_summary"]["persistent_quality_override_count"], 1)
-        output.assert_not_called()
+        market.get_many_1h.assert_not_called()
+        market.get_many_15m.assert_not_called()
+        market.get_many_30m.assert_not_called()
+        save.assert_not_called()
+        refresh.assert_called_once()
+        output.assert_called_once_with(True)
         ensure.assert_called_once_with("token", "owner/repo")
 
     def test_live_btc_gate_closure_clears_list_and_refreshes_gray_button(self):
@@ -2492,27 +2443,33 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         refresh.assert_called_once_with(closed, "token", "owner/repo")
         output.assert_called_once_with(False)
 
-    def test_stale_live_handoff_fails_closed_without_market_scan(self):
-        now = datetime.now(timezone.utc).isoformat()
+    def test_one_hour_persistence_is_not_cut_short_by_engine1_snapshot_age(self):
+        now = datetime.now(timezone.utc)
+        now_ms = int(now.timestamp() * 1000)
+        candidate = {
+            "symbol": "PF_OLDUSD", "direction": "bearish",
+            "selected_at": now.isoformat(),
+            "selection_expires_at_ms": now_ms + 20 * 60 * 1000,
+        }
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "generated_at": now, "source_engine1_fresh": True,
+            "generated_at": now.isoformat(),
+            "source_engine1_generated_at": (now - timedelta(hours=2)).isoformat(),
+            "source_engine1_fresh": False,
             "btc_gate": {"active": True, "direction": "bearish"},
-            "selected_top_20": [{"symbol": "PF_OLDUSD"}],
+            "selected_top_20": [candidate], "active_candidates": [candidate],
         }
         with patch.object(runner, "load_json", return_value=(document, None)), \
-             patch.object(runner, "engine2_handoff_is_fresh", return_value=False), \
-             patch.object(runner, "KrakenPublicClient") as market, \
+             patch.object(runner, "KrakenPublicClient"), \
+             patch.object(runner, "_btc_final_signal_gate",
+                          return_value={"allowed": True, "btc_direction": "bearish"}), \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
              patch.object(runner, "_set_engine2_workflow_output") as output:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
-        market.assert_not_called()
-        closed = save.call_args.args[1]
-        self.assertEqual(closed["btc_gate"]["rejection_reasons"], ["engine2_handoff_stale"])
-        self.assertEqual(closed["selected_top_20"], [])
+        save.assert_not_called()
         refresh.assert_called_once()
-        output.assert_called_once_with(False)
+        output.assert_called_once_with(True)
 
 
 class Engine2MarketWindowPublicationTests(unittest.TestCase):
