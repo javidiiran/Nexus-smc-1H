@@ -474,7 +474,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     result: dict[str, Any] = {
         "symbol": candidate.get("symbol", "unknown"), "direction": direction, "side": side,
         "status": "no_setup", "entry_basis": "preserved_existing_setup_formula",
-        "trigger": "15m_macd_histogram_two_tip_slope",
+        "trigger": "5m_macd_histogram_two_tip_slope",
     }
     if side is None:
         result["reason"] = "Engine 2 did not provide a directional candidate."
@@ -614,7 +614,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "leverage_assumption": LEVERAGE, "recommended_leverage": LEVERAGE,
         "margin_loss_pct_at_recommended_leverage": margin_loss,
         "estimated_margin_loss_pct_at_10x": margin_loss,
-        "trigger": "15m_macd_histogram_two_tip_slope",
+        "trigger": "5m_macd_histogram_two_tip_slope",
         "15m_macd_two_tip_slope": trigger15.get("slope_pattern"),
         "5m_macd_two_tip_slope": align5.get("slope_pattern"),
         "1m_macd_two_tip_slope": macd1.get("slope_pattern"),
@@ -624,7 +624,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "five_minute_trend_confirmed": bool(align5["confirmed"]),
         "five_minute_volume_confirmed": bool((align5.get("checks") or {}).get("volume_participation")),
         "volume_confirmation_floor": trigger15.get("volume_confirmation_floor", 0.65),
-        "entry_confluence_score": int(trigger15.get("score") or 0) + int(align5.get("score") or 0),
+        "entry_confluence_score": int(align5.get("score") or 0),
         "entry_confluence_checks": {"15m": trigger15.get("checks") or {}, "5m": align5.get("checks") or {},
                                     "1m_macd": macd1.get("confirmed") is True},
         "swing_low_15m": min(float(x["low"]) for x in m15[-20:]),
@@ -1116,13 +1116,13 @@ class EntryTradePlanner:
             "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "ordered_15m_then_5m", "trend_validation_timeframe": "No legacy market or asset trend-definition filters in Engine 2; only the BTC 30m SMC breakout permission is retained.",
-                "reversal_confirmation": "simultaneous_latest_two_closed_histogram_tips_slope_only: BUY_upward; SELL_downward; zero_line_position_ignored; same_cycle_confirmation_required_in_15M_5M_1M; histogram_colors_ignored; candidate_lifetime_follows_engine2_persistence",
-                "smc_confirmation": "legacy_SMC_and_volume_entry_filters_removed_from_the_active_15M_5M_1M_confirmation_chain",
-                "entry_setups": ["15m_MACD_two_tip_slope", "5m_MACD_two_tip_slope", "1m_MACD_two_tip_slope"],
-                "entry_confluence_minimum": "All three current 15M, 5M and 1M MACD two-tip slopes must pass simultaneously, followed by the asset 1H fatigue guard; BTC 30m SMC breakout is the sole market-direction permission.",
+                "entry_timeframe": "5m_primary_trigger_with_15m_structural_stop_and_1h_targets", "trend_validation_timeframe": "No legacy market or asset trend-definition filters in Engine 2; only the BTC 30m SMC breakout permission is retained.",
+                "reversal_confirmation": "5M-only latest two closed MACD histogram tips slope: BUY_upward; SELL_downward; zero_line_position_ignored; no 15M or 1M trigger requirement; histogram_colors_ignored; same-cycle confirmation required",
+                "smc_confirmation": "15M candles are structural planning data only; no 15M SMC/SQZMOM signal trigger gate",
+                "entry_setups": ["5m_MACD_two_tip_slope"],
+                "entry_confluence_minimum": "The current 5M MACD two-tip slope must pass, followed by the asset 1H fatigue guard and BTC market permission; 15M and 1M MACD values are informational only.",
                 "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
-                "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
+                "planned_levels_policy": "Every candidate with sufficient closed 1H/15M structural data receives a provisional entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H targets; status remains waiting_confirmation until the 5M-only entry trigger passes.",
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
                 "entry_method": "provisional_15m_structural_entry_then_live_market_entry_after_confirmations",
                 "stop_method": "confirmed_15m_swing_low_or_high_with_0.25_ATR_buffer",
