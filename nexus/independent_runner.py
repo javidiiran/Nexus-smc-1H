@@ -1,8 +1,9 @@
 """Independent NEXUS Engine 1/2 processes.
 
-Engine 1 publishes market snapshots. Engine 2 selects the ten permitted-trend
-pullback candidates, refreshes the list, monitors ordered 15m/5m triggers and
-publishes final signals. No orders are sent.
+Engine 1 publishes market snapshots. Engine 2 selects and retains up to 20
+BTC-permitted 1H pullback-continuation candidates using 1H RSI and fatigue,
+then monitors the original 5M entry trigger and publishes final signals.
+No orders are sent.
 """
 from __future__ import annotations
 
