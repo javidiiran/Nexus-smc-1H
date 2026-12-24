@@ -1228,7 +1228,10 @@ def _merge_level_box_candidate_retention(
             age_ms = now_ms - int(selected_dt.timestamp() * 1000)
         except (TypeError, ValueError, OverflowError):
             selected_dt, age_ms, selected_at = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc), 0, now_iso
-        daily_top10 = bool(fresh.get("daily_top_10_priority"))
+        daily_top10 = bool(
+            fresh.get("daily_top_10_priority")
+            or (prior or {}).get("daily_top_10_priority")
+        )
         search_window_ms = (3 if daily_top10 else 1) * 60 * 60_000
         # A deadline rotates candidates only when the full top-20 pool exists.
         if age_ms < -5 * 60_000 or (
