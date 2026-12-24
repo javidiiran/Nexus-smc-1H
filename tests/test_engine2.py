@@ -35,9 +35,9 @@ def reversal_hourly_candles(direction="bullish"):
         else:
             row = {"open": 99.75, "high": 100.0, "low": 99.5, "close": 99.75}
         if i == 84 and direction == "bullish":
-            row = {"open": 99.8, "high": 100.0, "low": 99.5, "close": 99.7}
+            row = {"open": 99.8, "high": 100.0, "low": 99.5, "close": 99.9}
         elif i == 84 and direction == "bearish":
-            row = {"open": 100.2, "high": 100.5, "low": 100.0, "close": 100.3}
+            row = {"open": 100.2, "high": 100.5, "low": 100.0, "close": 100.1}
         elif direction == "bullish" and i in (85, 86, 87, 88, 89):
             rows_after = {
                 85: {"open": 99.8, "high": 100.0, "low": 99.75, "close": 99.9},
@@ -188,6 +188,22 @@ class HourlySupportResistanceBoxTests(unittest.TestCase):
         zone = _hourly_swing_zone(extended, "bullish")
         self.assertFalse(zone["qualified"])
         self.assertEqual(zone.get("reason"), "price_outside_allowed_level_box")
+
+
+    def test_hourly_box_helper_rejects_weak_ordinary_fluctuation_pivots(self):
+        weak = reversal_hourly_candles("bullish")
+        # Flatten the approach so the apparent low has no meaningful impulse into it.
+        for row in weak[80:84]:
+            row["high"] = 100.0
+            row["low"] = 99.95
+            row["open"] = 99.98
+            row["close"] = 99.97
+        result = _hourly_swing_zone({
+            **asset("PF_WEAK", price=99.9),
+            "discovery_1h_candles": weak,
+        }, "bullish", require_price_inside=False)
+        self.assertFalse(result["qualified"])
+        self.assertEqual(result["reason"], "no_recent_strong_rejection_pivot")
 
     def test_hourly_box_helper_fails_closed_when_hourly_candles_are_stale(self):
         stale = asset("PF_STALE", price=100.0)
