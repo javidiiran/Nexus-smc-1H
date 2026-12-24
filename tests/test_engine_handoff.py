@@ -49,6 +49,14 @@ class EngineHandoffTests(unittest.TestCase):
                          "close": 100.1, "volume": 1000.0}
                         for i in range(90)
                     ],
+                    "smc_15m_latest_breakout": {
+                        "status": "ok",
+                        "event": {"direction": item.get("direction", "bullish"), "event_id": "test-15m"},
+                    },
+                    "smc_30m_latest_breakout": {
+                        "status": "ok",
+                        "event": {"direction": item.get("direction", "bullish"), "event_id": "test-30m"},
+                    },
                 }
                 for symbol, item in symbols.items()
             },

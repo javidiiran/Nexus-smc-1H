@@ -779,9 +779,10 @@ class MarketIntelligenceEngine:
         btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(
             btc1, btc_scan_direction
         )
-        # BTC 30m SMC remains the market-permission source. Asset 15m SMC is
-        # the initial Engine 2 selection trigger; its 15m OHLCV also builds the
-        # immutable 15m support/resistance box. Asset trend/RSI/fatigue confirm on 1H.
+        # The BTC window uses the latest 15m/30m SMC breaks. Each candidate
+        # also carries its own latest 15m/30m SMC breaks; the recent 15m trigger
+        # remains a separate initial-admission requirement. 15m candles also
+        # build the immutable support/resistance box; 1H keeps trend/RSI/fatigue.
         from .smc_breakout import candles_from_rows, latest_smc_breakout, scan_smc_symbol, recent_smc_box_touch_events
         swing_scan_symbols = sorted(assets)
         candles15, fail15 = {}, []
@@ -796,6 +797,7 @@ class MarketIntelligenceEngine:
             if sym in fail15:
                 asset["discovery_15m_candles"] = []
                 asset["smc_15m_breakout"] = {"status": "fetch_error", "event": None}
+                asset["smc_15m_latest_breakout"] = {"status": "fetch_error", "timeframe": "15m", "event": None}
                 asset["smc_15m_box_touch_events_status"] = "fetch_error"
                 asset["smc_15m_box_touch_events"] = []
                 continue
@@ -805,11 +807,16 @@ class MarketIntelligenceEngine:
             asset["discovery_15m_candles"] = [dict(row) for row in c15[-480:]]
             smc_candles = candles_from_rows(c15, 15 * 60, now_ms)
             event = scan_smc_symbol(smc_candles, lookback=3)
+            latest_event = latest_smc_breakout(smc_candles)
             box_touches = recent_smc_box_touch_events(smc_candles, lookback_bars=4)
             asset["smc_15m_breakout"] = {
                 "status": "ok" if event else "no_recent_breakout",
                 "timeframe": "15m", "lookback_closed_candles": 3,
                 "event": event,
+            }
+            asset["smc_15m_latest_breakout"] = {
+                "status": "ok" if latest_event else "no_valid_breakout",
+                "timeframe": "15m", "event": latest_event,
             }
             asset["smc_15m_box_touch_events"] = box_touches
             asset["smc_15m_box_touch_events_status"] = "ok" if len(smc_candles) >= 202 else "insufficient_history"
@@ -819,12 +826,38 @@ class MarketIntelligenceEngine:
                 "smc_breakout": event,
             }
 
+        # Fetch 30m SMC for every candidate symbol (and BTC) so Engine 2 can
+        # require the latest valid 15m and 30m breaks to agree independently.
+        smc_30m_symbols = sorted(set(swing_scan_symbols) | {BTC_SYMBOL})
+        candles30, fail30 = {}, []
+        if smc_30m_symbols and hasattr(self.client, "get_many_30m"):
+            try:
+                candles30, fail30 = self.client.get_many_30m(smc_30m_symbols, lookback_hours=240)
+            except Exception:
+                fail30 = list(smc_30m_symbols)
+        else:
+            fail30 = list(smc_30m_symbols)
+        for sym, asset in assets.items():
+            if sym in fail30:
+                asset["discovery_30m_candles"] = []
+                asset["smc_30m_latest_breakout"] = {
+                    "status": "fetch_error", "timeframe": "30m", "event": None,
+                }
+                continue
+            c30_asset = _closed_candles(candles30.get(sym, []), 30 * 60, now_ms)
+            smc30_asset = candles_from_rows(c30_asset, 30 * 60, now_ms)
+            event30_asset = latest_smc_breakout(smc30_asset)
+            asset["discovery_30m_candles"] = [dict(row) for row in c30_asset[-480:]]
+            asset["smc_30m_latest_breakout"] = {
+                "status": "ok" if event30_asset else "no_valid_breakout",
+                "timeframe": "30m", "event": event30_asset,
+            }
+
         # BTC's latest valid 30m SMC breakout is the persistent market direction.
         btc_smc = {"status": "unavailable", "direction": None, "color": None, "event": None}
         try:
-            raw30, failed30 = self.client.get_many_30m([BTC_SYMBOL], lookback_hours=240)
-            if BTC_SYMBOL not in failed30:
-                c30 = _closed_candles(raw30.get(BTC_SYMBOL, []), 30 * 60, now_ms)
+            if BTC_SYMBOL not in fail30:
+                c30 = _closed_candles(candles30.get(BTC_SYMBOL, []), 30 * 60, now_ms)
                 smc30 = candles_from_rows(c30, 30 * 60, now_ms)
                 event30 = latest_smc_breakout(smc30)
                 if event30:
@@ -836,6 +869,8 @@ class MarketIntelligenceEngine:
                     }
                 else:
                     btc_smc["status"] = "no_valid_breakout"
+            else:
+                btc_smc["status"] = "fetch_error"
         except Exception as exc:
             btc_smc = {"status": "fetch_error", "direction": None, "color": None,
                        "event": None, "error": str(exc)}
@@ -946,9 +981,9 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Only scan while the complete live BTC permission is open: latest valid BTC 30m SMC breakout, aligned BTC 1H RSI versus its SMA9 signal, and no directional BTC 1H fatigue. Initial BUY/SELL admission requires live price inside a qualified 15m support/resistance box and a direction-aligned asset SMC breakout within the latest three closed 15m candles. The asset's 1H trend direction, 1H RSI/SMA9 and 1H fatigue must also align with the permitted direction. Rank only admitted assets by the unchanged uncalibrated 12h opportunity score, retaining the existing 1H structural target, range-capacity and reward/risk quality floor. Daily/6h mover quotas remain removed. Do not add a fixed candidate expiry: retain an admitted candidate while BTC permission, its original 15m box and the asset 1H trend/RSI/fatigue gates remain valid. Engine 3 keeps its existing entry filters, signal rules, and 15m/5m/1m MACD slope confirmations.",
+                    "instruction":"Only scan while the complete live BTC permission is open: the latest valid BTC 15m and 30m SMC breakouts must agree in direction, BTC 1H RSI must align with its SMA9 signal, and directional BTC 1H fatigue must not block. Initial BUY/SELL admission requires all four core conditions: live price inside the qualified 15m support/resistance box; asset 1H trend aligned with BTC; a fresh asset SMC trigger within the latest three closed 15m candles; and the asset's latest valid 15m and 30m SMC breakouts both aligned with the BTC window. Preserve the existing asset 1H RSI/SMA9 and 1H fatigue guards as additional mandatory controls. Rank only admitted assets by the unchanged uncalibrated 12h opportunity score, retaining the existing 1H structural target, range-capacity and reward/risk quality floor. Daily/6h mover quotas remain removed. Do not add a fixed candidate expiry: retain an admitted candidate while BTC permission, its original 15m box, both latest asset SMC directions, and the asset 1H trend/RSI/fatigue gates remain valid. Engine 3 keeps its existing entry filters, signal rules, and 15m/5m/1m MACD slope confirmations.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
-                "engine3":{"scope":"engine2_active_candidates","instruction":"For each active retained Engine 2 candidate, apply the asset directional hourly fatigue guard and BTC directional hourly fatigue guard; BTC direction itself remains the latest 30m SMC breakout in the current handoff. Require the ordered 15m, 5m and 1m MACD filters. After all three pass, rebuild the complete entry/SL/TP setup from fresh candles anchored to the current live price."}
+                "engine3":{"scope":"engine2_active_candidates","instruction":"For each active retained Engine 2 candidate, apply the asset directional hourly fatigue guard and BTC directional hourly fatigue guard; BTC direction in the current handoff is valid only when the latest BTC 15m and 30m SMC breakouts agree. Engine 2 has already required the candidate's latest 15m and 30m SMC breaks to agree with that direction. Require the ordered 15m, 5m and 1m MACD filters. After all three pass, rebuild the complete entry/SL/TP setup from fresh candles anchored to the current live price."}
             },
             "data_quality":{
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
