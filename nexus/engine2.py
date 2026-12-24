@@ -1344,11 +1344,23 @@ class TrendIntelligenceEngine:
                     asset_rsi < asset_rsi_signal if direction == "bearish" else False
                 )
             )
+            technical_rating = asset.get("technical_rating") or {}
+            technical_rating_1h = str(
+                ((technical_rating.get("ratings") or {}).get("1h") or "")
+            ).upper()
+            expected_technical_rating = (
+                "BULLISH" if direction == "bullish" else
+                "BEARISH" if direction == "bearish" else ""
+            )
+            technical_rating_1h_ok = bool(
+                gate_active and technical_rating.get("status") == "ok"
+                and technical_rating_1h == expected_technical_rating
+            )
             is_eligible = bool(
                 gate_active and hourly_data_fresh
                 and daily_trend_ok
                 and continuation_setup.get("qualified") is True
-                and asset_fatigue_ok and asset_rsi_ok
+                and asset_fatigue_ok and asset_rsi_ok and technical_rating_1h_ok
             )
             rejection_reasons = []
             if not gate_active:
@@ -1364,6 +1376,8 @@ class TrendIntelligenceEngine:
                     rejection_reasons.append("asset_hourly_fatigue_blocked_or_unknown")
                 if not asset_rsi_ok:
                     rejection_reasons.append("asset_hourly_rsi_signal_misaligned_or_unknown")
+                if not technical_rating_1h_ok:
+                    rejection_reasons.append("asset_hourly_technical_rating_misaligned_or_unknown")
             symbol = str(asset.get("symbol") or key).upper()
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
@@ -1405,6 +1419,12 @@ class TrendIntelligenceEngine:
                 "asset_1h_trend": {"status": "ok" if trend_1h in ("bullish", "bearish") else "unknown",
                                    "direction": trend_1h, "allowed": trend_1h_ok, "informational_only": True,
                                    "timeframe": "1h"},
+                "asset_1h_technical_rating": {
+                    "status": technical_rating.get("status", "unavailable"),
+                    "rating": technical_rating_1h or None,
+                    "expected": expected_technical_rating or None,
+                    "allowed": technical_rating_1h_ok, "timeframe": "1h",
+                },
                 "pullback_setup": pullback_setup,
                 "asset_latest_smc_breaks": {
                     "15m": {"status": smc_15m_latest.get("status"),
@@ -1421,6 +1441,7 @@ class TrendIntelligenceEngine:
                     "daily_trend_healthy": daily_trend_ok,
                     "continuation_structure_1h": continuation_setup.get("qualified") is True,
                     "rsi_1h": asset_rsi_ok, "fatigue_1h": asset_fatigue_ok,
+                    "technical_rating_1h": technical_rating_1h_ok,
                     "entry_trigger": "5m_signal_monitor_only",
                     "daily_adx_er": "weighted_ranking_only",
                     "passed": is_eligible,
@@ -1428,7 +1449,7 @@ class TrendIntelligenceEngine:
                 "daily_return_24h_pct": daily,
                 "last_price": price,
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
-                "technical_rating": asset.get("technical_rating") or {},
+                "technical_rating": technical_rating,
             }
             evaluations.append(item)
             if is_eligible:
