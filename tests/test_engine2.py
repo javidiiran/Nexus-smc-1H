@@ -531,7 +531,11 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         data["assets"]["PF_MISALIGNED_30M"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
         result = self._run(data)
         evaluation = result["all_asset_evaluations"][0]
-        self.assertTrue(evaluation["asset_gate"]["support_resistance_box_1h"])
+        self.assertTrue(evaluation["asset_gate"]["continuation_structure_1h"])
+        self.assertTrue(evaluation["asset_gate"]["directional_trigger_15m"])
+        self.assertTrue(evaluation["asset_gate"]["rsi_1h"])
+        self.assertTrue(evaluation["asset_gate"]["fatigue_1h"])
+        self.assertNotIn("support_resistance_box_1h", evaluation["asset_gate"])
         self.assertNotIn("smc_break_15m_aligned", evaluation["asset_gate"])
         self.assertNotIn("asset_latest_15m_smc_break_missing_or_misaligned",
                          evaluation["rejection_reasons"])
