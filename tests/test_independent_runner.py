@@ -2570,6 +2570,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         }
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
+            "selection_policy_version": runner.SELECTION_POLICY_VERSION,
             "generated_at": now.isoformat(),
             "source_engine1_generated_at": now.isoformat(),
             "source_engine1_fresh": True,
