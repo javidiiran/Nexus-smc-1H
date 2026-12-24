@@ -171,6 +171,17 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertTrue(result["selected_top_20"][0]["asset_gate"]["passed"])
         self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "15m")
 
+    def test_support_resistance_zone_does_not_change_opportunity_score(self):
+        sample = asset("PF_ZONEUSD")
+        outside = _nexus_12h_opportunity_score(
+            sample, "bullish", {"qualified": False, "zone_score": 0.0}, 1_000_000.0, 0.5,
+        )
+        inside = _nexus_12h_opportunity_score(
+            sample, "bullish", {"qualified": True, "zone_score": 100.0}, 1_000_000.0, 0.5,
+        )
+        self.assertEqual(outside["score"], inside["score"])
+        self.assertNotIn("1h_box_reaction", outside["components"])
+
     def test_support_resistance_box_is_not_an_asset_admission_gate(self):
         zone = valid_zone("bullish")
         zone["qualified"] = False
