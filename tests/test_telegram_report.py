@@ -179,7 +179,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertEqual(len(line), 6)
 
 
-    def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
+    def test_engine2_discovery_and_signal_reports_show_dots_not_indicator_breakdown(self):
         six_tf = {"PF_TESTUSD": {
             tf: {"status": "ok", "direction": "صعودی", "macd_direction": "صعودی",
                  "macd_line": 1.2, "signal_line": 1.0, "rsi14": 61}
@@ -218,7 +218,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
-    def test_entry_report_starts_with_per_coin_15m_5m_1m_filter_pass_counts(self):
+    def test_entry_report_shows_ordered_15m_trigger_and_5m_final_confirmation(self):
         report = build_entry_report({
             "candidate_count": 2, "setup_ready_count": 0,
             "waiting_confirmation_count": 2,
@@ -226,26 +226,24 @@ class TelegramReportTests(unittest.TestCase):
                 {"symbol": "PF_FIRSTUSD", "direction": "bullish",
                  "status": "waiting_confirmation",
                  "15m_trigger": {"confirmed": True},
-                 "5m_alignment": {"confirmed": False},
-                 "1m_macd_alignment": {"confirmed": True}},
+                 "5m_alignment": {"confirmed": False}},
                 {"symbol": "PF_SECONDUSD", "direction": "bearish",
                  "status": "waiting_confirmation",
                  "15m_trigger": {"confirmed": False},
-                 "5m_alignment": {"confirmed": False},
-                 "1m_macd_alignment": {"confirmed": False}},
+                 "5m_alignment": {"confirmed": False}},
             ],
         }, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("PF_FIRSTUSD", report)
-        self.assertIn("فیلترها: ۱۵M ✓ | ۵M ✗ | ۱M ✓ | عبور 2/3", report)
+        self.assertIn("تریگر ۱۵M: ✓ | تأیید نهایی ۵M: ✗ در انتظار", report)
         self.assertIn("PF_SECONDUSD", report)
-        self.assertIn("فیلترها: ۱۵M ✗ | ۵M ✗ | ۱M ✗ | عبور 0/3", report)
-        self.assertLess(report.index("PF_FIRSTUSD"), report.index("فیلترها: ۱۵M ✓"))
-        self.assertLess(report.index("فیلترها: ۱۵M ✓"), report.index("PF_SECONDUSD"))
-        self.assertLess(report.index("🎯 NEXUS FUTURES | موتور سوم"),
-                        report.index("خلاصه عبور فیلترهای ورود هر ارز"))
-        self.assertLess(report.index("خلاصه عبور فیلترهای ورود هر ارز"),
+        self.assertIn("تریگر ۱۵M: ✗ | تأیید نهایی ۵M: ✗ در انتظار", report)
+        self.assertLess(report.index("PF_FIRSTUSD"), report.index("تریگر ۱۵M: ✓"))
+        self.assertLess(report.index("تریگر ۱۵M: ✓"), report.index("PF_SECONDUSD"))
+        self.assertLess(report.index("🎯 NEXUS FUTURES | موتور دوم"),
+                        report.index("وضعیت تریگر ۱۵ دقیقه و تأیید نهایی ۵ دقیقه هر ارز"))
+        self.assertLess(report.index("وضعیت تریگر ۱۵ دقیقه و تأیید نهایی ۵ دقیقه هر ارز"),
                         report.index("نامزدهای بررسی‌شده"))
-        self.assertLess(report.index("خلاصه عبور فیلترهای ورود هر ارز"),
+        self.assertLess(report.index("وضعیت تریگر ۱۵ دقیقه و تأیید نهایی ۵ دقیقه هر ارز"),
                         report.index("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز"))
 
     def test_compact_entry_report_has_asset_row_and_only_filter_states_per_asset(self):
@@ -302,7 +300,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("حد ضرر ۱۵M یا هدف ساختاری ۱H معتبر نیست", report)
         self.assertIn("هدف ساختاری", report)
 
-    def test_engine3_reports_missing_structural_target_as_wait_state(self):
+    def test_engine2_signal_reports_missing_structural_target_as_wait_state(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
             "waiting_confirmation_count": 1, "plans": [{
                 "symbol": "PF_TARGETUSD", "side": "long", "direction": "bullish",
