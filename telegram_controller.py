@@ -199,7 +199,7 @@ def send_asset_chart_photos(
 
 def _report_asset_symbols(text: str) -> list[str]:
     """Find every Kraken futures symbol named in a report, including BTC and gold aliases."""
-    symbols = re.findall(r"\\bPF_[A-Z0-9]{2,24}\\b", str(text or "").upper())
+    symbols = re.findall(r"\bPF_[A-Z0-9]{2,24}\b", str(text or "").upper())
     upper = str(text or "").upper()
     if "BTC" in upper or "بیت‌کوین" in upper or "بیت کوین" in upper:
         symbols.append("PF_XBTUSD")
@@ -236,9 +236,9 @@ def send_report(text: str, include_menu: bool = True, reply_markup: dict[str, An
     chunks = []
     remaining = text
     while len(remaining) > 3800:
-        split = remaining.rfind("\\n\\n", 0, 3800)
+        split = remaining.rfind("\n\n", 0, 3800)
         if split < 1000:
-            split = remaining.rfind("\\n", 0, 3800)
+            split = remaining.rfind("\n", 0, 3800)
         if split < 1:
             split = 3800
         chunks.append(remaining[:split])
