@@ -174,7 +174,7 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
         self.assertEqual(len(retained), 1)
         self.assertEqual(expired, [])
 
-    def test_legacy_box_selected_candidate_is_not_migrated_into_sqzmom_list(self):
+    def test_previous_candidate_is_retained_without_sqzmom_metadata(self):
         legacy = self.candidate()
         legacy.pop("selection_policy_version", None)
         legacy.pop("asset_gate", None)
@@ -182,7 +182,7 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
             retained = _merge_level_box_candidate_retention(
                 [], [legacy], {"assets": {}}, "bullish", self.now_ms + 5 * 60 * 1000,
             )
-        self.assertEqual(retained, [])
+        self.assertEqual(len(retained), 1)
 
     def test_support_resistance_box_is_not_required_for_one_hour_retention(self):
         candidate = self.candidate()
@@ -207,7 +207,7 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
         self.assertEqual(selected[0]["selection_expires_at_ms"], candidate["selection_expires_at_ms"])
         self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
 
-    def test_new_sqzmom_event_reselects_immediately_and_restarts_one_hour(self):
+    def test_new_sqzmom_event_does_not_reselect_or_restart_one_hour(self):
         old = self.candidate(event_id="pivot-old")
         fresh = self.candidate(event_id="pivot-new")
         later_ms = self.now_ms + 20 * 60 * 1000
@@ -216,9 +216,9 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
                 [fresh], [old], {"assets": {}}, "bullish", later_ms,
             )
         self.assertEqual(len(selected), 1)
-        self.assertEqual(selected[0]["selection_origin"], "new_sqzmom_trigger")
-        self.assertEqual(selected[0]["selection_expires_at_ms"], later_ms + 60 * 60 * 1000)
-        self.assertNotEqual(selected[0]["candidate_id"], old.get("candidate_id"))
+        self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
+        self.assertEqual(selected[0]["selection_expires_at_ms"], old["selection_expires_at_ms"])
+        self.assertEqual(selected[0]["selected_at"], old["selected_at"])
 
     def test_daily_directional_top_ten_precedes_opportunity_score(self):
         daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0)
@@ -2398,7 +2398,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         output.assert_called_once_with(False)
         ensure.assert_not_called()
 
-    def test_live_monitor_removes_legacy_box_candidate_after_sqzmom_migration(self):
+    def test_live_monitor_keeps_unexpired_candidate_without_sqzmom_metadata(self):
         now = datetime.now(timezone.utc)
         now_ms = int(now.timestamp() * 1000)
         candidate = {
@@ -2424,9 +2424,9 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
              patch.object(runner, "_set_engine2_workflow_output") as output:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
         updated = save.call_args.args[1]
-        self.assertEqual(updated["selected_top_20"], [])
-        self.assertEqual(updated["live_asset_revalidation"]["legacy_box_candidate_count"], 1)
-        output.assert_called_once_with(False)
+        self.assertEqual([x["symbol"] for x in updated["selected_top_20"]], ["PF_LEGACYUSD"])
+        self.assertEqual(updated["live_asset_revalidation"]["expired_count"], 0)
+        output.assert_called_once_with(True)
 
     def test_live_monitor_keeps_selected_candidate_for_one_hour_without_asset_box_revalidation(self):
         now = datetime.now(timezone.utc)
