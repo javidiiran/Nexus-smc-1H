@@ -832,7 +832,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
-    def test_engine2_propagates_engine3_live_swing_box_exit_block(
+    def test_engine2_reselects_after_a_new_sqzmom_event_despite_old_engine3_resolution(
         self, fresh_check, supplement, engine_class, save, send
     ):
         now = datetime.now(timezone.utc)
@@ -845,8 +845,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         candidate = {
             "candidate_id": "exit-from-engine3", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
-            "swing_setup": dict(old_box),
-            "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:exit-event"}},
+            "eligible": True, "swing_setup": dict(old_box),
+            "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:new-event"}},
         }
         context = {
             "generated_at": now.isoformat(),
@@ -868,7 +868,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
         engine_class.return_value.run.return_value = raw_result
-        previous = {"btc_hourly_direction": "bullish", "active_candidates": [candidate],
+        previous_candidate = dict(candidate)
+        previous_candidate["discovery_setup"] = {"trigger_15m": {"event_id": "sqzmom15:old-event"}}
+        previous = {"btc_hourly_direction": "bullish", "active_candidates": [previous_candidate],
                     "resolved_blocks": {}}
         engine3_state = {"resolved_candidates": {
             "exit-from-engine3": {
