@@ -1394,7 +1394,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "asset_market": {**snapshot, "symbol": "PF_TESTUSD"},
         }
         message = _signal_message(event)
-        self.assertIn("🟢 PF_TESTUSD | خستگی ۱H: نامشخص | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", message)
+        self.assertIn("🟢 PF_TESTUSD | خستگی ۱H: 42/100 (احتیاط/خارج از فهرست) | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", message)
         self.assertNotIn("امتیاز:", message)
         self.assertNotIn("81.5/100", message)
         self.assertIn("🟢🟡🔴", message)
