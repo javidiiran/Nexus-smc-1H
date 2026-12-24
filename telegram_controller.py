@@ -702,6 +702,7 @@ def send_engine2_filter_report() -> None:
         ("fatigue_1h", "غیرمسدود بودن خستگی یک‌ساعته"),
         ("smc_break_15m_aligned", "هم‌جهتی آخرین شکست SMC پانزده‌دقیقه‌ای"),
         ("trend_4h_aligned", "روند تأییدشده چهار‌ساعته در جهت مجاز"),
+        ("daily_trend_aligned", "روند روزانه سالم و هم‌جهت با بازار"),
         ("pullback_1h", "قرارداشتن قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50"),
     ]
     for field, label in gate_fields:
@@ -720,6 +721,7 @@ def send_engine2_filter_report() -> None:
             "asset_hourly_fatigue_blocked_or_unknown": "خستگی یک‌ساعته مسدود/نامشخص",
             "asset_latest_15m_smc_break_missing_or_misaligned": "شکست SMC پانزده‌دقیقه‌ای هم‌جهت نیست یا موجود نیست",
             "asset_4h_trend_missing_or_misaligned": "روند چهار‌ساعته در جهت مجاز تأیید نشده است",
+            "asset_daily_trend_not_aligned_or_extended": "روند روزانه هم‌جهت نیست، رنج یا بیش‌ازحد امتداد یافته است",
             "asset_1h_price_not_in_pullback_zone": "قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 نیست",
             "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": "نبود الگوی برگشت معتبر SQZMOM در پنج کندل بسته",
             "insufficient_sqzmom_history_or_direction": "تاریخچه SQZMOM یا جهت کافی نیست",
@@ -733,7 +735,7 @@ def send_engine2_filter_report() -> None:
 
     lines.extend([
         "",
-        f"عبور از هر پنج شرط انتخاب: {report.get('eligible_count', diagnostics.get('eligible_count', 0))}",
+        f"عبور از هر شش شرط انتخاب: {report.get('eligible_count', diagnostics.get('eligible_count', 0))}",
         f"ردشده در کنترل کیفیت فرصت ۱۲ساعته: {diagnostics.get('opportunity_quality_rejected_count', 0)}",
         f"عبور از کنترل کیفیت فرصت ۱۲ساعته: {diagnostics.get('opportunity_quality_passed_count', 0)}",
         f"تعداد نهایی فهرست پس از ماندگاری نامزدها: {report.get('selected_count', 0)}",
@@ -1118,7 +1120,7 @@ def send_entry_points_report() -> None:
             )
         if not _fresh_engine2_handoff(engine2_document):
             warnings.append("⚠️ منبع موتور اول/دوم قدیمی است؛ برنامه‌ها برای مشاهده نمایش داده می‌شوند و تا دریافت داده تازه نباید مبنای ورود باشند.")
-        engine2_candidates = engine2_document.get("selected_top_20") or []
+        engine2_candidates = engine2_document.get("selected_top_10") or engine2_document.get("selected_top_20") or []
         identity = lambda items: [
             (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
              str(item.get("direction") or "")) for item in items
@@ -1425,7 +1427,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست بازانتخاب کامل فهرست ۱۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، پنجره زنده BTC را کنترل می‌کند. هر ارز باید RSI یک‌ساعته و خستگی یک‌ساعته هم‌جهت/مجاز، شکست SMC پانزده‌دقیقه‌ای هم‌جهت، روند چهار‌ساعته هم‌جهت و قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 داشته باشد. ارزهای دارای روند روزانه و چهار‌ساعته تأییدشده که در ده ارز برتر روزانه در جهت مجاز بازار هستند، اولویت بالاتری می‌گیرند. موتور دوم فهرست را به‌روز می‌کند و هر ۳۰ ثانیه تأیید کندل بسته‌شده پنج‌دقیقه را بررسی می‌کند؛ با تأیید MACD پنج‌دقیقه و عبور از کنترل‌های نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. موتور دوم مستقل وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
+                "text": "🔄 درخواست بازانتخاب کامل فهرست ۱۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، پنجره زنده BTC را کنترل می‌کند. هر ارز باید RSI یک‌ساعته و خستگی یک‌ساعته هم‌جهت/مجاز، شکست SMC پانزده‌دقیقه‌ای هم‌جهت، روند چهار‌ساعته هم‌جهت و قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 داشته باشد. ارزهای دارای روند روزانه و چهار‌ساعته تأییدشده که در ده ارز برتر روزانه در جهت مجاز بازار هستند، اولویت بالاتری می‌گیرند. موتور دوم فهرست ده‌تایی را به‌روز می‌کند و هر ۳۰ ثانیه ابتدا تریگر MACD پانزده‌دقیقه و سپس تأیید نهایی MACD پنج‌دقیقه را بررسی می‌کند؛ با عبور هر دو مرحله و عبور از کنترل‌های نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. موتور دوم مستقل وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
@@ -1474,7 +1476,7 @@ def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
-        [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top20"}],
+        [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top10"}],
         [{"text": "🔎 گزارش فیلترهای موتور دوم", "callback_data": "engine2_filter_report"}],
         [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن بازار / انتخاب مجدد ۱۰ ارز", "callback_data": "full_scan"}],
