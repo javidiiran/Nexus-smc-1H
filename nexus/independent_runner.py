@@ -1252,7 +1252,7 @@ def _merge_level_box_candidate_retention(
         item["selection_origin"] = "persistent_incumbent" if prior else "new_selection"
         item["retained"] = bool(prior)
         item["retention_policy"] = "retain_while_1h_structure_rsi_fatigue_and_btc_window_valid; 1h_or_3h_signal_deadline_rotates_only_when_20_qualified_candidates_exist"
-        item["signal_search_window_minutes"] = 180 if daily_top10 else 60
+        item["signal_search_window_minutes"] = search_window_ms // 60_000
         item["selection_policy_version"] = "1h_pullback_rsi_fatigue_adx_er_top20_1h_3h_v2"
         item["btc_direction"] = direction
         item["selection_priority"] = "daily_directional_top10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
