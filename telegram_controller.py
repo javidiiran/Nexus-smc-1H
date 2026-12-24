@@ -771,15 +771,16 @@ def send_top20_candidates() -> None:
     for item in candidates:
         lines.append(format_asset_summary(item))
     chart_symbols = ["PF_XAUTUSD"] + [str(item.get("symbol") or "").upper() for item in candidates if item.get("symbol")]
-    send_report("\n".join(lines), include_menu=False)
-    # Controls belong to the final report part, not the text preceding the BTC chart.
-    combined_markup = {
+    # Keep every asset button attached to this report's final Telegram message.
+    # Later reports are sent as new messages and must never replace this keyboard.
+    report_markup = {
         "inline_keyboard": asset_buttons(chart_symbols)["inline_keyboard"] + keyboard()["inline_keyboard"]
     }
-    # BTC stays visible in every list; other charts are fetched only after a coin button is pressed.
+    send_report("\n".join(lines), include_menu=False, reply_markup=report_markup)
+    # BTC chart controls are a separate follow-up; they do not own or replace this report's buttons.
     send_asset_chart_photos(
         ["PF_XBTUSD"], "لیست ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست SMC نیم‌ساعته",
-        include_menu=False, reply_markup=combined_markup,
+        include_menu=False, reply_markup=keyboard(),
     )
 
 
@@ -1060,13 +1061,15 @@ def send_entry_points_report() -> None:
     if warnings:
         prefix += "\n".join(warnings) + "\n"
     symbols = ["PF_XAUTUSD"] + [str(p.get("symbol") or "").upper() for p in plans if p.get("symbol")]
-    send_report(prefix + "\n" + report, include_menu=False)
-    combined_markup = {
+    # Attach the coin-name buttons directly to this report's final message so
+    # subsequent reports cannot overwrite or detach the original keyboard.
+    report_markup = {
         "inline_keyboard": asset_buttons(symbols)["inline_keyboard"] + keyboard()["inline_keyboard"]
     }
+    send_report(prefix + "\n" + report, include_menu=False, reply_markup=report_markup)
     send_asset_chart_photos(
         ["PF_XBTUSD"], "نقطه ورود ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست نیم‌ساعته",
-        include_menu=False, reply_markup=combined_markup,
+        include_menu=False, reply_markup=keyboard(),
     )
 
 
