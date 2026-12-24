@@ -40,7 +40,7 @@ class TelegramControllerTests(unittest.TestCase):
             send_top10_candidates()
         self.assertIn("PF_OLDUSD", send.call_args.args[0])
         self.assertNotIn("پنجرهٔ سه‌ساعته", send.call_args.args[0])
-        charts.assert_called_once()
+        charts.assert_not_called()
 
     def test_manual_entry_report_does_not_require_model_b_1h_to_match_smc_permission(self):
         status = {
@@ -516,6 +516,9 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("اسکن ارزها انجام نشده", report)
         self.assertIn("RSI یک‌ساعته BTC با خط سیگنال هم‌جهت نیست", report)
 
+    @patch("telegram_controller.send_asset_chart_photos")
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.github_get")
     def test_top10_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send, charts):
         import base64
         import json
@@ -627,14 +630,14 @@ class TelegramControllerTests(unittest.TestCase):
                  "30m": "NEUTRAL", "1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"},
              "hourly": {"return_1h_pct": 1.0}, "daily_return_24h_pct": 5.0,
              "live_price": 101.0, "live_price_inside_entry_zone": True}
-            for i in range(20)
+            for i in range(10)
         ]
         status = {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": stamp, "source_engine2_generated_at": stamp,
             "source_engine1_generated_at": stamp,
             "candidate_count": 10, "setup_ready_count": 0,
-            "waiting_confirmation_count": 20, "btc_gate": {
+            "waiting_confirmation_count": 10, "btc_gate": {
                 "active": True, "direction": "bullish",
                 "direction_window": {
                     "active": True, "direction": "bullish",
@@ -658,8 +661,8 @@ class TelegramControllerTests(unittest.TestCase):
             "source_engine1_generated_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
             "source_engine1_fresh": False,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_count": 20,
-            "selected_top_20": engine2_candidates,
+            "selected_count": 10,
+            "selected_top_10": engine2_candidates, "selected_top_20": engine2_candidates,
             "active_candidates": engine2_candidates,
         }
         latest_engine1 = {
