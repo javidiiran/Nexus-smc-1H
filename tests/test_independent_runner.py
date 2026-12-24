@@ -2203,9 +2203,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(send.call_args.kwargs["include_menu"])
         self.assertGreaterEqual(save.call_count, 2)
         self.assertEqual(save.call_args_list[0].args[0], runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH)
-        self.assertEqual(save.call_args_list[0].args[1]["events"][0]["delivery_status"], "sending")
+        self.assertIn("Claim NEXUS signal delivery before Telegram send", save.call_args_list[0].args[4])
         self.assertTrue(all(call.kwargs["compress"] for call in save.call_args_list))
 
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", side_effect=TimeoutError("response timed out"))
+    def test_uncertain_telegram_send_is_not_retried(self, send, save):
+        events = [{
+            "delivery_status": "pending",
+            "signal_id": "signal-uncertain",
+            "symbol": "PF_TESTUSD",
+            "direction": "bullish",
+            "signal_at": "2026-12-24T12:00:00+00:00",
+        }]
+        _deliver_pending_signal_events(events, "token", "owner/repo")
+        self.assertEqual(events[0]["delivery_status"], "delivery_unknown")
+        _deliver_pending_signal_events(events, "token", "owner/repo")
+        send.assert_called_once()
 
     def test_signal_gate_uses_5m_filter_not_entry_zone_touch(self):
         plan = {
