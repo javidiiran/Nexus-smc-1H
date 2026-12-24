@@ -328,64 +328,60 @@ def _hourly_swing_zone(
     window = candles[-168:]
     side = "low" if direction == "bullish" else "high"
     candidates, rejected = [], []
-    for i in range(4, len(window) - 3):
+    for i in range(8, len(window) - 2):
         pivot_candle = window[i]
         pivot = float(pivot_candle[side])
-        before = window[i - 4:i]
-        after = window[i + 1:i + 4]
+        before = window[max(0, i - 8):i]
+        after = window[i + 1:min(len(window), i + 7)]
+        if len(before) < 4 or len(after) < 2:
+            continue
         candle_range = max(float(pivot_candle["high"]) - float(pivot_candle["low"]), 1e-12)
         if direction == "bullish":
-            is_pivot = (
-                pivot <= min(float(row["low"]) for row in before)
-                and pivot < min(float(row["low"]) for row in after)
-            )
-            approach_atr = (max(float(row["high"]) for row in before) - pivot) / atr
+            prior_extreme = max(float(row["high"]) for row in before)
+            post_extreme = min(float(row["low"]) for row in after)
+            is_pivot = pivot <= min(float(row["low"]) for row in before) and pivot <= post_extreme + 0.08 * atr
+            approach_atr = (prior_extreme - pivot) / atr
             reaction_atr = (max(float(row["high"]) for row in after) - pivot) / atr
-            reaction_threshold = pivot + 0.55 * atr
+            reaction_threshold = pivot + 0.35 * atr
             rejection_wick = min(float(pivot_candle["open"]), float(pivot_candle["close"])) - pivot
             close_location = (float(pivot_candle["close"]) - pivot) / candle_range
             reaction_bars = next(
                 (offset for offset, row in enumerate(after, start=1)
-                 if float(row["close"]) >= reaction_threshold
-                 and float(row["close"]) > float(row["open"])), None,
+                 if float(row["close"]) >= reaction_threshold), None,
             )
             location = "1h_support"
-            zone_low = pivot - 0.12 * atr
-            zone_high = pivot + max(0.35 * atr, min(0.55 * atr, 0.004 * price))
+            zone_low = pivot - 0.22 * atr
+            zone_high = pivot + max(0.30 * atr, min(0.65 * atr, 0.005 * price))
         else:
-            is_pivot = (
-                pivot >= max(float(row["high"]) for row in before)
-                and pivot > max(float(row["high"]) for row in after)
-            )
-            approach_atr = (pivot - min(float(row["low"]) for row in before)) / atr
+            prior_extreme = min(float(row["low"]) for row in before)
+            post_extreme = max(float(row["high"]) for row in after)
+            is_pivot = pivot >= max(float(row["high"]) for row in before) and pivot >= post_extreme - 0.08 * atr
+            approach_atr = (pivot - prior_extreme) / atr
             reaction_atr = (pivot - min(float(row["low"]) for row in after)) / atr
-            reaction_threshold = pivot - 0.55 * atr
+            reaction_threshold = pivot - 0.35 * atr
             rejection_wick = pivot - max(float(pivot_candle["open"]), float(pivot_candle["close"]))
             close_location = (pivot - float(pivot_candle["close"])) / candle_range
             reaction_bars = next(
                 (offset for offset, row in enumerate(after, start=1)
-                 if float(row["close"]) <= reaction_threshold
-                 and float(row["close"]) < float(row["open"])), None,
+                 if float(row["close"]) <= reaction_threshold), None,
             )
             location = "1h_resistance"
-            zone_low = pivot - max(0.35 * atr, min(0.55 * atr, 0.004 * price))
-            zone_high = pivot + 0.12 * atr
+            zone_low = pivot - max(0.30 * atr, min(0.65 * atr, 0.005 * price))
+            zone_high = pivot + 0.22 * atr
 
         if not is_pivot:
             continue
         age = len(window) - 1 - i
-        if age > 72:
+        if age > 96:
             continue
         rejection_wick_atr = rejection_wick / atr
-        # Reject ordinary fluctuations: require a substantial move into the
-        # extreme, a visible rejection wick/close, and a decisive follow-through.
-        if (
-            approach_atr < 0.75
-            or reaction_atr < 0.75
-            or reaction_bars is None
-            or rejection_wick_atr < 0.20
-            or close_location < 0.55
-        ):
+        # Accept rounded/stepped reversals: the level is a reaction area,
+        # not a single candle that must print a long rejection wick.
+        has_reaction = reaction_bars is not None or reaction_atr >= 0.65
+        has_rejection_evidence = (
+            rejection_wick_atr >= 0.10 or close_location >= 0.40 or reaction_atr >= 0.90
+        )
+        if approach_atr < 0.35 or reaction_atr < 0.35 or not has_reaction or not has_rejection_evidence:
             continue
         invalidated = (
             any(float(row["close"]) < zone_low - 0.20 * atr for row in window[i + 1:])
@@ -404,7 +400,7 @@ def _hourly_swing_zone(
         strength_score = 35.0 * _clamp(reversal_strength / 1.8)
         reaction_score = 25.0 * _clamp(reaction_atr / 2.2)
         speed_score = 20.0 * _clamp((4.0 - reaction_bars) / 3.0)
-        freshness_score = 20.0 * _clamp(1.0 - age / 72.0)
+        freshness_score = 20.0 * _clamp(1.0 - age / 96.0)
         structural_score = min(100.0, strength_score + reaction_score + speed_score + freshness_score)
         score = min(100.0, structural_score + float(position.get("proximity_score") or 0.0))
         if score < 30.0:
@@ -414,7 +410,7 @@ def _hourly_swing_zone(
             "zone_low": zone_low, "zone_high": zone_high,
             "box_center": (zone_low + zone_high) / 2.0, "level": pivot,
             "pivot_price": pivot, "pivot_candle_time": pivot_candle.get("time"),
-            "pivot_shape": "fast_v_reversal" if direction == "bullish" else "fast_inverted_v_reversal",
+            "pivot_shape": "reaction_area_reversal",
             "age_bars": age, "age_hours": age, "age_minutes": age * 60,
             "distance_atr": position.get("distance_atr"),
             "center_distance_atr": position.get("center_distance_atr"),
@@ -427,7 +423,7 @@ def _hourly_swing_zone(
             "reversal_speed_bars": reaction_bars,
             "reversal_strength_atr": round(reversal_strength, 4),
             "zone_score": round(score, 2),
-            "selection_score": round(score + 5.0 * _clamp(1.0 - age / 72.0), 3),
+            "selection_score": round(score + 5.0 * _clamp(1.0 - age / 96.0), 3),
             "price_position": position.get("state"), "level_position": position,
             "price_box_rule": "single_confirmed_rejection_pivot_with_fast_close_follow_through",
             "reason": position.get("reason"),
