@@ -1,7 +1,7 @@
 """Independent, continuously running NEXUS Engine 1/2/3 processes.
 
 Engine 1 publishes market snapshots; Engine 2 consumes those snapshots and
-publishes a BTC-gated candidate handoff; Engine 3 consumes that handoff and
+publishes a BTC-gated candidate handoff; Engine 2 consumes that handoff and
 is the only component allowed to publish final trade signals. No orders are sent.
 """
 from __future__ import annotations
@@ -417,7 +417,7 @@ def engine1_snapshot_is_fresh(context: dict[str, Any], now: datetime | None = No
 
 
 def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = None) -> bool:
-    """Engine 3 accepts only a fresh Engine 2 handoff no older than 15 minutes."""
+    """Engine 2 accepts only a fresh Engine 2 handoff no older than 15 minutes."""
     if document.get("source_engine1_fresh") is not True:
         return False
     current = now or utc_now()
@@ -514,7 +514,7 @@ def _close_engine2_handoff(
     _record_btc_market_window_transition(closed, token, repository)
     save_json(
         ENGINE2_PATH, closed, token, repository,
-        "Fail-close NEXUS Engine 2 handoff after Engine 3 live BTC guard",
+        "Fail-close NEXUS Engine 2 handoff after Engine 2 live BTC guard",
     )
     _refresh_telegram_market_window_button(closed, token, repository)
     return closed
@@ -631,7 +631,7 @@ def _dispatch_engine2_refill(
     token: str, repository: str, force_reselect: bool = False,
     source_generated_at: str | None = None,
 ) -> bool:
-    """Dispatch one Engine 2 pass for a newly published Engine 1 package or Engine 3 refill request."""
+    """Dispatch one Engine 2 pass for a newly published Engine 1 package or Engine 2 refill request."""
     if not token or not repository:
         return False
     payload = {"ref": "main"}
@@ -1066,13 +1066,13 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     # Reporting runs within the existing Engine 1 cycle; scan cadence and dispatch are unchanged.
     _queue_and_deliver_btc_30m_breakouts(context, state)
     # Automatic Telegram reporting is intentionally limited to BTC 30m SMC
-    # breakouts and final Engine 3 signals. BTC 1H lifecycle transitions stay silent.
+    # breakouts and final Engine 2 signals. BTC 1H lifecycle transitions stay silent.
     gate_info = (((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
     if gate_info.get("direction") in ("bullish", "bearish", "neutral"):
         state["btc_direction_gate_accepted"] = gate_info["direction"]
         # Keep the 1H lifecycle checkpoint current without publishing an
         # automatic 1H transition alert. Only BTC 30m SMC breaks and final
-        # Engine 3 signals are allowed to generate automatic Telegram reports.
+        # Engine 2 signals are allowed to generate automatic Telegram reports.
         lifecycle_stage = gate_info.get("stage") or gate_info.get("trend_stage") or "unknown"
         state["btc_lifecycle_1h_direction"] = gate_info["direction"]
         state["btc_lifecycle_1h_stage_key"] = f"{gate_info['direction']}:{lifecycle_stage}"
@@ -1343,7 +1343,7 @@ def _merge_level_box_candidate_retention(
 
 
 def _set_engine2_workflow_output(has_candidates: bool) -> None:
-    """Expose the current handoff to GitHub Actions so Engine 3 starts only with candidates."""
+    """Expose the current handoff to GitHub Actions so Engine 2 starts only with candidates."""
     output_path = os.environ.get("GITHUB_OUTPUT")
     if not output_path:
         return
@@ -1615,7 +1615,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC market permission remains unchanged. After the BTC window opens, each asset must pass exactly three admission checks: aligned asset 1H RSI/SMA9; non-blocking asset 1H fatigue; and latest valid asset 15m SMC break aligned with BTC. Asset 30m SMC alignment and asset 15m SQZMOM are not admission gates. Support/resistance boxes are informational only. Each selection persists for one hour from first selection; SQZMOM pivots do not create or renew selections. Rank daily directional top-ten assets first, then use the unchanged 12h forward-opportunity score. Engine 3 entry filters and signal rules remain unchanged.",
+        "policy": "BTC permission remains unchanged. Each asset must pass aligned 1H RSI/SMA9, non-blocking 1H fatigue, latest aligned 15m SMC break, aligned 4H trend, and the 1H EMA20/EMA50 pullback zone. 15m SQZMOM and asset 30m SMC are not selection gates. Candidates persist under the existing one-hour rule. First priority goes to assets that are both confirmed daily trend leaders in the permitted direction and among the directional daily top ten; remaining candidates rank by 12h forward-opportunity score. Final signal issuance is handled by Engine 2 on 5m confirmation only.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
@@ -1667,7 +1667,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
 def _live_asset_fatigue_gate(
     client: KrakenPublicClient, candidate: dict[str, Any], direction: str,
 ) -> dict[str, Any]:
-    """Apply only the fresh 1H asset-fatigue guard after Engine 3's three MACD slope checks."""
+    """Apply only the fresh 1H asset-fatigue guard after Engine 2's three MACD slope checks."""
     try:
         now_ms = int(utc_now().timestamp() * 1000)
         raw = client.get_candles(str(candidate.get("symbol") or ""), "1h", lookback_hours=240)
@@ -1866,7 +1866,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         if isinstance(volume_5m, (int, float)) else "ناموجود"
     )
     lines = [
-        "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
+        "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور دوم",
 
         format_asset_summary(display_item),
         f"وضعیت سیگنال: نهایی | جهت: {side}",
@@ -1891,7 +1891,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"شیب دو نوک هیستوگرام MACD 15M: {((event.get('15m_trigger') or {}).get('slope_pattern') or 'نامشخص')}",
         f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
-        f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
+        f"وضعیت تأیید ستاپ موتور دوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز نهایی BTC (شکست SMC ۳۰دقیقه + خستگی جهت‌دار ۱H + RSI/سیگنال ۱H): {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی: {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('status', 'نامشخص')} | RSI: {(event.get('btc_final_check', {}).get('rsi_1h') or {}).get('value', 'نامشخص')} | سیگنال: {(event.get('btc_final_check', {}).get('rsi_1h') or {}).get('signal', 'نامشخص')}",
     ]
     lines.extend(_format_rsi14_1h(
@@ -2022,7 +2022,7 @@ def _update_signal_archive_price_checkpoints(
 
     The cycle runs the lookup as soon as the target time has passed. If the target
     candle is not yet available (or the API temporarily fails), the checkpoint
-    stays pending for the next Engine 3 cycle, but never beyond 10 minutes.
+    stays pending for the next Engine 2 cycle, but never beyond 10 minutes.
     Existing checkpoint prices remain immutable; this is archive-only storage.
     """
     checkpoints = (
@@ -2412,7 +2412,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
                    **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
                   token, repository, "Reconcile NEXUS final-signal archive", compress=True)
 
-    # An empty or closed Engine 2 handoff disables Engine 3 immediately:
+    # An empty or closed Engine 2 handoff disables Engine 2 immediately:
     # no market client, archive price scan, pending delivery, or entry planning.
     if not candidates or btc_gate.get("active") is not True:
         state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
@@ -2426,7 +2426,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         }
         _save_engine3_state_if_changed(
             inactive_state, state, token, repository,
-            "Disable NEXUS Engine 3 when Engine 2 watchlist is empty",
+            "Disable NEXUS Engine 2 when Engine 2 watchlist is empty",
         )
         inactive_status = {
             "schema_version": "nexus.engine3.status.v1",
@@ -2447,10 +2447,10 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         }
         _save_engine3_status_if_due(
             inactive_status, token, repository,
-            "Disable NEXUS Engine 3 for closed window or empty Engine 2 list",
+            "Disable NEXUS Engine 2 for closed window or empty Engine 2 list",
         )
         print(json.dumps({
-            "engine": "engine3", "status": "inactive",
+            "engine": "engine2_signal", "status": "inactive",
             "reason": inactive_status["reason"], "candidate_count": 0,
         }, ensure_ascii=False), flush=True)
         return
@@ -2473,7 +2473,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             }
             _save_engine3_state_if_changed(
                 inactive_state, state, token, repository,
-                "Disable NEXUS Engine 3 after live BTC market-window closure",
+                "Disable NEXUS Engine 2 after live BTC market-window closure",
             )
             inactive_status = {
                 "schema_version": "nexus.engine3.status.v1",
@@ -2490,7 +2490,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             }
             _save_engine3_status_if_due(
                 inactive_status, token, repository,
-                "Stop NEXUS Engine 3 immediately after live BTC gate closes",
+                "Stop NEXUS Engine 2 immediately after live BTC gate closes",
             )
             print(json.dumps({
                 "engine": "engine3", "status": "inactive",
@@ -2553,7 +2553,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     candidate_windows = {}
     now = utc_now()
     now_ts = now.timestamp()
-    # Engine 3 is strictly scoped to the current Engine 2 handoff.
+    # Engine 2 is strictly scoped to the current Engine 2 handoff.
     # A candidate remains eligible while Engine 2's persistence rule keeps it listed.
     merged_candidates = []
     for incoming in candidates:
@@ -2627,7 +2627,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         }
         _save_engine3_state_if_changed(
             empty_state, previous_state_document, token, repository,
-            "Persist empty NEXUS Engine 3 watchlist",
+            "Persist empty NEXUS Engine 2 watchlist",
         )
         empty_status = {
             "schema_version": "nexus.engine3.status.v1",
@@ -2650,12 +2650,12 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         }
         _save_engine3_status_if_due(
             empty_status, token, repository,
-            "Publish empty NEXUS Engine 3 candidate status",
+            "Publish empty NEXUS Engine 2 candidate status",
         )
         return
 
     planner = EntryTradePlanner()
-    # Engine 3 plans the exact canonical Engine 2 selected_top_20 snapshot that
+    # Engine 2 plans the exact canonical Engine 2 selected_top_20 snapshot that
     # the Telegram "لیست ۲۰ ارز" button displays; no local re-ranking or rebuild.
     ranked = {
         "selected_top_20": candidates,
@@ -2727,7 +2727,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     }
     _save_engine3_state_if_changed(
         current_state_document, previous_state_document, token, repository,
-        "Persist current NEXUS Engine 3 simultaneous MACD state",
+        "Persist current NEXUS Engine 2 simultaneous MACD state",
     )
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
@@ -2795,7 +2795,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         plan["swing_box_active"] = swing_box_status
         # The displayed level state is diagnostic; Engine 2 controls list membership using
         # the original 15m box and the other three asset admission conditions.
-        # Engine 3's final asset-side control is only fresh 1H fatigue after the
+        # Engine 2's final asset-side control is only fresh 1H fatigue after the
         # three simultaneous MACD slope checks; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto them.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
@@ -2856,7 +2856,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             })
             continue
         if latest_handoff_for_issuance is None:
-            # Close the race where Engine 2 updates its list during Engine 3's
+            # Close the race where Engine 2 updates its list during Engine 2's
             # market-data fetch and planning phase.
             latest_handoff_for_issuance, _ = load_json(ENGINE2_PATH, token, repository, default={})
             latest_handoff_for_issuance = latest_handoff_for_issuance if isinstance(latest_handoff_for_issuance, dict) else {}
@@ -3095,7 +3095,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
     }
     save_json(ENGINE3_STATE_PATH, state, token, repository,
-              "Persist NEXUS Engine 3 candidate resolution state")
+              "Persist NEXUS Engine 2 candidate resolution state")
     new_signal_candidate_ids = {
         str(event.get("candidate_id") or "") for event in new_events
         if event.get("candidate_id")
@@ -3217,7 +3217,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             if resolution_reason in ("signal_issued", "signal_already_archived"):
                 # Mark signal_issued only in the cycle that created the event.
                 # Historical archive facts may be shown, but they must not mask
-                # this cycle's fresh Engine 3 evaluation or act as a signal lock.
+                # this cycle's fresh Engine 2 evaluation or act as a signal lock.
                 if candidate_id in new_signal_candidate_ids:
                     published["status"] = "signal_issued"
                     published["signal_gate_status"] = "signal_issued"
@@ -3283,13 +3283,13 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
                 if resolution_reason == "swing_box_exit":
                     published["signal_gate_status"] = "swing_box_exit"
                     published["signal_gate_reason"] = (
-                        "قیمت زنده از باکس ثابت سویینگ ۱ساعته خارج شده؛ نامزد از پایش فعال موتور سوم حذف شد."
+                        "قیمت زنده از باکس ثابت سویینگ ۱ساعته خارج شده؛ نامزد از پایش فعال موتور دوم حذف شد."
                     )
             else:
                 published["status"] = "resolved"
             published["resolution_reason"] = resolution_reason
         published_plans.append(published)
-    # Engine 3's planner may internally sort by setup readiness. The persisted
+    # Engine 2's planner may internally sort by setup readiness. The persisted
     # handoff must nevertheless preserve Engine 2's canonical candidate order
     # exactly, because the Telegram entry report validates identity and order.
     candidate_order = {
@@ -3366,17 +3366,17 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         "plans": published_plans,
     }
     _save_engine3_status_if_due(
-        status, token, repository, "Publish NEXUS Engine 3 monitoring status",
+        status, token, repository, "Publish NEXUS Engine 2 monitoring status",
     )
     print(json.dumps({
-        "engine": "engine3", "status": "ok", "candidates": len(candidates),
+        "engine": "engine2_signal", "status": "ok", "candidates": len(candidates),
         "signals_created": len(new_events),
         "signal_symbols": [x.get("symbol") for x in new_events],
         "invalidated": sum(1 for x in result.get("plans", []) if x.get("status") == "invalidated"),
     }, ensure_ascii=False), flush=True)
 
 
-# Backward-compatible test/import alias; no separate Engine 3 process is started.
+# Backward-compatible test/import alias; no separate Engine 2 process is started.
 run_engine3_cycle = run_engine2_signal_cycle
 
 
