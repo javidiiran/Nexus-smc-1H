@@ -1844,9 +1844,12 @@ def _live_asset_level_rsi_gate(
 ) -> dict[str, Any]:
     """Fail closed unless the live quote remains in its original 15m box and fresh 1H trend/RSI/fatigue agree."""
     zone = candidate.get("swing_setup") or {}
-    low = _number(zone.get("allowed_price_box_low"))
-    high = _number(zone.get("allowed_price_box_high"))
-    if (low is None or high is None or low >= high
+    low = _number(zone.get("allowed_price_box_low")) if isinstance(zone, dict) else None
+    high = _number(zone.get("allowed_price_box_high")) if isinstance(zone, dict) else None
+    expected_location = "15m_support" if direction == "bullish" else "15m_resistance"
+    if (not isinstance(zone, dict) or zone.get("qualified") is not True
+            or zone.get("timeframe") != "15m" or zone.get("location") != expected_location
+            or low is None or high is None or low >= high
             or not isinstance(live_price, (int, float))
             or isinstance(live_price, bool) or not isfinite(float(live_price))
             or not low <= float(live_price) <= high):
