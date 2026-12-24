@@ -505,11 +505,11 @@ def _close_engine2_handoff(
         "generated_at": now,
         "source_engine1_fresh": False,
         "btc_gate": gate,
-        "selected_top_20": [],
+        "selected_top_10": [], "selected_top_20": [],
         "active_candidates": [],
         "selected_count": 0,
         "candidate_count": 0,
-        "engine2_signal_closed_reason": reason,
+        "engine2_signal_closed_reason": reason, "engine3_closed_reason": reason,
     })
     _record_btc_market_window_transition(closed, token, repository)
     save_json(
@@ -581,7 +581,7 @@ def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> 
     return {"inline_keyboard": [
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
-        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
+        [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top10"}],
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
@@ -1242,6 +1242,7 @@ def _merge_level_box_candidate_retention(
         current_pullback = _hourly_pullback_setup(current_asset, direction, current_price)
         if (
             not _four_hour_trend_aligned(current_asset, direction)
+            or not _is_directional_trend_leader(current_asset, direction)
             or current_pullback.get("qualified") is not True
         ):
             continue
@@ -1339,7 +1340,7 @@ def _merge_level_box_candidate_retention(
             -float((item.get("opportunity") or {}).get("score") or 0.0),
             str(item.get("symbol") or ""),
         ),
-    )[:MAX_CANDIDATES]
+    )[:MAX_ACTIVE_CANDIDATES]
 
 
 def _set_engine2_workflow_output(has_candidates: bool) -> None:
@@ -1556,7 +1557,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     })
 
     filter_report = {
-        "generated_at": now, "engine": "engine2_three_gate_selection",
+        "generated_at": now, "engine": "engine2_six_gate_trend_pullback_selection",
         "btc_gate": gate, "universe_count": raw_result.get("universe_count", 0),
         "eligible_count": raw_result.get("eligible_count", len(selected)),
         "selected_count": len(selected),
@@ -1579,7 +1580,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
-        "engine": "engine2_btc_four_condition_permission_asset_four_condition_selector",
+        "engine": "engine2_btc_permission_ten_trend_pullback_selector_and_signal_monitor",
         "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
