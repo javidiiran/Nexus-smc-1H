@@ -164,11 +164,6 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                  "qualified": True, "timeframe": "1h", "direction": direction,
                  "shape": "higher_lows_after_pullback" if direction == "bullish" else "lower_highs_after_pullback",
              }), \
-             patch("nexus.engine2._sqzmom_reversal_trigger", return_value={
-                 "qualified": True, "direction": direction, "timeframe": "15m",
-                 "event_id": "sqzmom15:test-pivot", "pivot_candle_time": 123,
-                 "shape": "V_trough" if direction == "bullish" else "inverted_V_peak",
-             }), \
              patch("nexus.engine2._rsi_signal_pair", return_value=rsi), \
              patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue), \
              patch("nexus.engine2._nexus_12h_opportunity_score", side_effect=score_fn or (
@@ -482,7 +477,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         result = self._run(data)
         evaluation = result["all_asset_evaluations"][0]
         self.assertTrue(evaluation["asset_gate"]["continuation_structure_1h"])
-        self.assertTrue(evaluation["asset_gate"]["directional_trigger_15m"])
+        self.assertEqual(evaluation["asset_gate"]["entry_trigger"], "5m_signal_monitor_only")
         self.assertTrue(evaluation["asset_gate"]["rsi_1h"])
         self.assertTrue(evaluation["asset_gate"]["fatigue_1h"])
         self.assertNotIn("support_resistance_box_1h", evaluation["asset_gate"])
