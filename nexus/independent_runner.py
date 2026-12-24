@@ -1209,7 +1209,7 @@ def _merge_level_box_candidate_retention(
             continue
         setup = fresh.get("discovery_setup") or {}
         structure = setup.get("continuation_structure") or fresh.get("continuation_structure") or {}
-         rsi = fresh.get("asset_1h_rsi") or {}
+        rsi = fresh.get("asset_1h_rsi") or {}
         fatigue = fresh.get("asset_1h_fatigue_guard") or {}
         if (
             structure.get("qualified") is not True
