@@ -1838,7 +1838,7 @@ def _live_asset_level_rsi_gate(
     client: KrakenPublicClient, candidate: dict[str, Any],
     live_price: float | None, direction: str,
 ) -> dict[str, Any]:
-    """Fail closed unless the live quote remains in its original 1H box and fresh 1H RSI agrees."""
+    """Fail closed unless the live quote remains in its original 15m box and fresh 1H trend/RSI/fatigue agree."""
     zone = candidate.get("swing_setup") or {}
     low = _number(zone.get("allowed_price_box_low"))
     high = _number(zone.get("allowed_price_box_high"))
