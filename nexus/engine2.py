@@ -430,7 +430,7 @@ def _hourly_swing_zone(
             "selection_score": round(score + 5.0 * _clamp(1.0 - age / 72.0), 3),
             "price_position": position.get("state"), "level_position": position,
             "price_box_rule": "single_confirmed_rejection_pivot_with_fast_close_follow_through",
-            "reason": position.get("reason),
+            "reason": position.get("reason"),
         })
     if not candidates:
         return {
