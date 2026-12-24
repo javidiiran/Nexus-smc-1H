@@ -196,6 +196,9 @@ def ensure_engine_workflow(
     freshness_checks = {
         "nexus-engine1.yml": ("data/engine1_latest.json", "generated_at", 15 * 60, 10 * 60),
         "nexus-engine2.yml": ("data/engine2_candidates.json", "generated_at", 15 * 60, 12 * 60),
+        # Legacy compatibility for existing state/report tests only; this
+        # workflow is no longer in WORKFLOWS and is never dispatched by Guardian.
+        "nexus-engine3.yml": ("data/engine3_status.json", "checked_at", 5 * 60, 8 * 60),
     }
     if current_runs and workflow in freshness_checks:
         snapshot_path, timestamp_key, max_age, startup_grace = freshness_checks[workflow]
