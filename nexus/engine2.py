@@ -368,8 +368,14 @@ def _approx_volume_profile(candles: list[dict[str, Any]], bins_count: int = 48) 
     return {"poc": low+(poc_index+0.5)*size, "hvn": hvn, "bin_size": size}
 
 
-def _quarter_hour_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Discover valid 15m support/resistance boxes; price must currently be inside the box."""
+def _quarter_hour_swing_zone(
+    asset: dict[str, Any], direction: str, require_price_inside: bool = True,
+) -> dict[str, Any]:
+    """Discover 15m support/resistance boxes; selection requires inside-price by default.
+
+    Charting may set require_price_inside=False to preserve the latest calculated
+    historical box after price has moved away. This option is never used for admission.
+    """
     if direction not in ("bullish", "bearish"):
         return {"qualified": False, "reason": "direction_unavailable"}
     candles = _quarter_hour_candles(asset)
@@ -492,7 +498,7 @@ def _quarter_hour_swing_zone(asset: dict[str, Any], direction: str) -> dict[str,
 
         # Hard admission rule: the current price must be inside this exact support/resistance box.
         position = _classify_level_position(candles, price, direction, low_box, high_box, atr)
-        if not position.get("eligible"):
+        if not position.get("eligible") and require_price_inside:
             rejected_position_reasons.append(position.get("reason") or "invalid_level_position")
             continue
         distance = position.get("distance_atr", 0.0)
