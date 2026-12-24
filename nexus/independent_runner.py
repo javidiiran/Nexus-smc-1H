@@ -1184,7 +1184,7 @@ def _merge_level_box_candidate_retention(
     btc_direction: str | None,
     now_ms: int,
 ) -> list[dict[str, Any]]:
-    """Retain candidates without a timer while their original 15m level box and 1H gates remain valid."""
+    """Retain candidates without a timer while the four asset admission gates remain valid."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
@@ -1239,7 +1239,7 @@ def _merge_level_box_candidate_retention(
             return None
         candles = _hourly_candles(asset)
         hourly_fresh = _hourly_candles_fresh(candles, now_ms)
-        if not hourly_fresh or _hourly_trend_direction(candles) != direction:
+        if not hourly_fresh:
             return None
         rsi_value, rsi_signal = _rsi_signal_pair(candles)
         rsi_ok = bool(
@@ -1274,8 +1274,11 @@ def _merge_level_box_candidate_retention(
         zone["level_position"] = level_position
         candidate["swing_setup"] = zone
         candidate["last_price"] = price
+        observed_1h_trend = _hourly_trend_direction(candles)
         candidate["asset_1h_trend"] = {
-            "status": "ok", "direction": direction, "allowed": True, "timeframe": "1h",
+            "status": "ok" if observed_1h_trend in ("bullish", "bearish") else "unknown",
+            "direction": observed_1h_trend, "allowed": None,
+            "informational_only": True, "timeframe": "1h",
         }
         candidate["asset_1h_rsi"] = {
             "status": "ok", "value": round(rsi_value, 4), "signal": round(rsi_signal, 4),
@@ -1291,10 +1294,11 @@ def _merge_level_box_candidate_retention(
             "aligned_with_market_window": True,
         }
         candidate["asset_gate"] = {
-            "support_resistance_15m": True, "smc_trigger_15m": True,
+            "support_resistance_15m": True,
+            "rsi_1h": True,
+            "fatigue_1h": True,
             "smc_breaks_15m_30m_aligned": True,
-            "trend_1h": True, "rsi_1h": True, "fatigue_1h": True,
-            "hourly_data_fresh": True, "passed": True,
+            "passed": True,
         }
         zone_key = f"{low:.12g}|{high:.12g}"
         candidate_id = hashlib.sha256(
@@ -1310,7 +1314,7 @@ def _merge_level_box_candidate_retention(
         candidate["last_selected_at"] = utc_now().isoformat()
         candidate["btc_direction"] = direction
         candidate["retention_policy"] = (
-            "while_original_15m_box_contains_live_price_latest_asset_15m_30m_smc_breaks_align_and_asset_1h_trend_rsi_fatigue_remain_aligned"
+            "while_original_15m_box_contains_live_price_asset_1h_rsi_fatigue_and_latest_15m_30m_smc_breaks_remain_aligned"
         )
         return candidate
 
@@ -1443,7 +1447,7 @@ def _revalidate_level_box_candidates_live(
     client: KrakenPublicClient, candidates: list[dict[str, Any]],
     direction: str, now_ms: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Revalidate incumbents with live quotes, fresh 15m/30m SMC breaks, boxes and 1H controls."""
+    """Revalidate incumbents with live quotes, 15m/30m SMC breaks, the original box and 1H RSI/fatigue."""
     valid_candidates = []
     rejected_before_fetch = []
     for candidate in candidates:
@@ -1898,7 +1902,7 @@ def _live_asset_level_rsi_gate(
     client: KrakenPublicClient, candidate: dict[str, Any],
     live_price: float | None, direction: str,
 ) -> dict[str, Any]:
-    """Fail closed unless the live quote remains in its original 15m box and fresh 1H trend/RSI/fatigue agree."""
+    """Fail closed unless the live quote remains in its original 15m box and fresh 1H RSI/fatigue agree."""
     zone = candidate.get("swing_setup") or {}
     low = _number(zone.get("allowed_price_box_low")) if isinstance(zone, dict) else None
     high = _number(zone.get("allowed_price_box_high")) if isinstance(zone, dict) else None
@@ -1916,8 +1920,6 @@ def _live_asset_level_rsi_gate(
         candles = _closed_candles(raw, 3600, now_ms)
         if not _hourly_candles_fresh(candles, now_ms):
             return {"allowed": False, "reason": "asset_1h_candles_stale_or_missing"}
-        if _hourly_trend_direction(candles) != direction:
-            return {"allowed": False, "reason": "asset_1h_trend_misaligned"}
         rsi_value, rsi_signal = _rsi_signal_pair(candles)
         if rsi_value is None or rsi_signal is None:
             return {"allowed": False, "reason": "asset_1h_rsi_unavailable"}
@@ -1934,7 +1936,7 @@ def _live_asset_level_rsi_gate(
                 "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
             }
         return {
-            "allowed": True, "reason": "live_asset_15m_box_1h_trend_rsi_fatigue_confirmed",
+            "allowed": True, "reason": "live_asset_15m_box_1h_rsi_fatigue_confirmed",
             "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
             "box_low": low, "box_high": high, "live_price": float(live_price),
         }
