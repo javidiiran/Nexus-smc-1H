@@ -1483,8 +1483,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     else:
         previous_candidates = []
         previous_expired_keys = set()
-    # Expire each candidate once per continuous qualified setup; it cannot re-enter
-    # until the 1H structure/15m trigger ceases to qualify and later reforms.
+    # Expire a candidate only after its search window when a full replacement pool exists.
+    # A later re-entry is allowed after the 1H structure ceases and reforms.
     fresh_candidates = list(raw_result.get("ranked_eligible_candidates") or raw_result.get("selected_top_20") or [])
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
         direction = str(gate.get("direction") or "").lower()
@@ -1493,11 +1493,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             if isinstance(x, dict) and x.get("eligible") is True
         }
         expired_keys = (
-        {
-            str(x) for x in previous_expired_keys if str(x).endswith("|" + direction)
-        } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
-        if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES else set()
-    )
+            {
+                str(x) for x in previous_expired_keys if str(x).endswith("|" + direction)
+            } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
+            if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES else set()
+        )
         for old in previous_candidates:
             symbol = str(old.get("symbol") or "").upper()
             if symbol not in fresh_symbols:
@@ -2793,8 +2793,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         plan["swing_box_active"] = swing_box_status
         # The displayed level state is diagnostic only; Engine 2 controls membership
         # using 1H continuation structure, 1H RSI and 1H fatigue.
-        # Engine 2's final asset-side control is only fresh 1H fatigue after the
-        # three simultaneous MACD slope checks; no legacy
+        # The final asset-side control is fresh 1H fatigue after the
+        # 5M-only MACD trigger; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto them.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
         plan["live_entry_confirmed"] = entry_confirmed_live
