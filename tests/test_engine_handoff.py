@@ -84,7 +84,7 @@ class EngineHandoffTests(unittest.TestCase):
             runner.run_engine2_cycle("token", "owner/repo")
         return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
 
-    def test_runner_passes_candidates_selected_by_1h_level_boxes(self):
+    def test_runner_passes_candidates_selected_by_15m_level_boxes(self):
         item = candidate()
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": [item], "eligible_count": 1, "universe_count": 1}
