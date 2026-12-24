@@ -519,20 +519,16 @@ def build_entry_report(
         signal_is_final = status == "signal_issued" or plan.get("signal_gate_status") == "signal_issued"
         trigger_data = plan.get("15m_trigger") or {}
         align5_data = plan.get("5m_alignment") or {}
-        macd1_data = plan.get("1m_macd_alignment") or {}
         trigger_ok = bool(trigger_data.get("confirmed", signal_is_final))
         align5_ok = bool(align5_data.get("confirmed", signal_is_final))
-        macd1_ok = bool(macd1_data.get("confirmed", signal_is_final))
         lines.append(
-            "تأییدهای مرحله‌ای: ۱۵M " + ("✓" if trigger_ok else "…")
-            + " | ۵M " + ("✓" if align5_ok else "…")
-            + " | هم‌جهتی ۱ دقیقه " + ("✓" if macd1_ok else "…")
+            "تأییدهای مرحله‌ای: تریگر ۱۵M " + ("✓" if trigger_ok else "…")
+            + " | تأیید نهایی ۵M " + ("✓" if align5_ok and trigger_ok else "…")
         )
         lines.append(
             "آخرین وضعیت تحقق: "
             + ("تریگر ۱۵M ✓" if trigger_ok else "عدم تریگر ۱۵M ✗")
-            + " | " + ("تأیید ۵M ✓" if align5_ok else "عدم تأیید ۵M ✗")
-            + " | " + ("روند یک‌دقیقه ✓" if macd1_ok else "عدم تأیید روند یک‌دقیقه ✗")
+            + " | " + ("تأیید نهایی ۵M ✓" if align5_ok and trigger_ok else "عدم تأیید نهایی ۵M ✗")
         )
         lines.append(
             "اعتبار ورود بازار: "
