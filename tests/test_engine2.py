@@ -158,9 +158,9 @@ def valid_zone(direction="bullish"):
 
 class HourlySupportResistanceBoxTests(unittest.TestCase):
     def test_hourly_box_helper_finds_single_fast_v_and_inverted_v_reversals(self):
-        buy_asset = asset("PF_BUY", price=99.8)
+        buy_asset = asset("PF_BUY", price=99.7)
         buy_asset["discovery_1h_candles"] = reversal_hourly_candles("bullish")
-        sell_asset = asset("PF_SELL", price=100.2)
+        sell_asset = asset("PF_SELL", price=100.3)
         sell_asset["discovery_1h_candles"] = reversal_hourly_candles("bearish")
         sell_asset["daily_trend"]["direction"] = "bearish"
         sell_asset["timeframes"]["1h"]["direction"] = "bearish"
