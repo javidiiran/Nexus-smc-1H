@@ -394,25 +394,17 @@ def build_entry_report(
         "🎯 NEXUS FUTURES | موتور دوم: ستاپ معاملاتی همه نامزدها",
         f"زمان محاسبه و به‌روزرسانی ستاپ‌ها (تهران): {result.get('checked_at_tehran') or tehran_timestamp(result.get('checked_at'))}",
     ]
-    # Put the per-coin three-stage filter audit at the top of the entry report,
-    # before aggregate counts and the longer explanatory text.
+    # The sole final technical entry confirmation is the latest closed 5m candle.
+    # 15m and 1m values remain diagnostics and never gate issuance.
     if plans:
         lines.extend([
-            "📊 خلاصه عبور فیلترهای ورود هر ارز (۱۵M ← ۵M ← ۱M)",
-            "هر مرحله یک فیلتر مستقل است؛ ✓ یعنی عبور کرده و ✗ یعنی هنوز عبور نکرده است.",
+            "📊 وضعیت تأیید نهایی پنج‌دقیقه‌ای هر ارز",
+            "✓ یعنی شیب دو نوک آخر هیستوگرام MACD در کندل بسته‌شده ۵M هم‌جهت است.",
         ])
         for index, plan in enumerate(plans, 1):
-            passed_15m = bool((plan.get("15m_trigger") or {}).get("confirmed", False))
             passed_5m = bool((plan.get("5m_alignment") or {}).get("confirmed", False))
-            passed_1m = bool((plan.get("1m_macd_alignment") or {}).get("confirmed", False))
-            passed_count = sum((passed_15m, passed_5m, passed_1m))
             lines.append(f"{index}) {format_asset_summary(plan, six_tf, include_level=not compact)}")
-            lines.append(
-                f"فیلترها: ۱۵M {'✓' if passed_15m else '✗'}"
-                f" | ۵M {'✓' if passed_5m else '✗'}"
-                f" | ۱M {'✓' if passed_1m else '✗'}"
-                f" | عبور {passed_count}/3"
-            )
+            lines.append(f"تأیید نهایی ۵M: {'✓ تأیید شد' if passed_5m else '✗ در انتظار'}")
         lines.append("")
     if compact:
         return "\n".join(lines)
@@ -420,7 +412,7 @@ def build_entry_report(
         f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | ردیف‌های برنامه: {len(plans)} | ورود+حدضرر: {result.get('planned_level_count', 0)}/{len(plans)} | هدف ساختاری: {result.get('structural_target_count', 0)}/{len(plans)} | برنامه کامل: {result.get('fully_planned_count', 0)}/{len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
         f"جهت روند ۱H/۴H خود ارز شرط مستقل پذیرش یا صدور نیست؛ پیش از سیگنال، کنترل‌های هم‌جهتی و خستگی یک‌ساعتهٔ خود ارز با داده تازه دوباره بررسی می‌شوند.",
         "برای هر نامزد، نقطه ورود بهینه، محدوده برنامه‌ریزی، حد ضرر ساختاری ۱۵ دقیقه و اهداف ساختاری ۱ ساعته پیش از تریگر محاسبه می‌شوند.",
-        "برای صدور نهایی، سه تأیید هم‌زمان در تایم‌فریم‌های ۱۵، ۵ و ۱ دقیقه لازم است. مجوز بازار نیز با شکست معتبر نیم‌ساعتهٔ بیت‌کوین و کنترل‌های یک‌ساعتهٔ آن تعیین می‌شود.",
+        "تریگر فنی نهایی فقط تأیید شیب دو نوک آخر هیستوگرام MACD در کندل بسته‌شدهٔ ۵ دقیقه است؛ ۱۵M و ۱M صرفاً اطلاعاتی‌اند و شرط صدور نیستند. مجوز بازار با کنترل زنده BTC و خستگی یک‌ساعتهٔ ارز نیز باید باز بماند.",
         "حد ضرر معتبر باید پشت سویینگ ۱۵M و دست‌کم یک هدف معتبر باید از سقف/کف ساختاری واقعی ۱H باشد؛ نبود یا نامعتبر بودن هرکدام صدور نهایی را متوقف می‌کند. نسبت سود به ریسک و زیان مارجین در 10x اطلاعاتی‌اند؛ لمس محدوده برنامه‌ریزی شرط ورود نیست.",
         "ترتیب ارزها دقیقاً مطابق فهرست موتور دوم است؛ اگر کمتر از ۲۰ ارز واجد شرایط باشند، فهرست با ارز نامعتبر پُر نمی‌شود.",
         "",
