@@ -473,25 +473,33 @@ class TelegramControllerTests(unittest.TestCase):
                 "rejection_counts": {
                     "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": 2,
                     "asset_hourly_rsi_signal_misaligned_or_unknown": 1,
+                    "asset_4h_trend_missing_or_misaligned": 1,
+                    "asset_1h_price_not_in_pullback_zone": 1,
                 },
                 "opportunity_quality_passed_count": 0,
                 "opportunity_quality_rejected_count": 1,
             },
             "per_asset": [
-                {"symbol": "PF_A", "asset_gate": {"sqzmom_reversal_15m": True, "rsi_1h": True,
-                 "fatigue_1h": True, "smc_break_15m_aligned": True}},
-                {"symbol": "PF_B", "asset_gate": {"sqzmom_reversal_15m": False, "rsi_1h": False,
-                 "fatigue_1h": True, "smc_breaks_15m_30m_aligned": True}},
-                {"symbol": "PF_C", "asset_gate": {"sqzmom_reversal_15m": False, "rsi_1h": True,
-                 "fatigue_1h": False, "smc_breaks_15m_30m_aligned": False}},
+                {"symbol": "PF_A", "asset_gate": {"rsi_1h": True,
+                 "fatigue_1h": True, "smc_break_15m_aligned": True,
+                 "trend_4h_aligned": True, "pullback_1h": True}},
+                {"symbol": "PF_B", "asset_gate": {"rsi_1h": False,
+                 "fatigue_1h": True, "smc_break_15m_aligned": True,
+                 "trend_4h_aligned": False, "pullback_1h": False}},
+                {"symbol": "PF_C", "asset_gate": {"rsi_1h": True,
+                 "fatigue_1h": False, "smc_break_15m_aligned": False,
+                 "trend_4h_aligned": True, "pullback_1h": False}},
             ],
         }
         send_engine2_filter_report()
         report = send.call_args.args[0]
-        self.assertIn("تریگر SQZMOM پانزده‌دقیقه‌ای: عبور 1 | رد 2", report)
+        self.assertNotIn("تریگر SQZMOM پانزده‌دقیقه‌ای", report)
         self.assertIn("هم‌جهتی RSI یک‌ساعته: عبور 2 | رد 1", report)
         self.assertIn("غیرمسدود بودن خستگی یک‌ساعته: عبور 2 | رد 1", report)
-        self.assertIn("هم‌جهتی شکست‌های SMC پانزده و سی‌دقیقه‌ای: عبور 2 | رد 1", report)
+        self.assertIn("هم‌جهتی آخرین شکست SMC پانزده‌دقیقه‌ای: عبور 2 | رد 1", report)
+        self.assertIn("روند تأییدشده چهار‌ساعته در جهت مجاز: عبور 2 | رد 1", report)
+        self.assertIn("قرارداشتن قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50: عبور 1 | رد 2", report)
+        self.assertIn("عبور از هر پنج شرط انتخاب: 1", report)
         self.assertIn("تعداد نهایی فهرست پس از ماندگاری نامزدها: 0", report)
         self.assertIn("ممکن است یک ارز در چند مورد شمرده شود", report)
         read_json.assert_called_once_with("data/engine2_filter_report.json")
