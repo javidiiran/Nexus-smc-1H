@@ -875,9 +875,9 @@ def _nexus_12h_opportunity_score(
         elif not pre_cross and gap_pct <= atr_pct * 0.25:
             macd_score = 7.0
 
-    reversal = _hourly_reversal(asset, direction, zone)
-    box_score = 8.0 * _clamp((_number(zone.get("zone_score")) or 0.0) / 100.0)
-    box_score *= 1.0 if reversal.get("qualified") else 0.55
+    # Support/resistance zones do not gate admission, persistence, or ranking.
+    reversal = _hourly_reversal(asset, direction)
+    box_score = 0.0
 
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     target_space_score = 0.0
@@ -955,7 +955,7 @@ def _nexus_12h_opportunity_score(
     )
     reversal_score = 5.0 * _clamp((reversal.get("confirmation_count") or 0) / 4.0)
     trend_score = structure + adx_score + er_score + slope_score + cmf_score
-    forward_score = macd_score + box_score + target_space_score + unused_move_score + risk_reward_score + expected_range_score + liquidity_score + reversal_score
+    forward_score = macd_score + target_space_score + unused_move_score + risk_reward_score + expected_range_score + liquidity_score + reversal_score
     total = max(0.0, min(100.0, trend_score + forward_score - low_range_penalty))
     return {
         "score": round(total, 3),
@@ -982,7 +982,7 @@ def _nexus_12h_opportunity_score(
             "4h_structure": round(structure, 3), "adx": round(adx_score, 3),
             "efficiency_ratio": round(er_score, 3), "slope_acceleration": round(slope_score, 3),
             "volume_pressure_cmf": round(cmf_score, 3), "macd_pre_cross": round(macd_score, 3),
-            "1h_box_reaction": round(box_score, 3), "structural_room": round(target_space_score, 3),
+            "structural_room": round(target_space_score, 3),
             "unused_move": round(unused_move_score, 3), "potential_reward_risk": round(risk_reward_score, 3),
             "12h_range_capacity": round(expected_range_score, 3), "liquidity": round(liquidity_score, 3),
             "turn_confirmation": round(reversal_score, 3),
