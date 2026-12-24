@@ -779,10 +779,11 @@ class MarketIntelligenceEngine:
         btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(
             btc1, btc_scan_direction
         )
-        # The BTC window uses the latest 15m/30m SMC breaks. Each candidate
-        # also carries its own latest 15m/30m SMC breaks; the recent 15m trigger
-        # remains a separate initial-admission requirement. 15m candles also
-        # build the immutable support/resistance box; 1H keeps trend/RSI/fatigue.
+        # The BTC permission window is based on the latest valid 30m SMC break,
+        # its aligned 15m SMC confirmation, BTC 1H RSI/SMA9, and BTC 1H fatigue.
+        # Asset admission uses the 15m SQZMOM reversal trigger plus asset 1H
+        # RSI/fatigue and aligned latest 15m/30m SMC breaks; support/resistance
+        # boxes and asset 1H trend are not admission or persistence gates.
         from .smc_breakout import candles_from_rows, latest_smc_breakout, scan_smc_symbol, recent_smc_box_touch_events
         swing_scan_symbols = sorted(assets)
         candles15, fail15 = {}, []
@@ -802,8 +803,8 @@ class MarketIntelligenceEngine:
                 asset["smc_15m_box_touch_events"] = []
                 continue
             c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
-            # Engine 2 needs the same closed 15m OHLCV used for SMC detection
-            # to build and later revalidate immutable 15m support/resistance boxes.
+            # Engine 2 uses these closed 15m OHLCV candles for SMC confirmation
+            # and the five-closed-candle SQZMOM reversal trigger.
             asset["discovery_15m_candles"] = [dict(row) for row in c15[-480:]]
             smc_candles = candles_from_rows(c15, 15 * 60, now_ms)
             event = scan_smc_symbol(smc_candles, lookback=3)
@@ -981,9 +982,9 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Only scan while the complete live BTC permission is open: the latest valid BTC 15m and 30m SMC breakouts must agree in direction, BTC 1H RSI must align with its SMA9 signal, and directional BTC 1H fatigue must not block. Initial BUY/SELL admission requires all four core conditions: live price inside the qualified 15m support/resistance box; asset 1H trend aligned with BTC; a fresh asset SMC trigger within the latest three closed 15m candles; and the asset's latest valid 15m and 30m SMC breakouts both aligned with the BTC window. Preserve the existing asset 1H RSI/SMA9 and 1H fatigue guards as additional mandatory controls. Rank only admitted assets by the unchanged uncalibrated 12h opportunity score, retaining the existing 1H structural target, range-capacity and reward/risk quality floor. Daily/6h mover quotas remain removed. Do not add a fixed candidate expiry: retain an admitted candidate while BTC permission, its original 15m box, both latest asset SMC directions, and the asset 1H trend/RSI/fatigue gates remain valid. Engine 3 keeps its existing entry filters, signal rules, and 15m/5m/1m MACD slope confirmations.",
+                    "instruction":"Only scan while all four BTC permission checks pass: the latest valid BTC 30m SMC breakout defines direction; the latest valid BTC 15m SMC breakout confirms that same direction; BTC 1H RSI is aligned with its SMA9 signal; and directional BTC 1H fatigue does not block. After the BTC window opens, each asset must pass all four admission checks: a confirmed 15m SQZMOM V-shaped trough below zero for BUY or inverted-V peak above zero for SELL, with its pivot among the latest five closed 15m candles; asset 1H RSI/SMA9 aligned with the BTC direction; asset 1H directional fatigue not blocking; and the latest valid asset 15m and 30m SMC breakouts both aligned with BTC. Support/resistance boxes and asset 1H trend are informational only and never gate admission or persistence. Rank admitted assets by daily directional top-ten priority followed by the unchanged 12h opportunity score and its structural target, range-capacity, and reward/risk quality floor. Each selected candidate persists for one hour from selection while the BTC window remains open; a repeated SQZMOM pivot does not extend that hour, while a different confirmed pivot creates a new selection with a new one-hour lifetime. Engine 3 entry filters and signal rules remain unchanged.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
-                "engine3":{"scope":"engine2_active_candidates","instruction":"For each active retained Engine 2 candidate, apply the asset directional hourly fatigue guard and BTC directional hourly fatigue guard; BTC direction in the current handoff is valid only when the latest BTC 15m and 30m SMC breakouts agree. Engine 2 has already required the candidate's latest 15m and 30m SMC breaks to agree with that direction. Require the ordered 15m, 5m and 1m MACD filters. After all three pass, rebuild the complete entry/SL/TP setup from fresh candles anchored to the current live price."}
+                "engine3":{"scope":"engine2_active_candidates","instruction":"For each candidate in the current Engine 2 handoff, apply the asset 1H directional fatigue guard and the final BTC 1H directional fatigue guard, while rechecking that the BTC 30m SMC direction and 15m confirmation still agree with the handoff. Engine 2 has already required the candidate's latest 15m and 30m SMC breaks to align with BTC. Require the three simultaneous MACD-histogram slope checks on 15m, 5m, and 1m: BUY requires each of the last two closed histogram tips to slope upward; SELL requires them to slope downward. Do not require the histogram to be above/below zero or use the last bar color. After all three pass, rebuild the complete entry/SL/TP setup from fresh candles anchored to the current live price."}
             },
             "data_quality":{
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
