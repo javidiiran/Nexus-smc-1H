@@ -273,6 +273,30 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         )
         self.assertEqual([x["symbol"] for x in selected], [candidate["symbol"]])
 
+    def test_one_hour_deadline_rotates_non_top10_only_when_twenty_qualify(self):
+        fresh = [self.candidate(f"PF_POOL{i:02d}") for i in range(20)]
+        old = self.candidate("PF_POOL00", selected_at=(self.now - timedelta(hours=2)).isoformat())
+        fresh[0]["selected_at"] = old["selected_at"]
+        context = self.engine1_context([(item["symbol"], 100.0, 1.0) for item in fresh])
+        selected = self.merge(fresh, [old], context)
+        self.assertNotIn("PF_POOL00", [item["symbol"] for item in selected])
+        self.assertEqual(len(selected), 19)
+
+    def test_daily_top10_candidate_gets_three_hour_search_window(self):
+        fresh = [self.candidate(f"PF_TOP{i:02d}") for i in range(20)]
+        old = self.candidate(
+            "PF_TOP00", selected_at=(self.now - timedelta(hours=2)).isoformat(),
+        )
+        fresh[0]["selected_at"] = old["selected_at"]
+        fresh[0]["daily_top_10_priority"] = True
+        old["daily_top_10_priority"] = True
+        context = self.engine1_context([(item["symbol"], 100.0, 1.0) for item in fresh])
+        selected = self.merge(fresh, [old], context)
+        self.assertIn("PF_TOP00", [item["symbol"] for item in selected])
+        self.assertEqual(len(selected), 20)
+        top = next(item for item in selected if item["symbol"] == "PF_TOP00")
+        self.assertEqual(top["signal_search_window_minutes"], 180)
+
     def test_same_sqzmom_event_does_not_change_candidate_identity_or_selected_at(self):
         candidate = self.candidate()
         fresh = self.candidate(event_id="pivot-1", zone_low=98.0, zone_high=102.0)
