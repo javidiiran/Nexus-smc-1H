@@ -1209,7 +1209,14 @@ def _merge_level_box_candidate_retention(
         setup = fresh.get("discovery_setup") or {}
         structure = setup.get("continuation_structure") or fresh.get("continuation_structure") or {}
         trigger = setup.get("trigger_15m") or {}
-        if structure.get("qualified") is not True or trigger.get("qualified") is not True:
+        rsi = fresh.get("asset_1h_rsi") or {}
+        fatigue = fresh.get("asset_1h_fatigue_guard") or {}
+        if (
+            structure.get("qualified") is not True or trigger.get("qualified") is not True
+            or rsi.get("allowed") is not True
+            or fresh.get("asset_1h_fatigue_allowed") is not True
+            or fatigue.get("status") == "unknown" or fatigue.get("blocked") is True
+        ):
             continue
         if f"{symbol}|{direction}" in (expired_candidate_keys or set()):
             continue
@@ -1237,11 +1244,12 @@ def _merge_level_box_candidate_retention(
         item["retention_policy"] = "current_1h_pullback_continuation_structure_and_15m_trigger; maximum_60_minutes_from_first_selection"
         item["selection_policy_version"] = "1h_pullback_continuation_adx_er_top20_60m_v1"
         item["btc_direction"] = direction
-        item["selection_priority"] = "directional_adx_er_1d_6h_1h_then_12h_forward_opportunity"
+        item["selection_priority"] = "daily_directional_top10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
         pool[symbol] = item
     return sorted(
         pool.values(),
         key=lambda item: (
+            -int(bool(item.get("daily_top_10_priority"))),
             -float((item.get("opportunity") or {}).get("adx_er_priority_score") or 0.0),
             -float(item.get("score") or 0.0),
             -float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
@@ -1558,7 +1566,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "support_box_count": (raw_result.get("selection_diagnostics") or {}).get("support_box_count", 0),
             "resistance_box_count": (raw_result.get("selection_diagnostics") or {}).get("resistance_box_count", 0),
             "continuation_structure_count": sum(1 for x in selected if ((x.get("discovery_setup") or {}).get("continuation_structure") or {}).get("qualified") is True),
-            "adx_er_ranking_timeframes": ["1d", "6h", "1h"],
+            "rsi_1h_gate_count": sum(1 for x in selected if (x.get("asset_1h_rsi") or {}).get("allowed") is True),
+            "fatigue_1h_gate_count": sum(1 for x in selected if x.get("asset_1h_fatigue_allowed") is True),
+            "daily_top_10_priority_count": sum(1 for x in selected if x.get("daily_top_10_priority") is True),
+            "adx_er_ranking_timeframes": ["1d", "6h"],
             "ranked_candidate_count": len(selected),
             "selected_quality_passed_count": selected_quality_passed_count,
             "new_quality_passed_count": new_quality_passed_count,
