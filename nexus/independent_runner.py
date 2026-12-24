@@ -2626,7 +2626,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         len(selected_snapshot) <= MAX_ACTIVE_CANDIDATES
         and (active_snapshot is None or _identity(selected_snapshot) == _identity(list(active_snapshot or [])))
         and (document.get("selected_count") is None
-             or int(document.get("selected_count") or 0) == len(selected_snapshot))
+             or str(document.get("selected_count")) == str(len(selected_snapshot)))
         and all(candidate_id and symbol and direction in ("bullish", "bearish")
                 for candidate_id, symbol, direction in _identity(selected_snapshot))
     )
