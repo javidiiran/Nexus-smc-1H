@@ -1785,6 +1785,28 @@ def _signal_message(event: dict[str, Any]) -> str:
     def fmt_number(value: Any, spec: str = ".8g", fallback: str = "ناموجود") -> str:
         return format(value, spec) if isinstance(value, (int, float)) else fallback
 
+    def fatigue_summary(label: str, guard: dict[str, Any] | None) -> str:
+        guard = guard if isinstance(guard, dict) else {}
+        status_labels = {
+            "healthy": "سالم و بدون خستگی مؤثر",
+            "caution": "هشدار خستگی",
+            "blocked": "خسته / فرسوده",
+            "unknown": "نامشخص",
+        }
+        status = status_labels.get(str(guard.get("status") or "unknown"), "نامشخص")
+        score = guard.get("score")
+        score_text = f"{score}/100" if isinstance(score, (int, float)) else "ناموجود"
+        blocked = "بله" if guard.get("blocked") is True else "خیر" if guard.get("blocked") is False else "نامشخص"
+        reversal = "تأیید شده" if guard.get("reversal_confirmed") is True else "تأیید نشده" if guard.get("reversal_confirmed") is False else "نامشخص"
+        evidence = guard.get("evidence_group_count")
+        evidence_text = str(evidence) if isinstance(evidence, (int, float)) else "نامشخص"
+        return f"خستگی ۱H {label}: {status} | امتیاز: {score_text} | مسدودکننده: {blocked} | شواهد مستقل: {evidence_text} | برگشت روند: {reversal}"
+
+    asset_fatigue_text = fatigue_summary("ارز", event.get("hourly_fatigue_guard"))
+    btc_fatigue_text = fatigue_summary(
+        "بیت‌کوین", (event.get("btc_final_check") or {}).get("hourly_fatigue_guard"),
+    )
+
     targets = event.get("targets") or {}
     target_text = " | ".join(
         f"TP{i}: {fmt_number(targets.get(key))}"
@@ -1877,6 +1899,8 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور دوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز نهایی BTC (شکست SMC ۳۰دقیقه + خستگی جهت‌دار ۱H + RSI/سیگنال ۱H): {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی: {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('status', 'نامشخص')} | RSI: {(event.get('btc_final_check', {}).get('rsi_1h') or {}).get('value', 'نامشخص')} | سیگنال: {(event.get('btc_final_check', {}).get('rsi_1h') or {}).get('signal', 'نامشخص')}",
+        asset_fatigue_text,
+        btc_fatigue_text,
     ]
     lines.extend(_format_rsi14_1h(
         f"ارز {event.get('symbol') or 'سیگنال'}", event.get("asset_market") or {},
