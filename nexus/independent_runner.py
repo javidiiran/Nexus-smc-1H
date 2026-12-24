@@ -40,10 +40,10 @@ ENGINE1_PATH = "data/engine1_latest.json"
 ENGINE1_STATE_PATH = "data/engine1_state.json"
 ENGINE2_PATH = "data/engine2_candidates.json"
 ENGINE2_FILTER_REPORT_PATH = "data/engine2_filter_report.json"
-ENGINE2_SIGNAL_STATE_PATH = "data/engine2_signal_state.json"
-ENGINE2_SIGNAL_ARCHIVE_PATH = "data/engine2_signal_signal_archive.json"
-ENGINE2_SIGNAL_PENDING_DELIVERY_PATH = "data/engine2_signal_pending_signal_deliveries.json"
-ENGINE2_SIGNAL_STATUS_PATH = "data/engine2_signal_status.json"
+ENGINE2_SIGNAL_STATE_PATH = "data/engine3_state.json"
+ENGINE2_SIGNAL_ARCHIVE_PATH = "data/engine3_signal_archive.json"
+ENGINE2_SIGNAL_PENDING_DELIVERY_PATH = "data/engine3_pending_signal_deliveries.json"
+ENGINE2_SIGNAL_STATUS_PATH = "data/engine3_status.json"
 
 SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60}
 INTERVALS = {"engine1": 10 * 60, "engine2": 30}
@@ -1507,7 +1507,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     now_ms = int(utc_now().timestamp() * 1000)
     if raw_result is None:
         raw_result = {
-            "btc_gate": gate, "selected_top_20": [], "all_asset_evaluations": [],
+            "btc_gate": gate, "selected_top_10": [], "selected_top_20": [], "all_asset_evaluations": [],
             "universe_count": 0, "eligible_count": 0, "selection_diagnostics": {},
         }
     gate = dict(raw_result.get("btc_gate") or gate)
@@ -2131,7 +2131,7 @@ def _update_signal_archive_price_checkpoints(
     if changed:
         save_json(
             ENGINE2_SIGNAL_ARCHIVE_PATH,
-            {"schema_version": "nexus.engine2_signal.signals.v2", "events": archive_events,
+            {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
              **({"cleared_at": cleared_at} if cleared_at else {})},
             token, repository, "Update NEXUS archived signal performance checkpoints", compress=True,
         )
@@ -2205,7 +2205,7 @@ def _deliver_pending_signal_events(
         events[:] = [event for event in retained_events if event.get("delivery_status") != "delivered"]
         save_json(
             ENGINE2_SIGNAL_PENDING_DELIVERY_PATH,
-            {"schema_version": "nexus.engine2_signal.pending-deliveries.v1", "events": events},
+            {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
             token, repository, "Update pending NEXUS signal delivery queue", compress=True,
         )
     return delivered_count
@@ -2408,7 +2408,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             archive_keys.add(key)
     if len(archive_events) != len(archive.get("events") or []):
         save_json(ENGINE2_SIGNAL_ARCHIVE_PATH,
-                  {"schema_version": "nexus.engine2_signal.signals.v2", "events": archive_events,
+                  {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
                    **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
                   token, repository, "Reconcile NEXUS final-signal archive", compress=True)
 
@@ -2418,7 +2418,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         state, _ = load_json(ENGINE2_SIGNAL_STATE_PATH, token, repository, default={})
         state = state if isinstance(state, dict) else {}
         inactive_state = {
-            "schema_version": "nexus.engine2_signal.state.v1",
+            "schema_version": "nexus.engine3.state.v1",
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": state.get("resolved_candidates") or {},
             "symbol_signal_cooldowns": state.get("symbol_signal_cooldowns") or {},
@@ -2429,7 +2429,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "Disable NEXUS Engine 2 when Engine 2 watchlist is empty",
         )
         inactive_status = {
-            "schema_version": "nexus.engine2_signal.status.v1",
+            "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
             "source_engine2_generated_at": document.get("generated_at"),
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
@@ -2466,7 +2466,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             state, _ = load_json(ENGINE2_SIGNAL_STATE_PATH, token, repository, default={})
             state = state if isinstance(state, dict) else {}
             inactive_state = {
-                "schema_version": "nexus.engine2_signal.state.v1",
+                "schema_version": "nexus.engine3.state.v1",
                 "updated_at": utc_now().isoformat(),
                 "resolved_candidates": state.get("resolved_candidates") or {},
                 "candidate_windows": {},
@@ -2476,7 +2476,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
                 "Disable NEXUS Engine 2 after live BTC market-window closure",
             )
             inactive_status = {
-                "schema_version": "nexus.engine2_signal.status.v1",
+                "schema_version": "nexus.engine3.status.v1",
                 "checked_at": utc_now().isoformat(),
                 "source_engine2_generated_at": document.get("generated_at"),
                 "source_engine1_generated_at": document.get("source_engine1_generated_at"),
@@ -2619,7 +2619,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     # Keep the complete Engine 2 handoff for planning/reporting.
     if not candidates or not btc_directional:
         empty_state = {
-            "schema_version": "nexus.engine2_signal.state.v1",
+            "schema_version": "nexus.engine3.state.v1",
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": resolved,
             "symbol_signal_cooldowns": symbol_signal_cooldowns,
@@ -2630,7 +2630,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "Persist empty NEXUS Engine 2 candidate state",
         )
         empty_status = {
-            "schema_version": "nexus.engine2_signal.status.v1",
+            "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
             "source_engine2_generated_at": document.get("generated_at"),
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
@@ -2730,7 +2730,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         candidate_windows[cid] = window
 
     current_state_document = {
-        "schema_version": "nexus.engine2_signal.state.v1", "updated_at": utc_now().isoformat(),
+        "schema_version": "nexus.engine3.state.v1", "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved, "symbol_signal_cooldowns": symbol_signal_cooldowns,
         "candidate_windows": candidate_windows,
     }
@@ -3053,7 +3053,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         # cancelled after sending but before its final state write, the next run
         # can also reconstruct it from the queued/archive signal record.
         pre_delivery_state = {
-            "schema_version": "nexus.engine2_signal.state.v1",
+            "schema_version": "nexus.engine3.state.v1",
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": resolved,
             "symbol_signal_cooldowns": symbol_signal_cooldowns,
@@ -3064,7 +3064,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
                   "Persist NEXUS one-hour signal cooldown before Telegram delivery")
         events.extend(new_events)
         save_json(ENGINE2_SIGNAL_PENDING_DELIVERY_PATH,
-                  {"schema_version": "nexus.engine2_signal.pending-deliveries.v1", "events": events},
+                  {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
                   token, repository, "Queue new NEXUS final-signal deliveries", compress=True)
         latest_archive, _ = load_json(ENGINE2_SIGNAL_ARCHIVE_PATH, token, repository, default={"events": []})
         latest_archive = latest_archive if isinstance(latest_archive, dict) else {"events": []}
@@ -3079,7 +3079,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
                 latest_events.append(_signal_archive_record(event))
                 existing_keys.add(key)
         save_json(ENGINE2_SIGNAL_ARCHIVE_PATH,
-                  {"schema_version": "nexus.engine2_signal.signals.v2", "events": latest_events,
+                  {"schema_version": "nexus.engine3.signals.v2", "events": latest_events,
                    **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
                   token, repository, "Archive compact NEXUS final signals", compress=True)
         archive_events = latest_events
@@ -3096,7 +3096,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         )
 
     state = {
-        "schema_version": "nexus.engine2_signal.state.v1",
+        "schema_version": "nexus.engine3.state.v1",
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
         "symbol_signal_cooldowns": symbol_signal_cooldowns,
@@ -3334,7 +3334,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     setup_ready_count = signal_count
     report_checked_at = utc_now()
     status = {
-        "schema_version": "nexus.engine2_signal.status.v1",
+        "schema_version": "nexus.engine3.status.v1",
         "checked_at": report_checked_at.isoformat(),
         "checked_at_tehran": report_checked_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
         "report_freshness": {
