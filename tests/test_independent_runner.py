@@ -185,7 +185,6 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
             "candidate_id": f"id-{symbol}", "symbol": symbol, "source_key": symbol,
             "direction": "bullish", "eligible": True, "score": score,
             "daily_return_24h_pct": daily, "change_6h_pct": 0.6,
-            "daily_top_10_priority": False,
             "asset_1h_rsi": {"status": "ok", "allowed": True, "value": 65.0, "signal": 50.0},
             "asset_1h_fatigue_guard": {"status": "healthy", "blocked": False},
             "asset_1h_fatigue_allowed": True,
@@ -207,7 +206,7 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
             "selected_at": selected_at,
             "selection_expires_at_ms": self.now_ms - 1,
             "selection_policy_version": "legacy",
-            "asset_gate": {"rsi_1h": True, "fatigue_1h": True},
+            "asset_gate": {"daily_trend_healthy": True, "rsi_1h": True, "fatigue_1h": True},
         }
 
     def merge(self, fresh, previous, context, now_ms=None):
@@ -222,11 +221,11 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
                 fresh, previous, context, "bullish", now_ms or self.now_ms,
             )
 
-    def test_candidate_is_retained_past_one_hour_when_pool_has_fewer_than_twenty(self):
+    def test_candidate_expires_after_60_minutes_even_when_pool_is_small(self):
         selected_at = (self.now - timedelta(hours=4)).isoformat()
         candidate = self.candidate(selected_at=selected_at)
         retained = self.merge([candidate], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
-        self.assertEqual([x["symbol"] for x in retained], [candidate["symbol"]])
+        self.assertEqual(retained, [])
 
     def test_previous_candidate_is_not_retained_without_a_current_fresh_setup(self):
         legacy = self.candidate()
@@ -273,17 +272,17 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         )
         self.assertEqual([x["symbol"] for x in selected], [candidate["symbol"]])
 
-    def test_one_hour_deadline_rotates_non_top10_only_when_twenty_qualify(self):
+    def test_one_hour_deadline_expires_candidates_and_caps_watchlist_at_ten(self):
         fresh = [self.candidate(f"PF_POOL{i:02d}") for i in range(20)]
         old = self.candidate("PF_POOL00", selected_at=(self.now - timedelta(hours=2)).isoformat())
         fresh[0]["selected_at"] = old["selected_at"]
         context = self.engine1_context([(item["symbol"], 100.0, 1.0) for item in fresh])
         selected = self.merge(fresh, [old], context)
         self.assertNotIn("PF_POOL00", [item["symbol"] for item in selected])
-        self.assertEqual(len(selected), 19)
+        self.assertEqual(len(selected), 10)
 
-    def test_daily_top10_candidate_gets_three_hour_search_window(self):
-        fresh = [self.candidate(f"PF_TOP{i:02d}") for i in range(20)]
+    def test_daily_mover_status_cannot_extend_the_fixed_60_minute_window(self):
+        fresh = [self.candidate(f"PF_TOP{i:02d}") for i in range(12)]
         old = self.candidate(
             "PF_TOP00", selected_at=(self.now - timedelta(hours=2)).isoformat(),
         )
@@ -292,23 +291,18 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         old["daily_top_10_priority"] = True
         context = self.engine1_context([(item["symbol"], 100.0, 1.0) for item in fresh])
         selected = self.merge(fresh, [old], context)
-        self.assertIn("PF_TOP00", [item["symbol"] for item in selected])
-        self.assertEqual(len(selected), 20)
-        top = next(item for item in selected if item["symbol"] == "PF_TOP00")
-        self.assertEqual(top["signal_search_window_minutes"], 180)
+        self.assertNotIn("PF_TOP00", [item["symbol"] for item in selected])
+        self.assertEqual(len(selected), 10)
+        self.assertTrue(all(item["signal_search_window_minutes"] == 60 for item in selected))
 
-    def test_three_hour_deadline_is_preserved_if_daily_top10_rank_drops(self):
-        fresh = [self.candidate(f"PF_STABLE{i:02d}") for i in range(20)]
-        selected_at = (self.now - timedelta(hours=2)).isoformat()
-        old = self.candidate("PF_STABLE00", selected_at=selected_at)
-        old["daily_top_10_priority"] = True
-        old["signal_search_window_minutes"] = 180
-        fresh[0]["selected_at"] = selected_at
-        fresh[0]["daily_top_10_priority"] = False
-        context = self.engine1_context([(item["symbol"], 100.0, 1.0) for item in fresh])
-        selected = self.merge(fresh, [old], context)
-        retained = next(item for item in selected if item["symbol"] == "PF_STABLE00")
-        self.assertEqual(retained["signal_search_window_minutes"], 180)
+    def test_signal_window_is_always_fixed_at_60_minutes(self):
+        selected_at = (self.now - timedelta(minutes=61)).isoformat()
+        old = self.candidate("PF_FIXED", selected_at=selected_at)
+        fresh = self.candidate("PF_FIXED", selected_at=selected_at)
+        selected = self.merge(
+            [fresh], [old], self.engine1_context([(old["symbol"], 100.0, 1.0)]),
+        )
+        self.assertEqual(selected, [])
 
     def test_same_sqzmom_event_does_not_change_candidate_identity_or_selected_at(self):
         candidate = self.candidate()
@@ -342,15 +336,15 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         retained = self.merge([fresh], [old], self.engine1_context([(old["symbol"], 102.0, 1.0)]))
         self.assertEqual(len(retained), 1)
 
-    def test_daily_top10_priority_ranks_before_adx_er_and_forward_opportunity(self):
+    def test_daily_mover_priority_is_removed_and_continuation_score_ranks_candidates(self):
         daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0, daily=1.0)
         daily["daily_top_10_priority"] = True
         high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0, daily=-5.0)
         rows = [(daily["symbol"], 100.0, 1.0), (high_score["symbol"], 100.0, -5.0)]
         rows.extend((f"PF_MID{i}", 100.0, float(10 - i)) for i in range(9))
         selected = self.merge([daily, high_score], [], self.engine1_context(rows))
-        self.assertEqual(selected[0]["symbol"], "PF_DAILY")
-        self.assertTrue(selected[0]["daily_top_10_priority"])
+        self.assertEqual(selected[0]["symbol"], "PF_SCORE")
+        self.assertNotIn("daily_top_10_priority", selected[0])
         self.assertGreater(
             selected[0]["opportunity"]["adx_er_priority_score"],
             0.0,
@@ -739,7 +733,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         )
 
     def test_engine2_signal_receives_at_most_the_final_twenty_engine2_candidates(self):
-        self.assertEqual(MAX_ACTIVE_CANDIDATES, 20)
+        self.assertEqual(MAX_ACTIVE_CANDIDATES, 10)
 
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
