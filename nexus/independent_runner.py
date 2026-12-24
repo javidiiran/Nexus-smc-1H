@@ -2457,12 +2457,39 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     pending_doc = pending_doc if isinstance(pending_doc, dict) else {"events": []}
     events = list(pending_doc.get("events") or [])
     pending_ids = {str(item.get("signal_id") or "") for item in events}
+    # The signal lock is committed before the pending queue and archive. If a
+    # delivered event later disappears from the queue, an old archive copy
+    # must never resurrect it as pending and resend the same Telegram text.
+    signal_state_for_recovery, _ = load_json(
+        ENGINE2_SIGNAL_STATE_PATH, token, repository, default={},
+    )
+    signal_state_for_recovery = (
+        signal_state_for_recovery if isinstance(signal_state_for_recovery, dict) else {}
+    )
+    recovery_cooldowns = signal_state_for_recovery.get("symbol_signal_cooldowns") or {}
+    archive_delivery_reconciled = False
+    recovery_now_ts = utc_now().timestamp()
     for legacy_event in archive_events:
         if legacy_event.get("delivery_status") in ("pending", "charts_pending"):
             legacy_id = str(legacy_event.get("signal_id") or "")
-            if legacy_id not in pending_ids:
-                events.append(dict(legacy_event))
-                pending_ids.add(legacy_id)
+            if legacy_id in pending_ids:
+                continue
+            legacy_symbol = str(legacy_event.get("symbol") or "").strip().upper()
+            owner = recovery_cooldowns.get(legacy_symbol) or {}
+            try:
+                owner_until_ts = float(owner.get("until_ts", 0))
+            except (TypeError, ValueError, OverflowError):
+                owner_until_ts = 0.0
+            if legacy_id and legacy_id == str(owner.get("signal_id") or "") and owner_until_ts > recovery_now_ts:
+                legacy_event["delivery_status"] = "delivery_unknown"
+                legacy_event["delivery_error"] = (
+                    "archive_pending_conflicts_with_persisted_signal_lock; automatic_replay_disabled"
+                )
+                legacy_event["delivery_reconciled_at"] = utc_now().isoformat()
+                archive_delivery_reconciled = True
+                continue
+            events.append(dict(legacy_event))
+            pending_ids.add(legacy_id)
     cleared_time = parse_time(archive_cleared_at)
     archive_keys = {(str(x.get("symbol") or "").upper(), str(x.get("direction") or "").lower(),
                      str(x.get("signal_at") or "")) for x in archive_events}
@@ -2475,7 +2502,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         if key not in archive_keys:
             archive_events.append(_signal_archive_record(pending_event))
             archive_keys.add(key)
-    if len(archive_events) != len(archive.get("events") or []):
+    if archive_delivery_reconciled or len(archive_events) != len(archive.get("events") or []):
         save_json(ENGINE2_SIGNAL_ARCHIVE_PATH,
                   {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
                    **({"cleared_at": archive_cleared_at} if archive_cleared_at else {})},
