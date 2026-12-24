@@ -1190,7 +1190,7 @@ def _merge_level_box_candidate_retention(
     engine1_context: dict[str, Any], btc_direction: str | None, now_ms: int,
     expired_candidate_keys: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Keep only currently qualified pullback-continuation setups for up to 60 minutes."""
+    """Retain valid 1H pullback candidates; apply 1H/3H deadlines only when the pool is full."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
@@ -1208,11 +1208,10 @@ def _merge_level_box_candidate_retention(
             continue
         setup = fresh.get("discovery_setup") or {}
         structure = setup.get("continuation_structure") or fresh.get("continuation_structure") or {}
-        trigger = setup.get("trigger_15m") or {}
-        rsi = fresh.get("asset_1h_rsi") or {}
+         rsi = fresh.get("asset_1h_rsi") or {}
         fatigue = fresh.get("asset_1h_fatigue_guard") or {}
         if (
-            structure.get("qualified") is not True or trigger.get("qualified") is not True
+            structure.get("qualified") is not True
             or rsi.get("allowed") is not True
             or fresh.get("asset_1h_fatigue_allowed") is not True
             or fatigue.get("status") == "unknown" or fatigue.get("blocked") is True
@@ -1229,7 +1228,12 @@ def _merge_level_box_candidate_retention(
             age_ms = now_ms - int(selected_dt.timestamp() * 1000)
         except (TypeError, ValueError, OverflowError):
             selected_dt, age_ms, selected_at = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc), 0, now_iso
-        if age_ms < -5 * 60_000 or age_ms >= 60 * 60_000:
+        daily_top10 = bool(fresh.get("daily_top_10_priority"))
+        search_window_ms = (3 if daily_top10 else 1) * 60 * 60_000
+        # A deadline rotates candidates only when the full top-20 pool exists.
+        if age_ms < -5 * 60_000 or (
+            len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and age_ms >= search_window_ms
+        ):
             continue
         item = dict(fresh)
         item["selected_at"] = selected_at
@@ -1238,11 +1242,13 @@ def _merge_level_box_candidate_retention(
             (prior or {}).get("candidate_id")
             or hashlib.sha256(f"{symbol}|{direction}|{selected_at}".encode("utf-8")).hexdigest()[:32]
         )
-        item["selection_expires_at_ms"] = int(selected_dt.timestamp() * 1000) + 60 * 60_000
+        item["signal_search_deadline_ms"] = int(selected_dt.timestamp() * 1000) + search_window_ms
+        item["selection_expires_at_ms"] = item["signal_search_deadline_ms"]
         item["selection_origin"] = "persistent_incumbent" if prior else "new_selection"
         item["retained"] = bool(prior)
-        item["retention_policy"] = "current_1h_pullback_continuation_structure_and_15m_trigger; maximum_60_minutes_from_first_selection"
-        item["selection_policy_version"] = "1h_pullback_continuation_adx_er_top20_60m_v1"
+        item["retention_policy"] = "retain_while_1h_structure_rsi_fatigue_and_btc_window_valid; 1h_or_3h_signal_deadline_rotates_only_when_20_qualified_candidates_exist"
+        item["signal_search_window_minutes"] = 180 if daily_top10 else 60
+        item["selection_policy_version"] = "1h_pullback_rsi_fatigue_adx_er_top20_1h_3h_v2"
         item["btc_direction"] = direction
         item["selection_priority"] = "daily_directional_top10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
         pool[symbol] = item
@@ -1317,10 +1323,13 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         str(x.get("symbol") or "").upper() for x in fresh_candidates
         if isinstance(x, dict) and x.get("eligible") is True
     }
-    expired_keys = {
-        str(x) for x in (document.get("selection_expired_candidate_keys") or [])
-        if str(x).endswith("|" + direction)
-    } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
+    expired_keys = (
+        {
+            str(x) for x in (document.get("selection_expired_candidate_keys") or [])
+            if str(x).endswith("|" + direction)
+        } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
+        if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES else set()
+    )
     for old in current:
         symbol = str(old.get("symbol") or "").upper()
         if symbol not in fresh_symbols:
@@ -1329,7 +1338,8 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             selected_dt = datetime.fromisoformat(str(old.get("selected_at") or "").replace("Z", "+00:00"))
             if selected_dt.tzinfo is None:
                 selected_dt = selected_dt.replace(tzinfo=timezone.utc)
-            if now_ms - int(selected_dt.timestamp() * 1000) >= 60 * 60_000:
+            deadline_ms = (3 if old.get("daily_top_10_priority") else 1) * 60 * 60_000
+            if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and now_ms - int(selected_dt.timestamp() * 1000) >= deadline_ms:
                 expired_keys.add(f"{symbol}|{direction}")
         except (TypeError, ValueError, OverflowError):
             pass
@@ -1353,7 +1363,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         "live_asset_revalidation": {
             "status": "ok", "checked": len(current), "retained": len(alive),
             "removed_count": len(removed), "removed_symbols": removed,
-            "policy": "current_1h_pullback_continuation_structure_and_15m_trigger; maximum_60_minutes_from_first_selection",
+            "policy": "retain_valid_1h_structure_rsi_fatigue; 1h_or_3h deadline rotates only when 20 qualified candidates exist",
             "checked_at": updated_at,
         },
         "candidate_set_hash": _candidate_set_hash(alive, gate),
@@ -1465,9 +1475,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             str(x.get("symbol") or "").upper() for x in fresh_candidates
             if isinstance(x, dict) and x.get("eligible") is True
         }
-        expired_keys = {
+        expired_keys = (
+        {
             str(x) for x in previous_expired_keys if str(x).endswith("|" + direction)
         } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
+        if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES else set()
+    )
         for old in previous_candidates:
             symbol = str(old.get("symbol") or "").upper()
             if symbol not in fresh_symbols:
@@ -1476,7 +1489,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 selected_dt = datetime.fromisoformat(str(old.get("selected_at") or "").replace("Z", "+00:00"))
                 if selected_dt.tzinfo is None:
                     selected_dt = selected_dt.replace(tzinfo=timezone.utc)
-                if now_ms - int(selected_dt.timestamp() * 1000) >= 60 * 60_000:
+                deadline_ms = (3 if old.get("daily_top_10_priority") else 1) * 60 * 60_000
+                if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and now_ms - int(selected_dt.timestamp() * 1000) >= deadline_ms:
                     expired_keys.add(f"{symbol}|{direction}")
             except (TypeError, ValueError, OverflowError):
                 pass
@@ -1605,7 +1619,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
 
 def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) -> bool:
-    """Confirm entry only when the latest closed 15m trigger and 5m confirmation both pass."""
+    """Confirm entry using the original latest-closed-5M MACD trigger formula."""
     if str(plan.get("status") or "").lower() in {
         "insufficient_data", "data_fetch_failed", "invalidated", "no_setup",
     }:
@@ -1619,7 +1633,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
             return item.get("sequence_passed") is True
         return item.get("confirmed") is True  # compatibility for direct callers/tests
 
-    technical = passed(plan.get("15m_trigger")) and passed(plan.get("5m_alignment"))
+    technical = passed(plan.get("5m_alignment"))
     valid_price = (
         isinstance(live_price, (int, float)) and not isinstance(live_price, bool)
         and isfinite(float(live_price)) and float(live_price) > 0
@@ -2633,8 +2647,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         str(item.get("candidate_id") or "") for item in candidates
     ]
     result["source_engine2_candidate_set_hash"] = document.get("candidate_set_hash")
-    # Entry requires the latest two CLOSED 15m MACD histogram tips followed
-    # by the latest two CLOSED 5m tips. Neither stage is latched across cycles.
+    # Entry is checked directly on the original 5M formula; the 15M stage is not a gate.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
         if not cid or plan.get("status") == "invalidated":
@@ -2646,7 +2659,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         window = candidate_windows.get(cid) or {}
         window.pop("macd_sequence", None)
         window.pop("pending_15m_trigger", None)
-        all_passed = trigger15.get("confirmed") is True and trigger5.get("confirmed") is True
+        all_passed = trigger5.get("confirmed") is True
         for item in (trigger15, trigger5, trigger1):
             item["raw_confirmed"] = bool(item.get("confirmed"))
             item["sequence_passed"] = bool(item.get("confirmed"))
@@ -2654,18 +2667,14 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         plan["1m_macd_alignment"] = trigger1
         plan["1m_trend_alignment"] = trigger1
         plan["macd_sequence"] = {
-            "stage": "complete" if all_passed else (
-                "waiting_15m_trigger" if trigger15.get("confirmed") is not True else "waiting_5m_confirmation"
-            ),
-            "policy_version": "15m_then_5m_latest_two_closed_histogram_tips_slope_v1",
-            "simultaneous": False,
-            "15m_passed": bool(trigger15.get("confirmed")),
+            "stage": "complete" if all_passed else "waiting_5m_trigger",
+            "policy_version": "5m_latest_two_closed_histogram_tips_slope_v1",
+            "simultaneous": True,
+            "15m_informational": bool(trigger15.get("confirmed")),
             "5m_passed": bool(trigger5.get("confirmed")),
             "1m_informational": bool(trigger1.get("confirmed")),
         }
-        plan["macd_sequence_stage"] = "complete" if all_passed else (
-            "waiting_15m_trigger" if trigger15.get("confirmed") is not True else "waiting_5m_confirmation"
-        )
+        plan["macd_sequence_stage"] = "complete" if all_passed else "waiting_5m_trigger"
         plan["entry_setup_confirmed"] = all_passed
         if all_passed:
             plan.update({
@@ -2678,16 +2687,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             missing = []
             plan.update({
                 "status": "waiting_confirmation",
-                "signal_gate_status": (
-                    "waiting_for_15m_macd_slope_trigger"
-                    if trigger15.get("confirmed") is not True
-                    else "waiting_for_5m_macd_slope_confirmation"
-                ),
-                "reason": (
-                    "در انتظار تریگر شیب دو نوک آخر هیستوگرام ۱۵ دقیقه."
-                    if trigger15.get("confirmed") is not True
-                    else "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار تأیید نهایی شیب دو نوک آخر هیستوگرام ۵ دقیقه."
-                ),
+                "signal_gate_status": "waiting_for_5m_macd_slope_trigger",
+                "reason": "در انتظار تریگر اصلی شیب دو نوک آخر هیستوگرام MACD پنج‌دقیقه.",
             })
         candidate_windows[cid] = window
 
@@ -2778,17 +2779,9 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             (plan.get("entry_zone") or {})["low"] <= live_price <= (plan.get("entry_zone") or {})["high"]
         )
         if not entry_confirmed_live:
-            if plan.get("macd_sequence_stage") in ("waiting_15m_trigger", "waiting_5m_confirmation"):
-                missing = [
-                    label for label, key in (("۱۵ دقیقه", "15m_trigger"), ("۵ دقیقه", "5m_alignment"))
-                    if (plan.get(key) or {}).get("confirmed") is not True
-                ]
-                plan["signal_gate_status"] = (
-                    "waiting_for_15m_macd_slope_trigger"
-                    if (plan.get("15m_trigger") or {}).get("confirmed") is not True
-                    else "waiting_for_5m_macd_slope_confirmation"
-                )
-                plan["reason"] = "در انتظار تریگر ۱۵ دقیقه و سپس تأیید نهایی ۵ دقیقه: " + "، ".join(missing) + "."
+            if plan.get("macd_sequence_stage") == "waiting_5m_trigger":
+                plan["signal_gate_status"] = "waiting_for_5m_macd_slope_trigger"
+                plan["reason"] = "در انتظار تریگر اصلی شیب دو نوک آخر هیستوگرام MACD پنج‌دقیقه."
             else:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "تریگر ۵ دقیقه تأیید شده است؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
