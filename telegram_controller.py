@@ -930,7 +930,7 @@ def send_asset_detail(symbol: str) -> None:
     if plan is None and candidate is not None:
         plan = candidate
         from main import format_asset_summary
-        send_report(f"📊 جزئیات {symbol}\n{format_asset_summary(plan)}\n\nبرای این ارز هنوز برنامهٔ ورود ذخیره‌شده‌ای در موتور سوم وجود ندارد.")
+        send_report(f"📊 جزئیات {symbol}\n{format_asset_summary(plan)}\n\nبرای این ارز هنوز برنامهٔ ورود ذخیره‌شده‌ای در موتور دوم وجود ندارد.")
     elif plan is None:
         send_report(f"📊 جزئیات {symbol}\nاین نماد در گزارش بازار است؛ هنوز برنامهٔ ورود معاملاتی برای آن تعریف نشده است.")
     else:
@@ -973,13 +973,13 @@ def send_asset_detail(symbol: str) -> None:
 
 
 def send_entry_points_report() -> None:
-    """Render the latest complete Engine 3 plan snapshot; never start a scan from a report button."""
+    """Render the latest complete Engine 2 plan snapshot; never start a scan from a report button."""
     try:
         status = github_read_json("data/engine3_status.json")
     except Exception as exc:
         send_report(
             "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
-            f"دریافت snapshot موتور سوم ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
+            f"دریافت snapshot موتور دوم ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
         return
 
@@ -1023,7 +1023,7 @@ def send_entry_points_report() -> None:
                   else "مجوز زندهٔ BTC بسته است")
         send_report(
             report_header + "\n"
-            + "🎯 NEXUS FUTURES | وضعیت موتور سوم\n"
+            + "🎯 NEXUS FUTURES | وضعیت موتور دوم\n"
             + f"{reason} | جهت BTC: {direction} | مرحله: {stage}\n"
             f"آخرین بررسی: {checked_at or 'نامشخص'}\n"
             "چکر تازگی منبع: قدیمی ✗ | گزارش ورود تا دریافت handoff تازه قابل اقدام نیست.\n"
@@ -1061,7 +1061,7 @@ def send_entry_points_report() -> None:
         send_report(
             report_header + "\n"
             + "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\n"
-            + f"در آخرین snapshot موتور سوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}\n"
+            + f"در آخرین snapshot موتور دوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}\n"
             + ("چکر تازگی: تازه ✓" if age_seconds <= 300 and age_seconds >= -60 else "چکر تازگی: قدیمی ✗")
         )
         return
@@ -1071,7 +1071,7 @@ def send_entry_points_report() -> None:
     freshness_limit = int(freshness.get("max_age_seconds") or 300)
     if age_seconds > freshness_limit or age_seconds < -60:
         warnings.append(
-            f"⚠️ چکر تازگی: گزارش موتور سوم قدیمی است (سن {int(age_seconds)} ثانیه؛ حد مجاز {freshness_limit} ثانیه). "
+            f"⚠️ چکر تازگی: گزارش موتور دوم قدیمی است (سن {int(age_seconds)} ثانیه؛ حد مجاز {freshness_limit} ثانیه). "
             "اطلاعات فقط برای مشاهده است و مبنای ورود لحظه‌ای نیست."
         )
     else:
@@ -1099,7 +1099,7 @@ def send_entry_points_report() -> None:
     try:
         engine2_document = github_read_json("data/engine2_candidates.json")
     except Exception as exc:
-        warnings.append(f"⚠️ دریافت فهرست جاری موتور دوم ممکن نشد ({type(exc).__name__})؛ ترتیب زیر مربوط به آخرین snapshot کامل موتور سوم است.")
+        warnings.append(f"⚠️ دریافت فهرست جاری موتور دوم ممکن نشد ({type(exc).__name__})؛ ترتیب زیر مربوط به آخرین snapshot کامل موتور دوم است.")
     try:
         latest_engine1_at = _load_engine1_snapshot().get("generated_at")
     except Exception as exc:
@@ -1124,15 +1124,15 @@ def send_entry_points_report() -> None:
         consumed_engine2_at = status.get("source_engine2_generated_at")
         if not latest_engine2_at or consumed_engine2_at != latest_engine2_at:
             warnings.append(
-                "⚠️ موتور سوم هنوز آخرین handoff موتور دوم را پردازش نکرده است؛ "
+                "⚠️ موتور دوم هنوز آخرین handoff موتور دوم را پردازش نکرده است؛ "
                 f"منبع برنامه‌ها: {consumed_engine2_at or 'نامشخص'} | "
                 f"آخرین انتخاب موتور دوم: {latest_engine2_at or 'نامشخص'}. "
-                "برنامه‌های فعلی تا چرخه بعدی موتور سوم صرفاً snapshot قبلی هستند."
+                "برنامه‌های فعلی تا چرخه بعدی موتور دوم صرفاً snapshot قبلی هستند."
             )
         if (identity(engine2_candidates) != identity(plans)
                 or engine2_document.get("selected_count") != len(engine2_candidates)
                 or identity(engine2_candidates) != identity(engine2_document.get("active_candidates") or [])):
-            warnings.append("⚠️ فهرست موتور دوم پس از snapshot موتور سوم تغییر کرده است؛ این گزارش آخرین برنامه‌های محاسبه‌شدهٔ موتور سوم را نشان می‌دهد، نه نامزدهای هنوز پردازش‌نشدهٔ چرخه جدید.")
+            warnings.append("⚠️ فهرست موتور دوم پس از snapshot موتور دوم تغییر کرده است؛ این گزارش آخرین برنامه‌های محاسبه‌شدهٔ موتور دوم را نشان می‌دهد، نه نامزدهای هنوز پردازش‌نشدهٔ چرخه جدید.")
 
     market_context = status.get("market_context") or {}
     btc_snapshot = market_context.get("btc") or {}
@@ -1159,8 +1159,8 @@ def send_entry_points_report() -> None:
     }
     report = build_entry_report(result, six_tf=None, market_context=market_context, compact=True)
     prefix = (
-        "این برنامه‌ها بر پایه همان خروجی ۲۰تایی موتور دوم در snapshot موتور سوم محاسبه شده‌اند؛ هشدارهای همگام‌سازی نسخه در ادامه آمده‌اند.\n"
-        f"زمان تهیه اطلاعات ستاپ و آخرین محاسبه موتور سوم: {_tehran_report_time(checked_at)} (وقت تهران)\n"
+        "این برنامه‌ها بر پایه همان خروجی ۲۰تایی موتور دوم در snapshot موتور دوم محاسبه شده‌اند؛ هشدارهای همگام‌سازی نسخه در ادامه آمده‌اند.\n"
+        f"زمان تهیه اطلاعات ستاپ و آخرین محاسبه موتور دوم: {_tehran_report_time(checked_at)} (وقت تهران)\n"
         f"زمان انتخاب فهرست موتور دوم: {_tehran_report_time(status.get('source_engine2_generated_at'))} (وقت تهران)\n"
         f"آخرین snapshot موتور اول: {_tehran_report_time(latest_engine1_at)} (وقت تهران)\n"
         f"تعداد ردیف‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
@@ -1277,7 +1277,7 @@ def clear_final_signal_archive() -> int:
             "cleared_at": cleared_at,
         }
         body = {
-            "message": "Clear all saved NEXUS Engine 3 final signals",
+            "message": "Clear all saved NEXUS Engine 2 final signals",
             "content": base64.b64encode(
                 json.dumps(empty_archive, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             ).decode("ascii"),
@@ -1422,7 +1422,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از هر اسکن، مجوز زندهٔ BTC را دوباره می‌سنجد: شکست معتبر SMC نیم‌ساعته، RSI یک‌ساعته در سمت درست خط سیگنال و نبود خستگی یک‌ساعته. در صورت بسته‌بودن هر شرط یا قدیمی‌بودن داده، اسکن بازار و ساخت فهرست انجام نمی‌شود. شرط لازم هر ارز، قرارداشتن قیمت در باکس اصلی حمایت یک‌ساعته برای BUY یا مقاومت یک‌ساعته برای SELL، هم‌جهتی RSI یک‌ساعته و عبور از محافظ خستگی است. نامزد تا وقتی در باکس اصلی و شرایط لازم بماند در فهرست پایدار می‌ماند؛ محدودیت زمانی دو ساعته یا سهمیهٔ روزانه/شش‌ساعته وجود ندارد. رتبه‌بندی با امتیاز فرصت حرکت ۱۲ساعته انجام می‌شود و در صورت نبود کیفیت کافی، فهرست می‌تواند خالی یا کمتر از ۲۰ ارز باشد. موتور سوم ستاپ و سطوح را برای نامزدها محاسبه می‌کند؛ صدور سیگنال به تأیید هم‌زمان MACD در ۱۵M، ۵M و ۱M، کنترل زندهٔ باکس/RSI/خستگی ارز، مجوز زندهٔ BTC و حد ضرر ۱۵M و هدف ساختاری ۱H معتبر نیاز دارد. هیچ سفارشی اجرا نمی‌شود.",
+                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از هر اسکن، مجوز زندهٔ BTC را دوباره می‌سنجد: شکست معتبر SMC نیم‌ساعته، RSI یک‌ساعته در سمت درست خط سیگنال و نبود خستگی یک‌ساعته. در صورت بسته‌بودن هر شرط یا قدیمی‌بودن داده، اسکن بازار و ساخت فهرست انجام نمی‌شود. شرط لازم هر ارز، قرارداشتن قیمت در باکس اصلی حمایت یک‌ساعته برای BUY یا مقاومت یک‌ساعته برای SELL، هم‌جهتی RSI یک‌ساعته و عبور از محافظ خستگی است. نامزد تا وقتی در باکس اصلی و شرایط لازم بماند در فهرست پایدار می‌ماند؛ محدودیت زمانی دو ساعته یا سهمیهٔ روزانه/شش‌ساعته وجود ندارد. رتبه‌بندی با امتیاز فرصت حرکت ۱۲ساعته انجام می‌شود و در صورت نبود کیفیت کافی، فهرست می‌تواند خالی یا کمتر از ۲۰ ارز باشد. موتور دوم ستاپ و سطوح را برای نامزدها محاسبه می‌کند؛ صدور سیگنال به تأیید هم‌زمان MACD در ۱۵M، ۵M و ۱M، کنترل زندهٔ باکس/RSI/خستگی ارز، مجوز زندهٔ BTC و حد ضرر ۱۵M و هدف ساختاری ۱H معتبر نیاز دارد. هیچ سفارشی اجرا نمی‌شود.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
