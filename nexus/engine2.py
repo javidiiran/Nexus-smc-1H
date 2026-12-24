@@ -404,7 +404,8 @@ def _hourly_swing_zone(
         reversal_strength = min(approach_atr, reaction_atr)
         strength_score = 35.0 * _clamp(reversal_strength / 1.8)
         reaction_score = 25.0 * _clamp(reaction_atr / 2.2)
-        speed_score = (20.0 * _clamp((7.0 - reaction_bars) / 6.0) if reaction_bars is not None\n                       else 10.0 * _clamp(reaction_atr / 1.5))
+        speed_score = (20.0 * _clamp((7.0 - reaction_bars) / 6.0) if reaction_bars is not None
+                       else 10.0 * _clamp(reaction_atr / 1.5))
         freshness_score = 20.0 * _clamp(1.0 - age / 96.0)
         structural_score = min(100.0, strength_score + reaction_score + speed_score + freshness_score)
         score = min(100.0, structural_score + float(position.get("proximity_score") or 0.0))
