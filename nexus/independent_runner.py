@@ -3595,6 +3595,15 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         },
         "source_engine2_generated_at": document.get("generated_at"),
         "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+        "source_engine2_candidate_set_hash": document.get("candidate_set_hash"),
+        "source_engine2_selected_count": len(candidates),
+        "source_engine2_selected_symbols": [
+            str(item.get("symbol") or "").upper() for item in candidates
+        ],
+        "source_engine2_candidate_ids": [
+            str(item.get("candidate_id") or "") for item in candidates
+        ],
+        "source_engine2_canonical_list_valid": canonical_list_valid,
         "btc_gate": btc_gate,
         "market_context": market_context,
         "candidate_count": len(candidates),
