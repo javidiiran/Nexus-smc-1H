@@ -1390,19 +1390,11 @@ class TrendIntelligenceEngine:
             candles_1h = _hourly_candles(asset)
             now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
             hourly_data_fresh = _hourly_candles_fresh(candles_1h, now_ms)
-            candles_15m = _quarter_hour_candles(asset)
-            fifteen_data_fresh = _quarter_hour_candles_fresh(candles_15m, now_ms)
-            # Admission is structural only: 1H pullback/base/first response plus aligned 15m turn.
+            # Candidate admission is based only on the 1H pullback-to-continuation structure,
+            # the 1H RSI position and the 1H fatigue guard. Entry triggers belong to 5M monitoring.
             zone = _hourly_swing_zone(asset, direction, require_price_inside=False) if gate_active else {
                 "qualified": False, "timeframe": "1h", "reason": "btc_market_window_closed",
             }
-            sqzmom_trigger = _sqzmom_reversal_trigger(candles_15m, direction) if gate_active and fifteen_data_fresh else {
-                "qualified": False, "direction": direction, "timeframe": "15m",
-                "lookback_closed_candles": SQZMOM_TRIGGER_LOOKBACK_BARS,
-                "reason": "btc_market_window_closed" if not gate_active else "15m_candles_stale_or_missing",
-            }
-            sqzmom_ok = bool(sqzmom_trigger.get("qualified") is True
-                             and sqzmom_trigger.get("direction") == direction)
             hourly_state = (asset.get("timeframes") or {}).get("1h") or {}
             trend_1h = hourly_state.get("direction")
             trend_1h_ok = bool(
@@ -1451,9 +1443,8 @@ class TrendIntelligenceEngine:
                 )
             )
             is_eligible = bool(
-                gate_active and hourly_data_fresh and fifteen_data_fresh
-                and daily_trend_ok and trend_4h_ok
-                and continuation_setup.get("qualified") is True and sqzmom_ok
+                gate_active and hourly_data_fresh
+                and continuation_setup.get("qualified") is True
                 and asset_fatigue_ok and asset_rsi_ok
             )
             rejection_reasons = []
@@ -1462,16 +1453,8 @@ class TrendIntelligenceEngine:
             else:
                 if not hourly_data_fresh:
                     rejection_reasons.append("asset_1h_candles_stale_or_missing")
-                if not fifteen_data_fresh:
-                    rejection_reasons.append("asset_15m_candles_stale_or_missing")
-                if not daily_trend_ok:
-                    rejection_reasons.append("asset_daily_trend_not_aligned_or_unhealthy")
-                if not trend_4h_ok:
-                    rejection_reasons.append("asset_4h_trend_missing_or_misaligned")
                 if continuation_setup.get("qualified") is not True:
                     rejection_reasons.append(str(continuation_setup.get("reason") or "hourly_pullback_base_not_confirmed"))
-                if not sqzmom_ok:
-                    rejection_reasons.append(str(sqzmom_trigger.get("reason") or "15m_directional_trigger_not_confirmed"))
                 if not asset_fatigue_ok:
                     rejection_reasons.append("asset_hourly_fatigue_blocked_or_unknown")
                 if not asset_rsi_ok:
@@ -1506,8 +1489,7 @@ class TrendIntelligenceEngine:
                 "rejection_reasons": rejection_reasons,
                 "discovery_setup": {"timeframe": "1h", "zone": zone,
                                     "continuation_structure": continuation_setup,
-                                    "trigger_15m": sqzmom_trigger,
-                                    "entry_timeframe_owner": "engine2_signal"},
+                                    "entry_timeframe_owner": "5m_signal_monitor"},
                 "continuation_structure": continuation_setup,
                 "swing_setup": swing_setup,
                 "asset_1h_rsi": {
@@ -1525,10 +1507,9 @@ class TrendIntelligenceEngine:
                     "allowed": trend_4h_ok, "timeframe": "4h",
                 },
                 "pullback_setup": pullback_setup,
-                "asset_15m_sqzmom_trigger": {"status": "ok" if sqzmom_ok else "not_qualified",
-                                           "event": sqzmom_trigger, "allowed": sqzmom_ok,
-                                           "timeframe": "15m", "lookback_closed_candles": 5,
-                                           "informational_only": False},
+                "asset_15m_sqzmom_trigger": {"status": "not_used_for_admission",
+                                           "allowed": None, "timeframe": "15m",
+                                           "informational_only": True},
                 "asset_latest_smc_breaks": {
                     "15m": {"status": smc_15m_latest.get("status"),
                             "direction": smc_15m_latest_direction or None,
@@ -1542,9 +1523,10 @@ class TrendIntelligenceEngine:
                 "asset_1h_fatigue_allowed": asset_fatigue_ok,
                 "asset_gate": {
                     "continuation_structure_1h": continuation_setup.get("qualified") is True,
-                    "directional_trigger_15m": sqzmom_ok,
                     "trend_4h_aligned": trend_4h_ok,
                     "daily_trend_aligned": daily_trend_ok,
+                    "daily_and_4h_trend": "informational_only_not_admission",
+                    "entry_trigger": "5m_signal_monitor_only",
                     "adx_er_daily_6h": "ranking_only",
                     "rsi_1h": asset_rsi_ok, "fatigue_1h": asset_fatigue_ok,
                     "passed": is_eligible,
@@ -1556,7 +1538,7 @@ class TrendIntelligenceEngine:
                     "four_hour_direction": (((asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
                     "four_hour_trend_score": (((asset.get("timeframes") or {}).get("4h") or {}).get("trend_score")),
                     "confirmed": _is_directional_trend_leader(asset, direction),
-                    "informational_only": False,
+                    "informational_only": True,
                 },
                 "last_price": price,
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
@@ -1656,17 +1638,16 @@ class TrendIntelligenceEngine:
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
                 "asset_location_rule": "1h_pullback_base_and_initial_continuation_response; support_resistance_box_is_diagnostic_only",
                 "asset_admission_conditions": [
-                    "daily and 4H trend align with the permitted BTC direction; daily trend is not range-like or late/extended",
-                    "mandatory 1H pullback followed by higher-low base and initial bullish response for BUY, or lower-high ceiling and initial bearish response for SELL",
-                    "mandatory direction-aligned 15m SQZMOM reversal trigger in the latest five closed candles",
-                    "mandatory non-blocked 1H fatigue and direction-aligned 1H RSI versus its signal line",
-                    "ADX/ER on 1D and 6H are ranking-only; no minimum threshold",
+                    "mandatory 1H pullback completion and initial continuation response: higher-low base for BUY or lower-high ceiling for SELL",
+                    "mandatory direction-aligned 1H RSI versus its signal line",
+                    "mandatory known and non-blocked 1H fatigue state",
+                    "daily directional top-10 status and ADX/ER on 1D and 6H are ranking-only; no minimum threshold",
                 ],
-                "primary_selection_trigger": "1h pullback-base continuation structure plus direction-aligned 15m SQZMOM turn; 15m/5m MACD slope sequence remains the entry confirmation",
+                "primary_selection_trigger": "1H pullback-to-main-trend continuation structure; entry signal is monitored using the original 5M formula",
                 "asset_hourly_rsi_rule": "mandatory_admission_gate; BUY RSI above signal, SELL RSI below signal",
                 "asset_hourly_fatigue_rule": "mandatory_admission_gate; hourly fatigue must be known and not blocked",
                 "asset_smc_alignment_rule": "Asset 15m/30m SMC breakouts are diagnostics only and are not asset-admission gates.",
-                "candidate_retention": "Retain only while the current structural setup remains qualified and for at most 60 minutes from first selection; remove immediately on structural invalidation or BTC window closure.",
+                "candidate_retention": "Retain while structure, 1H RSI, 1H fatigue and BTC window remain valid; 1H signal-search deadline, extended to 3H for daily directional top-10 candidates, only rotates candidates when 20 qualified alternatives are available. Never remove solely for elapsed time when fewer than 20 qualify.",
                 "ranking_priority": ["daily_directional_top_10_first_after_all_admission_gates", "directional_adx_er_1d_6h_score_descending", "12h_forward_opportunity_score_descending", "remaining_structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
@@ -1674,7 +1655,7 @@ class TrendIntelligenceEngine:
                                   "minimum_potential_reward_risk": 1.0,
                                   "role": "ranking_diagnostic_only_not_an_admission_gate"},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "BTC market permission is unchanged. Asset admission requires the 1H pullback/base/continuation pattern, aligned 15m SQZMOM, non-blocked known 1H fatigue and direction-aligned 1H RSI. Daily directional top-10 status is a ranking priority only after all mandatory gates; ADX/ER on 1D and 6H rank candidates only and never reject them. No support/resistance-origin trigger is required; each selected candidate has a 60-minute signal window.",
+                "note": "BTC market permission is unchanged. Asset admission requires only the 1H pullback/base/initial continuation pattern, non-blocked known 1H fatigue and direction-aligned 1H RSI. Daily directional top-10 status ranks first; ADX/ER on 1D and 6H rank the remaining candidates and never reject them. No 15M SQZMOM or daily/4H asset-trend gate is used. Entry monitoring uses the original 5M formula. Search deadlines are 1H (3H for daily directional top-10); elapsed time alone does not remove a candidate when fewer than 20 qualify.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -1697,7 +1678,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_10": selected, "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine2_signal": {
-                "instruction": "There is no standalone Engine 3 process: Engine 2 continuously monitors its canonical twenty-asset list. Each candidate passes the 1H pullback/higher-low or lower-high continuation structure, 15m SQZMOM trigger, mandatory direction-aligned 1H RSI and non-blocked 1H fatigue, plus the daily/4H direction gates. No support/resistance-box origin is required. Daily directional top-10 candidates are ranked first among assets that passed every mandatory gate; ADX/ER 1D and 6H are ranking-only. Each candidate has a maximum 60-minute signal window. Entry is a 15m MACD slope trigger followed by 5m MACD slope confirmation.",
+                "instruction": "There is no standalone Engine 3 process: Engine 2 continuously monitors its canonical top-20 list. Admission requires the 1H pullback-to-continuation structure, direction-aligned 1H RSI and non-blocked 1H fatigue while the BTC window is open. Daily directional top-10 candidates rank first; ADX/ER 1D and 6H rank the remainder. No 15M SQZMOM or daily/4H asset-trend admission gate is used. Signal entry is monitored with the original 5M formula. Search deadline is 1H, extended to 3H for daily top-10; if fewer than 20 qualify, time alone never removes them.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
