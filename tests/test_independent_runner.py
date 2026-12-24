@@ -200,9 +200,21 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         self.assertTrue(selected[0]["retained"])
         self.assertEqual(
             selected[0]["retention_policy"],
-            "while_original_15m_box_contains_live_price_latest_asset_15m_30m_smc_breaks_align_and_asset_1h_trend_rsi_fatigue_remain_aligned",
+            "while_original_15m_box_contains_live_price_asset_1h_rsi_fatigue_and_latest_15m_30m_smc_breaks_remain_aligned",
         )
         self.assertNotIn("retention_expires_at_ms", selected[0])
+
+    def test_candidate_persistence_does_not_require_separate_1h_trend_alignment(self):
+        with patch.object(runner, "utc_now", return_value=self.now), \
+             patch("nexus.independent_runner._hourly_trend_direction", return_value="bearish"):
+            selected = _merge_level_box_candidate_retention(
+                [], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(len(selected), 1)
+        self.assertTrue(selected[0]["asset_gate"]["passed"])
+        self.assertNotIn("trend_1h", selected[0]["asset_gate"])
+        self.assertTrue(selected[0]["asset_gate"]["rsi_1h"])
+        self.assertTrue(selected[0]["asset_gate"]["fatigue_1h"])
 
     def test_candidate_is_removed_when_latest_30m_smc_break_reverses(self):
         self.context["assets"]["PF_KEEPUSD"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
