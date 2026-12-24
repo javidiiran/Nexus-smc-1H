@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
-from telegram_controller import TelegramAPIError, clear_final_signal_archive, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, send_current_assets_report, send_asset_detail, send_engine2_filter_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
+from telegram_controller import TelegramAPIError, clear_final_signal_archive, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top10_candidates, send_entry_points_report, send_market_report, send_current_assets_report, send_asset_detail, send_engine2_filter_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
 from main import build_engine1_report
 
 
@@ -37,7 +37,7 @@ class TelegramControllerTests(unittest.TestCase):
             patch("telegram_controller.send_report") as send,
             patch("telegram_controller.send_asset_chart_photos") as charts,
         ):
-            send_top20_candidates()
+            send_top10_candidates()
         self.assertIn("PF_OLDUSD", send.call_args.args[0])
         self.assertNotIn("پنجرهٔ سه‌ساعته", send.call_args.args[0])
         charts.assert_called_once()
@@ -391,7 +391,7 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
-    @patch("telegram_controller.send_top20_candidates")
+    @patch("telegram_controller.send_top10_candidates")
     def test_top10_button_reads_cached_engine2_output_without_scanning_or_wait_message(
         self, latest, scan, tg
     ):
@@ -562,7 +562,7 @@ class TelegramControllerTests(unittest.TestCase):
             {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
             {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
         ]
-        send_top20_candidates()
+        send_top10_candidates()
         report = send.call_args.args[0]
         self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 10)
         self.assertNotIn("PF_OPPOSITEUSD", report)
