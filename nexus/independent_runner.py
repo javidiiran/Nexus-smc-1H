@@ -25,9 +25,7 @@ from .engine1 import MarketIntelligenceEngine
 from .engine2 import (
     TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh,
     _quarter_hour_candles, _quarter_hour_candles_fresh, _hourly_trend_direction,
-    _historical_hourly_range_pct, _nexus_12h_opportunity_score, _number,
-    _is_directional_trend_leader, _four_hour_trend_aligned,
-    _hourly_pullback_setup, _classify_level_position, _e2_atr,
+    _nexus_12h_opportunity_score, _number,
 )
 from .engine2_signals import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
