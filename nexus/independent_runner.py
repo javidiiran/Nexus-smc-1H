@@ -711,7 +711,8 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     btc = context.get("btc") or {}
     daily = btc.get("daily_trend") or {}
     regime_1h = ((btc.get("regime_analysis") or {}).get("timeframes") or {}).get("1h") or {}
-    smc = btc.get("smc_15m_latest_breakout") or btc.get("smc_15m_latest_box") or {}
+    smc_30m = btc.get("smc_30m_latest_breakout") or {}
+    smc_15m = btc.get("smc_15m_latest_breakout") or btc.get("smc_15m_latest_box") or {}
     gate = TrendIntelligenceEngine._btc_gate(context)
     btc_h1 = (btc.get("timeframes") or {}).get("1h") or {}
     effective_direction = gate.get("direction") or regime_1h.get("direction") or btc_h1.get("direction")
@@ -756,8 +757,13 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         },
         "scan_allowed": bool(gate.get("active")),
         "scan_reasons_fa": [reason_labels.get(reason, reason) for reason in gate.get("rejection_reasons") or []],
-        "smc_15m_color": smc.get("color_fa", "نامشخص"),
-        "smc_15m_status": smc.get("status", "unavailable"), "as_of": context.get("generated_at"),
+        # 30m SMC is the BTC window's directional source; 15m is its confirmation.
+        "smc_30m_color": smc_30m.get("color_fa", smc_30m.get("color", "نامشخص")),
+        "smc_30m_status": smc_30m.get("status", "unavailable"),
+        "smc_15m_color": smc_15m.get("color_fa", smc_15m.get("color", "نامشخص")),
+        "smc_15m_status": smc_15m.get("status", "unavailable"),
+        "smc_15m_confirmation_status": smc_15m.get("status", "unavailable"),
+        "as_of": context.get("generated_at"),
     }
 
 
