@@ -215,7 +215,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAITUSD"))
         self.assertIn("وضعیت: سیگنال نهایی صادر شده", entry)
         self.assertIn("وضعیت: در انتظار مرحله بعدی تأیید", entry)
-        self.assertNotIn("MACD", entry)
+        self.assertIn("تریگر ۱۵M", entry)
         self.assertNotIn("RSI", entry)
 
     def test_entry_report_shows_ordered_15m_trigger_and_5m_final_confirmation(self):
@@ -263,7 +263,7 @@ class TelegramReportTests(unittest.TestCase):
         report = build_entry_report({"plans": [plan]}, compact=True)
         self.assertIn("PF_COMPACTUSD", report)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]", report)
-        self.assertIn("فیلترها: ۱۵M ✓ | ۵M ✗ | ۱M ✓ | عبور 2/3", report)
+        self.assertIn("تریگر ۱۵M: ✓ | تأیید نهایی ۵M: ✗ در انتظار", report)
         self.assertNotIn("موقعیت نسبت به سطح ۱H", report)
         self.assertNotIn("نقطه ورود بهینه", report)
         self.assertNotIn("حد ضرر:", report)
@@ -287,7 +287,7 @@ class TelegramReportTests(unittest.TestCase):
             }]}, market_context={"btc": {"daily_trend": {"direction": "bearish"}}})
         self.assertNotIn("سبد تأیید پس از تریگر ۱۵M", report)
         self.assertNotIn("زمان باقی‌مانده سبد مستقل یک‌ساعته", report)
-        self.assertIn("سه تأیید هم‌زمان در تایم‌فریم‌های ۱۵، ۵ و ۱ دقیقه", report)
+        self.assertIn("تریگر ۱۵M: ✓ | تأیید نهایی ۵M: ✗ در انتظار", report)
 
     def test_entry_report_explains_structural_geometry_wait_state(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
