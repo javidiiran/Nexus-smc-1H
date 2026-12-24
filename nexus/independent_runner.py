@@ -1190,6 +1190,15 @@ def _merge_level_box_candidate_retention(
         return []
 
     now_iso = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).isoformat()
+    daily_rows = []
+    for key, asset in (engine1_context.get("assets") or {}).items():
+        if isinstance(asset, dict):
+            daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
+            if daily is not None:
+                daily_rows.append((str(key), str(asset.get("symbol") or key).upper(), daily))
+    daily_rows.sort(key=lambda row: row[2], reverse=(direction != "bearish"))
+    daily_top_keys = {row[0] for row in daily_rows[:10]}
+    daily_top_symbols = {row[1] for row in daily_rows[:10]}
     pool: dict[str, dict[str, Any]] = {}
 
     def trigger_id(item: dict[str, Any]) -> str:
@@ -1252,6 +1261,8 @@ def _merge_level_box_candidate_retention(
         ).hexdigest()[:32]
         item["retention_policy"] = "fixed_one_hour_from_confirmed_sqzmom_selection; new_pivot_reselects_and_restarts"
         item["btc_direction"] = direction
+        source_key = str(item.get("source_key") or symbol)
+        item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
         pool[symbol] = item
 
     candidates = list(pool.values())
