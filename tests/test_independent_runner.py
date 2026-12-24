@@ -297,6 +297,19 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         top = next(item for item in selected if item["symbol"] == "PF_TOP00")
         self.assertEqual(top["signal_search_window_minutes"], 180)
 
+    def test_three_hour_deadline_is_preserved_if_daily_top10_rank_drops(self):
+        fresh = [self.candidate(f"PF_STABLE{i:02d}") for i in range(20)]
+        selected_at = (self.now - timedelta(hours=2)).isoformat()
+        old = self.candidate("PF_STABLE00", selected_at=selected_at)
+        old["daily_top_10_priority"] = True
+        old["signal_search_window_minutes"] = 180
+        fresh[0]["selected_at"] = selected_at
+        fresh[0]["daily_top_10_priority"] = False
+        context = self.engine1_context([(item["symbol"], 100.0, 1.0) for item in fresh])
+        selected = self.merge(fresh, [old], context)
+        retained = next(item for item in selected if item["symbol"] == "PF_STABLE00")
+        self.assertEqual(retained["signal_search_window_minutes"], 180)
+
     def test_same_sqzmom_event_does_not_change_candidate_identity_or_selected_at(self):
         candidate = self.candidate()
         fresh = self.candidate(event_id="pivot-1", zone_low=98.0, zone_high=102.0)
