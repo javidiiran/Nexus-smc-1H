@@ -1534,13 +1534,13 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
 
 
 def run_engine2_cycle(token: str, repository: str) -> None:
-    """Publish only BTC-permitted 15m-box/trigger candidates with 1H confirmation."""
+    """Publish BTC-permitted candidates passing the five-bar 15m SQZMOM and three remaining asset gates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
         now = utc_now().isoformat()
         closed = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "engine": "engine2_scanner1_smc_15m_30m_permission_15m_box_trigger_1h_confirmation_selector",
+            "engine": "engine2_btc_permission_sqzmom_15m_trigger_1h_confirmation_selector",
             "generated_at": now, "source_engine1_generated_at": None,
             "source_engine1_fresh": False,
             "btc_gate": {
@@ -1704,7 +1704,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC market permission requires exactly four simultaneous checks: latest BTC 30m SMC breakout sets direction; latest BTC 15m SMC breakout matches it; BTC 1H directional fatigue is not blocking; and BTC 1H RSI/SMA9 aligns. Engine 2 scans only while all four pass. After the BTC window opens, each asset must pass exactly four admission checks: live price inside its permitted 15m support/resistance box; asset 1H RSI/SMA9 aligned with the signal direction; asset 1H directional fatigue not blocking; and the latest valid asset 15m and 30m SMC breakouts both aligned with the BTC-permitted direction. A separate 1H trend-direction filter and the legacy standalone 15m trigger are diagnostic only and are not extra admission or persistence gates. Retained candidates stay only while those same four asset conditions remain valid; there is no fixed time expiry. Rank only admitted assets by the unchanged 12h forward-opportunity score (trend quality, directional MACD pre-cross, 1H box reaction, structural room to target, unused move, reward/risk, historical 12h range capacity, and liquidity); daily/6h mover quotas remain removed. Engine 3 requires the simultaneous slopes of the latest two closed MACD histogram tips on 15m/5m/1m; BUY rising and SELL falling, with zero-line position ignored, followed by the asset 1H fatigue guard. Candidate lifetime follows Engine 2 list persistence.",
+        "policy": "BTC market permission remains unchanged and requires four simultaneous checks: latest BTC 30m SMC breakout sets direction; latest BTC 15m SMC breakout matches it; BTC 1H directional fatigue is not blocking; and BTC 1H RSI/SMA9 aligns. After the BTC window opens, each asset must pass exactly four admission checks: a confirmed 15m SQZMOM V-shaped trough below zero for BUY or inverted-V peak above zero for SELL, with the pivot in the last five closed 15m candles; aligned asset 1H RSI/SMA9; non-blocking asset 1H fatigue; and latest valid asset 15m and 30m SMC breaks aligned with BTC. Support/resistance boxes are informational only and never gate admission or persistence. Each selection persists for one hour from selection; a new SQZMOM pivot immediately creates a new selection and restarts its hour. Rank daily directional top-ten assets first, then use the unchanged 12h forward-opportunity score. Engine 3 entry filters and signal rules remain unchanged.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
