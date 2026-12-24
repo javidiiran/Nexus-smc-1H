@@ -505,7 +505,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             "zone_low": low_box, "zone_high": high_box, "box_center": (low_box + high_box) / 2.0,
             "level": level,
             "pivot_price": None, "pivot_type": None, "pivot_shape": "price_interaction_cluster",
-            "age_bars": age, "age_minutes": age * 60, "distance_atr": distance,
+            "age_bars": age, "age_minutes": age * 15, "distance_atr": distance,
             "atr": atr, "price": price, "center_distance_atr": position.get("center_distance_atr"),
             "signed_center_distance_atr": position.get("signed_center_distance_atr"),
             "touch_count": len(points),
@@ -1147,10 +1147,10 @@ class TrendIntelligenceEngine:
             zone = _quarter_hour_swing_zone(asset, direction) if gate_active else {
                 "qualified": False, "reason": "btc_market_window_closed"
             }
-            trend_1h = ((asset.get("timeframes") or {}).get("1h") or {}).get("direction")
+            hourly_state = (asset.get("timeframes") or {}).get("1h") or {}
+            trend_1h = hourly_state.get("direction")
             trend_1h_ok = bool(
-                gate_active and (asset.get("timeframes") or {}).get("1h", {}).get("status") == "ok"
-                and trend_1h == direction
+                gate_active and hourly_state.get("status") == "ok" and trend_1h == direction
             )
             smc_15m = asset.get("smc_15m_breakout") or {}
             smc_15m_event = smc_15m.get("event") or {}
