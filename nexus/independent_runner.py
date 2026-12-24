@@ -1243,6 +1243,9 @@ def _merge_level_box_candidate_retention(
         zone["level_position"] = level_position
         candidate["swing_setup"] = zone
         candidate["last_price"] = price
+        candidate["asset_1h_trend"] = {
+            "status": "ok", "direction": direction, "allowed": True, "timeframe": "1h",
+        }
         candidate["asset_1h_rsi"] = {
             "status": "ok", "value": round(rsi_value, 4), "signal": round(rsi_signal, 4),
             "allowed": True, "timeframe": "1h",
@@ -1250,7 +1253,8 @@ def _merge_level_box_candidate_retention(
         candidate["asset_1h_fatigue_guard"] = fatigue
         candidate["asset_1h_fatigue_allowed"] = True
         candidate["asset_gate"] = {
-            "support_resistance_15m": True, "trend_1h": True, "rsi_1h": True, "fatigue_1h": True,
+            "support_resistance_15m": True, "smc_trigger_15m": True,
+            "trend_1h": True, "rsi_1h": True, "fatigue_1h": True,
             "hourly_data_fresh": True, "passed": True,
         }
         zone_key = f"{low:.12g}|{high:.12g}"
