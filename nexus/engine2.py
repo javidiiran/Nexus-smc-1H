@@ -1544,7 +1544,7 @@ class TrendIntelligenceEngine:
                     "directional_trigger_15m": sqzmom_ok,
                     "trend_4h_aligned": trend_4h_ok,
                     "daily_trend_aligned": daily_trend_ok,
-                    "adx_er_daily_6h_1h": "ranking_only",
+                    "adx_er_daily_6h": "ranking_only",
                     "rsi_1h": asset_rsi_ok, "fatigue_1h": asset_fatigue_ok,
                     "passed": is_eligible,
                 },
@@ -1570,7 +1570,10 @@ class TrendIntelligenceEngine:
         for key, raw_asset in assets.items():
             row_asset = raw_asset if isinstance(raw_asset, dict) else {}
             daily_return = _number((row_asset.get("daily_trend") or {}).get("return_24h_pct"))
-            if daily_return is not None:
+            if daily_return is not None and (
+                (direction == "bullish" and daily_return > 0)
+                or (direction == "bearish" and daily_return < 0)
+            ):
                 daily_rows.append((str(key), daily_return))
         daily_rows.sort(key=lambda pair: pair[1], reverse=(direction != "bearish"))
         daily_top_keys = {key for key, _ in daily_rows[:10]}
@@ -1630,7 +1633,7 @@ class TrendIntelligenceEngine:
         )[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["selection_priority"] = "directional_adx_er_1d_6h_1h_then_12h_forward_opportunity"
+            item["selection_priority"] = "daily_directional_top_10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
 
         rejection_counts = {
             reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
@@ -1655,7 +1658,8 @@ class TrendIntelligenceEngine:
                     "daily and 4H trend align with the permitted BTC direction; daily trend is not range-like or late/extended",
                     "mandatory 1H pullback followed by higher-low base and initial bullish response for BUY, or lower-high ceiling and initial bearish response for SELL",
                     "mandatory direction-aligned 15m SQZMOM reversal trigger in the latest five closed candles",
-                    "ADX/ER on 1D, 6H and 1H are ranking-only; no minimum threshold",
+                    "mandatory non-blocked 1H fatigue and direction-aligned 1H RSI versus its signal line",
+                    "ADX/ER on 1D and 6H are ranking-only; no minimum threshold",
                 ],
                 "primary_selection_trigger": "1h pullback-base continuation structure plus direction-aligned 15m SQZMOM turn; 15m/5m MACD slope sequence remains the entry confirmation",
                 "asset_hourly_rsi_rule": "mandatory_admission_gate; BUY RSI above signal, SELL RSI below signal",
