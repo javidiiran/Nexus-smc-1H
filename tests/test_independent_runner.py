@@ -911,11 +911,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "exit-from-engine2_signal", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
             "eligible": True, "swing_setup": dict(old_box),
-            "discovery_setup": {"timeframe": "1h", "zone": {
+            "discovery_setup": {"timeframe": "1h", "continuation_structure": {
+                "qualified": True, "timeframe": "1h", "direction": "bullish",
+            }, "zone": {
                 "qualified": True, "timeframe": "1h", "location": "1h_support",
                 "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0, "price": 100.0,
                 "level_position": {"eligible": True, "state": "inside_box_range"},
-            }, "trigger_15m": {"event_id": "sqzmom15:new-event"}},
+            }, "trigger_15m": {"qualified": True, "direction": "bullish", "event_id": "sqzmom15:new-event"}},
         }
         context = {
             "generated_at": now.isoformat(),
@@ -987,11 +989,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         evaluation = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
             "eligible": True, "score": 90.0, "swing_setup": new_box,
-            "discovery_setup": {"timeframe": "1h", "zone": {
+            "discovery_setup": {"timeframe": "1h", "continuation_structure": {
+                "qualified": True, "timeframe": "1h", "direction": "bullish",
+            }, "zone": {
                 "qualified": True, "timeframe": "1h", "location": "1h_support",
                 "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0, "price": 100.0,
                 "level_position": {"eligible": True, "state": "inside_box_range"},
-            }, "trigger_15m": {"event_id": "sqzmom15:new-pivot"}},
+            }, "trigger_15m": {"qualified": True, "direction": "bullish", "event_id": "sqzmom15:new-pivot"}},
         }
         context = {
             "generated_at": now.isoformat(),
