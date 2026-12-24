@@ -1,4 +1,4 @@
-"""NEXUS FUTURES Engine 3: closed-candle entry planning for Engine 2 candidates."""
+"""NEXUS Engine 2 internal signal planner: closed-candle entry planning for candidates."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -9,7 +9,7 @@ from .engine1 import _closed_candles, _ema, _atr, _macd, _rsi, _bollinger, _dmi_
 from .market_data import KrakenPublicClient
 from .fatigue_guard import evaluate_hourly_fatigue
 
-SCHEMA_VERSION = "nexus.engine3.entry-plan.v1"
+SCHEMA_VERSION = "nexus.engine2.signal-plan.v1"
 LEVERAGE = 10.0
 
 
