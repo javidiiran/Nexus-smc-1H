@@ -24,6 +24,12 @@ def _level_asset_fixture(now, price):
              "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
             for i in range(90)
         ],
+        "smc_15m_latest_breakout": {
+            "status": "ok", "event": {"direction": "bullish", "event_id": "fixture-15m"},
+        },
+        "smc_30m_latest_breakout": {
+            "status": "ok", "event": {"direction": "bullish", "event_id": "fixture-30m"},
+        },
     }
 
 from nexus.independent_runner import (
@@ -2503,6 +2509,8 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         }
         with patch.object(runner, "load_json", return_value=(document, None)), \
              patch.object(runner, "KrakenPublicClient") as market, \
+             patch("nexus.smc_breakout.latest_smc_breakout",
+                   return_value={"direction": "bullish", "event_id": "live-same-direction"}), \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
              patch.object(runner, "_set_engine2_workflow_output") as output:
@@ -2594,8 +2602,15 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             for i in range(100)
         ]
         market = MagicMock()
+        candles30 = [
+            {"time": now_ms - 30 * 60_000 - (239 - i) * 30 * 60_000,
+             "open": 100.0, "high": 100.3, "low": 99.8,
+             "close": 100.0 + i * 0.001, "volume": 1000.0}
+            for i in range(240)
+        ]
         market.get_many_1h.return_value = ({symbol: candles}, [])
         market.get_many_15m.return_value = ({symbol: candles15}, [])
+        market.get_many_30m.return_value = ({symbol: candles30}, [])
         live = {"allowed": True, "btc_direction": "bullish"}
         with patch.object(runner, "load_json", return_value=(document, None)) as load, \
              patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
@@ -2612,6 +2627,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         load.assert_called_once_with(runner.ENGINE2_PATH, "token", "owner/repo", default={})
         market.get_many_1h.assert_called_once_with([symbol], lookback_hours=240)
         market.get_many_15m.assert_called_once_with([symbol], lookback_hours=72)
+        market.get_many_30m.assert_called_once_with([symbol], lookback_hours=240)
         updated = save.call_args.args[1]
         self.assertEqual(len(updated["selected_top_20"]), 1)
         self.assertEqual(updated["selected_top_20"][0]["last_price"], 100.1)
