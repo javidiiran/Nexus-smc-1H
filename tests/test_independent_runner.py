@@ -2499,7 +2499,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         save.assert_not_called()
         refresh.assert_called_once()
         output.assert_called_once_with(True)
-        ensure.assert_called_once_with("token", "owner/repo")
+        ensure.assert_not_called()
 
     def test_live_btc_gate_closure_clears_list_and_refreshes_gray_button(self):
         now = datetime.now(timezone.utc).isoformat()
