@@ -1435,7 +1435,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         )
     _refresh_telegram_market_window_button(updated, token, repository)
     _set_engine2_workflow_output(bool(alive))
-     print(json.dumps({
+    print(json.dumps({
         "engine": "engine2", "status": "one_hour_persistence_checked",
         "remaining": len(alive), "expired": expired,
     }, ensure_ascii=False), flush=True)
