@@ -1372,6 +1372,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "5m_alignment": {"slope_pattern": "two_bar_tip_slope_up"},
             "1m_macd_alignment": {"slope_pattern": "two_bar_tip_slope_up"},
             "entry_setup_confirmed": True,
+            "hourly_fatigue_guard": {"status": "caution", "score": 42, "blocked": False,
+                                     "reversal_confirmed": False, "evidence_group_count": 2},
             "volume_ratio_5m": 1.35, "volume_confirmation_floor": 0.75,
             "volume_ratio_15m": 1.60, "volume_participation_15m_confirmed": True,
             "risk_reward": {"tp1": 1.8}, "nearest_target_reward_risk": 1.8,
@@ -1382,7 +1384,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
             "btc_final_check": {"allowed": True, "reason": "btc_15m_30m_smc_fatigue_and_rsi_confirmed",
                                 "btc_direction": "bullish", "direction_source": "latest_aligned_BTC_15m_30m_SMC_breakouts",
-                                "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
+                                "hourly_fatigue_guard": {"status": "healthy", "score": 12, "blocked": False,
+                                      "reversal_confirmed": False, "evidence_group_count": 1},
                                 "rsi_1h": {"status": "ok", "value": 60.0, "signal": 55.0, "allowed": True}},
             "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
@@ -1399,6 +1402,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
         self.assertIn("مجوز نهایی BTC (شکست SMC ۳۰دقیقه + خستگی جهت‌دار ۱H + RSI/سیگنال ۱H): تأیید شد", message)
+        self.assertIn("خستگی ۱H ارز: هشدار خستگی | امتیاز: 42/100 | مسدودکننده: خیر | شواهد مستقل: 2", message)
+        self.assertIn("خستگی ۱H بیت‌کوین: سالم و بدون خستگی مؤثر | امتیاز: 12/100 | مسدودکننده: خیر | شواهد مستقل: 1", message)
         self.assertIn("RSI: 60.0 | سیگنال: 55.0", message)
         self.assertIn("RSI(14) یک‌ساعته ارز PF_TESTUSD: 56.0", message)
         self.assertIn("RSI(14) یک‌ساعته بیت‌کوین: 56.0", message)
