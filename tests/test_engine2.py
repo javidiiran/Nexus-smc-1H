@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position)
+from nexus.engine2 import (TrendIntelligenceEngine, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_reversal_trigger)
 
 
 def hourly_candles(direction="bullish"):
@@ -103,6 +103,11 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                           return_value={"active": True, "direction": direction}), \
              patch("nexus.engine2._quarter_hour_swing_zone",
                    return_value=zone or valid_zone(direction)), \
+             patch("nexus.engine2._sqzmom_reversal_trigger", return_value={
+                 "qualified": True, "direction": direction, "timeframe": "15m",
+                 "event_id": "sqzmom15:test-pivot", "pivot_candle_time": 123,
+                 "shape": "V_trough_below_zero" if direction == "bullish" else "inverted_V_peak_above_zero",
+             }), \
              patch("nexus.engine2._rsi_signal_pair", return_value=rsi), \
              patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue), \
              patch("nexus.engine2._nexus_12h_opportunity_score", side_effect=score_fn or (
@@ -165,14 +170,15 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertTrue(result["selected_top_20"][0]["asset_gate"]["passed"])
         self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "15m")
 
-    def test_asset_must_be_inside_bullish_support_box(self):
+    def test_support_resistance_box_is_not_an_asset_admission_gate(self):
         zone = valid_zone("bullish")
         zone["qualified"] = False
         zone["reason"] = "price_below_bullish_support"
         result = self._run(context("bullish", {"PF_OUT": asset("PF_OUT")}), zone=zone)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("price_below_bullish_support",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_OUT"])
+        self.assertTrue(result["selected_top_20"][0]["asset_gate"]["passed"])
+        self.assertNotIn("price_below_bullish_support",
+                         result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_sell_selection_uses_resistance_box_not_support_box(self):
         result = self._run(context("bearish", {"PF_SELL": asset("PF_SELL")}),
@@ -189,7 +195,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_LEGACY_TRIGGER"])
         gate = result["selected_top_20"][0]["asset_gate"]
         self.assertEqual(set(gate), {
-            "support_resistance_15m", "rsi_1h", "fatigue_1h",
+            "sqzmom_reversal_15m", "rsi_1h", "fatigue_1h",
             "smc_breaks_15m_30m_aligned", "passed",
         })
 
@@ -241,11 +247,37 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         result = self._run(context("bullish", assets), score_fn=scored)
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 20)
-        self.assertEqual([x["symbol"] for x in selected],
-                         [f"PF_A{i:02d}" for i in range(24, 4, -1)])
-        self.assertEqual(selected[0]["score"], 24.0)
-        self.assertTrue(all(x["selection_priority"] == "12h_forward_opportunity_score"
-                            for x in selected))
+        self.assertEqual([x["symbol"] for x in selected[:10]],
+                         [f"PF_A{i:02d}" for i in range(10)])
+        self.assertEqual([x["symbol"] for x in selected[10:]],
+                         [f"PF_A{i:02d}" for i in range(24, 14, -1)])
+        self.assertTrue(all(x["daily_top_10_priority"] for x in selected[:10]))
+        self.assertTrue(all(not x["daily_top_10_priority"] for x in selected[10:]))
+
+    def test_sqzmom_v_trough_below_zero_triggers_buy_within_five_closed_bars(self):
+        candles = quarter_hour_candles()
+        histogram = [3.0, 2.0, 1.0, 0.0, 1.0, -1.0, -2.0, -3.0, -2.0, -1.0, 0.0]
+        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
+            trigger = _sqzmom_reversal_trigger(candles, "bullish")
+        self.assertTrue(trigger["qualified"])
+        self.assertEqual(trigger["shape"], "V_trough_below_zero")
+        self.assertLess(trigger["pivot_value"], 0)
+
+    def test_sqzmom_peak_above_zero_triggers_sell_within_five_closed_bars(self):
+        candles = quarter_hour_candles()
+        histogram = [-3.0, -2.0, -1.0, 0.0, -1.0, 1.0, 2.0, 3.0, 2.0, 1.0, 0.0]
+        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
+            trigger = _sqzmom_reversal_trigger(candles, "bearish")
+        self.assertTrue(trigger["qualified"])
+        self.assertEqual(trigger["shape"], "inverted_V_peak_above_zero")
+        self.assertGreater(trigger["pivot_value"], 0)
+
+    def test_sqzmom_pivot_older_than_five_closed_bars_is_rejected(self):
+        candles = quarter_hour_candles()
+        histogram = [3.0, 2.0, 1.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
+            trigger = _sqzmom_reversal_trigger(candles, "bullish")
+        self.assertFalse(trigger["qualified"])
 
     def test_real_support_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bullish")
