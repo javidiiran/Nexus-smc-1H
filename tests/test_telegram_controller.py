@@ -517,15 +517,18 @@ class TelegramControllerTests(unittest.TestCase):
         coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN11USD" in line)
         self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
         self.assertIn("\n", report)
-        self.assertNotIn("reply_markup", send.call_args.kwargs)
-        final_controls = charts.call_args.kwargs["reply_markup"]["inline_keyboard"]
+        report_controls = send.call_args.kwargs["reply_markup"]["inline_keyboard"]
+        report_callbacks = [row[0]["callback_data"] for row in report_controls]
+        self.assertIn("asset_detail|PF_XAUTUSD", report_callbacks)
+        self.assertIn("asset_detail|PF_COIN0USD", report_callbacks)
         self.assertEqual(
-            final_controls[-len(keyboard()["inline_keyboard"]):],
+            report_controls[-len(keyboard()["inline_keyboard"]):],
             keyboard()["inline_keyboard"],
         )
+        # The BTC follow-up must not replace the per-coin buttons attached to the report.
+        final_controls = charts.call_args.kwargs["reply_markup"]["inline_keyboard"]
+        self.assertEqual(final_controls, keyboard()["inline_keyboard"])
         self.assertIn("شکست SMC نیم‌ساعته", charts.call_args.args[1])
-        callbacks = [row[0]["callback_data"] for row in final_controls]
-        self.assertIn("asset_detail|PF_XAUTUSD", callbacks)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
@@ -617,8 +620,11 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("موتور سوم هنوز آخرین handoff موتور دوم را پردازش نکرده است", send.call_args.args[0])
         self.assertIn("موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است", send.call_args.args[0])
         self.assertEqual(github_get.call_count, 3)
-        callbacks = [row[0]["callback_data"] for row in charts.call_args.kwargs["reply_markup"]["inline_keyboard"]]
-        self.assertIn("asset_detail|PF_XAUTUSD", callbacks)
+        report_callbacks = [row[0]["callback_data"] for row in send.call_args.kwargs["reply_markup"]["inline_keyboard"]]
+        self.assertIn("asset_detail|PF_XAUTUSD", report_callbacks)
+        self.assertIn("asset_detail|PF_COIN0USD", report_callbacks)
+        chart_callbacks = [row[0]["callback_data"] for row in charts.call_args.kwargs["reply_markup"]["inline_keyboard"]]
+        self.assertEqual(chart_callbacks, [row[0]["callback_data"] for row in keyboard()["inline_keyboard"]])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
