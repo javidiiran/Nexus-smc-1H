@@ -42,7 +42,7 @@ from nexus.independent_runner import (
     _is_final_signal_resolution,
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
-    _engine3_live_market_window,
+    _engine2_signal_live_market_window,
     _merge_level_box_candidate_retention,
     _publish_btc_lifecycle_transition,
     _btc_three_state,
@@ -58,7 +58,7 @@ from nexus.independent_runner import (
     engine1_snapshot_is_fresh,
     engine2_handoff_is_fresh,
     live_entry_confirmed,
-    run_engine3_cycle,
+    run_engine2_signal_cycle,
     _reconcile_symbol_signal_cooldowns,
     _signal_chart_level_range,
     supplement_missing_engine1_futures_data,
@@ -271,27 +271,27 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
-    def test_engine3_requires_live_btc_market_window_to_match_engine2_handoff(self):
+    def test_engine2_signal_requires_live_btc_market_window_to_match_engine2_handoff(self):
         client = object()
         handoff = {"active": True, "direction": "bullish"}
         with patch("nexus.independent_runner._btc_final_signal_gate",
                    return_value={"allowed": True, "btc_direction": "bullish"}):
-            self.assertTrue(_engine3_live_market_window(client, handoff)["allowed"])
+            self.assertTrue(_engine2_signal_live_market_window(client, handoff)["allowed"])
         with patch("nexus.independent_runner._btc_final_signal_gate",
                    return_value={"allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
                                  "btc_direction": "bullish"}):
-            closed = _engine3_live_market_window(client, handoff)
+            closed = _engine2_signal_live_market_window(client, handoff)
         self.assertFalse(closed["allowed"])
         self.assertEqual(closed["reason"], "btc_hourly_rsi_signal_misaligned")
         with patch("nexus.independent_runner._btc_final_signal_gate",
                    return_value={"allowed": True, "btc_direction": "bearish"}):
-            changed = _engine3_live_market_window(client, handoff)
+            changed = _engine2_signal_live_market_window(client, handoff)
         self.assertFalse(changed["allowed"])
         self.assertEqual(changed["reason"], "btc_live_direction_changed_since_engine2_handoff")
 
-    def test_engine3_rejects_a_closed_engine2_market_window_without_live_data(self):
+    def test_engine2_signal_rejects_a_closed_engine2_market_window_without_live_data(self):
         with patch("nexus.independent_runner._btc_final_signal_gate") as live_check:
-            result = _engine3_live_market_window(object(), {"active": False, "direction": "bullish"})
+            result = _engine2_signal_live_market_window(object(), {"active": False, "direction": "bullish"})
         self.assertFalse(result["allowed"])
         live_check.assert_not_called()
 
@@ -429,7 +429,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(state["btc_lifecycle_1h_stage_key"], "bullish:middle")
         self.assertNotIn("btc_direction_signal_window", state)
 
-    def test_engine3_status_writer_skips_clock_and_price_only_changes(self):
+    def test_engine2_signal_status_writer_skips_clock_and_price_only_changes(self):
         old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
         old_published_at = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
         try:
@@ -446,22 +446,22 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 }],
             }
             with patch.object(runner, "save_json") as save:
-                self.assertTrue(runner._save_engine3_status_if_due(
+                self.assertTrue(runner._save_engine2_signal_status_if_due(
                     status, "token", "owner/repo", "status"
                 ))
                 clock_and_price_only = json.loads(json.dumps(status))
                 clock_and_price_only["checked_at"] = "t2"
                 clock_and_price_only["plans"][0]["live_price"] = 101.0
-                self.assertFalse(runner._save_engine3_status_if_due(
+                self.assertFalse(runner._save_engine2_signal_status_if_due(
                     clock_and_price_only, "token", "owner/repo", "status"
                 ))
                 actionable_change = json.loads(json.dumps(clock_and_price_only))
                 actionable_change["plans"][0]["status"] = "setup_ready"
-                self.assertTrue(runner._save_engine3_status_if_due(
+                self.assertTrue(runner._save_engine2_signal_status_if_due(
                     actionable_change, "token", "owner/repo", "status"
                 ))
                 runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
-                self.assertTrue(runner._save_engine3_status_if_due(
+                self.assertTrue(runner._save_engine2_signal_status_if_due(
                     actionable_change, "token", "owner/repo", "status"
                 ))
                 self.assertEqual(save.call_count, 3)
@@ -469,7 +469,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
             runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published_at
 
-    def test_engine3_state_writer_skips_updated_at_only_changes(self):
+    def test_engine2_signal_state_writer_skips_updated_at_only_changes(self):
         previous = {
             "schema_version": "nexus.engine3.state.v1",
             "updated_at": "t1", "resolved_candidates": {},
@@ -477,11 +477,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         changed_clock = dict(previous, updated_at="t2")
         with patch.object(runner, "save_json") as save:
-            self.assertFalse(runner._save_engine3_state_if_changed(
+            self.assertFalse(runner._save_engine2_signal_state_if_changed(
                 changed_clock, previous, "token", "owner/repo", "state"
             ))
             changed_state = dict(changed_clock, candidate_windows={"candidate-1": {"symbol": "PF_TESTUSD"}})
-            self.assertTrue(runner._save_engine3_state_if_changed(
+            self.assertTrue(runner._save_engine2_signal_state_if_changed(
                 changed_state, previous, "token", "owner/repo", "state"
             ))
             save.assert_called_once()
@@ -531,7 +531,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("⚠️", age)
         self.assertIn("سیگنال قدیمی است", age)
 
-    def test_engine3_refresh_interval_matches_full_twenty_candidate_cycle(self):
+    def test_engine2_signal_refresh_interval_matches_ten_candidate_cycle(self):
         self.assertEqual(INTERVALS["engine2"], 30)
 
     def test_candidate_rows_use_source_key_and_allow_duplicate_symbols(self):
@@ -570,7 +570,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "symbol": "PF_TESTUSD", "direction": "bullish", "reason": "signal_already_archived",
         }))
         for reason in (
-            "engine3_invalidated", "five_hour_engine3_entry_window_expired",
+            "engine2_signal_invalidated", "five_hour_engine2_signal_entry_window_expired",
             "btc_final_direction_mismatch", "insufficient_data", "no_setup",
         ):
             self.assertFalse(_is_final_signal_resolution({
@@ -630,7 +630,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(metadata["updated"], 0)
 
     @patch("nexus.independent_runner.requests.post")
-    def test_engine3_can_dispatch_engine2_to_refill_invalidated_candidates(self, post):
+    def test_engine2_signal_can_dispatch_engine2_to_refill_invalidated_candidates(self, post):
         response = post.return_value
         response.status_code = 204
         self.assertTrue(_dispatch_engine2_refill("token", "owner/repo"))
@@ -649,8 +649,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             {"ref": "main", "inputs": {"force_reselect": "true"}},
         )
 
-    def test_engine3_receives_at_most_the_final_twenty_engine2_candidates(self):
-        self.assertEqual(MAX_ACTIVE_CANDIDATES, 20)
+    def test_engine2_signal_receives_at_most_the_final_ten_engine2_candidates(self):
+        self.assertEqual(MAX_ACTIVE_CANDIDATES, 10)
 
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
@@ -744,7 +744,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
-            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine2_signal-state-sha"),
         ]), \
              patch("nexus.independent_runner._btc_final_signal_gate",
                    return_value={"allowed": True, "btc_direction": "bullish"}), \
@@ -810,7 +810,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     "resolved_blocks": {}}
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
-            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine2_signal-state-sha"),
         ]):
             run_engine2_cycle("token", "owner/repo")
         documents = [call.args[1] for call in save.call_args_list
@@ -831,7 +831,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         original_box = {
             "qualified": True, "timeframe": "15m", "location": "15m_support",
-            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
+            "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
                 "atr": 1.0, "level_position": {"state": "overextended", "moving_toward_signal": False},
@@ -867,7 +867,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     "resolved_blocks": {}}
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
-            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine2_signal-state-sha"),
         ]):
             run_engine2_cycle("token", "owner/repo")
         documents = [call.args[1] for call in save.call_args_list
@@ -881,18 +881,18 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
-    def test_engine2_reselects_after_a_new_sqzmom_event_despite_old_engine3_resolution(
+    def test_engine2_reselects_after_a_new_sqzmom_event_despite_old_engine2_signal_resolution(
         self, fresh_check, supplement, engine_class, save, send
     ):
         now = datetime.now(timezone.utc)
         old_box = {
             "qualified": True, "timeframe": "15m", "location": "15m_support",
-            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
+            "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
         }
         candidate = {
-            "candidate_id": "exit-from-engine3", "source_key": "PF_EXITUSD",
+            "candidate_id": "exit-from-engine2_signal", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
             "eligible": True, "swing_setup": dict(old_box),
             "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:new-event"}},
@@ -921,8 +921,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         previous_candidate["discovery_setup"] = {"trigger_15m": {"event_id": "sqzmom15:old-event"}}
         previous = {"btc_hourly_direction": "bullish", "active_candidates": [previous_candidate],
                     "resolved_blocks": {}}
-        engine3_state = {"resolved_candidates": {
-            "exit-from-engine3": {
+        engine2_signal_state = {"resolved_candidates": {
+            "exit-from-engine2_signal": {
                 "symbol": "PF_EXITUSD", "direction": "bullish",
                 "reason": "swing_box_exit",
                 "resolved_at": (now - timedelta(minutes=2)).isoformat(),
@@ -931,7 +931,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }, "candidate_windows": {}}
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
-            (engine3_state, "engine3-state-sha"),
+            (engine2_signal_state, "engine2_signal-state-sha"),
         ]):
             run_engine2_cycle("token", "owner/repo")
         documents = [call.args[1] for call in save.call_args_list
@@ -951,7 +951,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         old_box = {
             "qualified": True, "timeframe": "15m", "location": "15m_support",
-            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
+            "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
             "pivot_price": 100.0, "pivot_age_bars": 7,
@@ -989,7 +989,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
-            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine2_signal-state-sha"),
         ]):
             run_engine2_cycle("token", "owner/repo")
         documents = [call.args[1] for call in save.call_args_list
@@ -1041,7 +1041,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     "resolved_blocks": {}}
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
-            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine2_signal-state-sha"),
         ]):
             run_engine2_cycle("token", "owner/repo")
         documents = [call.args[1] for call in save.call_args_list
@@ -1055,12 +1055,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
-    def test_engine2_drops_triggered_candidate_when_it_falls_outside_latest_top20(
+    def test_engine2_drops_triggered_candidate_when_it_falls_outside_latest_top10(
         self, fresh_check, supplement, engine_class, save, send
     ):
         now = datetime.now(timezone.utc)
         candidate = {
-            "candidate_id": "triggered-outside-top20",
+            "candidate_id": "triggered-outside-top10",
             "symbol": "PF_TRIGGERUSD", "direction": "bearish",
             "score": 55.0, "hourly": {"four_hour_direction": "bearish"},
             # The candidate is retained only while it remains in the current
@@ -1090,13 +1090,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
         engine_class.return_value.run.return_value = raw_result
         previous = {"active_candidates": [candidate], "resolved_blocks": {}}
-        engine3_state = {"resolved_candidates": {}, "candidate_windows": {
+        engine2_signal_state = {"resolved_candidates": {}, "candidate_windows": {
             candidate["candidate_id"]: {"first_seen_at": candidate["first_seen_at"],
                 "expires_at": candidate["expires_at"], "pending_15m_trigger": pending}
         }}
         with patch("nexus.independent_runner.load_json", side_effect=[
             (context, "engine1-sha"), (previous, "engine2-sha"),
-            (engine3_state, "engine3-state-sha"),
+            (engine2_signal_state, "engine2_signal-state-sha"),
         ]):
             run_engine2_cycle("token", "owner/repo")
         documents = [call.args[1] for call in save.call_args_list
@@ -1212,7 +1212,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(payload["reply_markup"], _telegram_inline_keyboard())
         self.assertEqual(
             [row[0]["callback_data"] for row in payload["reply_markup"]["inline_keyboard"]],
-            ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"],
+            ["current_assets", "market_report", "show_top10", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"],
         )
         post.reset_mock()
         with patch.dict("os.environ", {
@@ -1273,7 +1273,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("حجم تریگر 15M:", message)
         self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
         self.assertIn("محدوده مرجع اولیه: 98.8 تا 99.2", message)
-        self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", message)
+        self.assertIn("وضعیت تأیید ستاپ موتور دوم: تکمیل شده", message)
         self.assertNotIn("SQZMOM", message)
         self.assertIn("MACD", message)
         self.assertIn("RSI(14)", message)
@@ -1445,7 +1445,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_does_not_invalidate_candidate_only_for_leaving_15m_swing_box(
+    def test_engine2_signal_does_not_invalidate_candidate_only_for_leaving_15m_swing_box(
         self, send, save, planner_class, prices
     ):
         now = datetime.now(timezone.utc).isoformat()
@@ -1481,7 +1481,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {}, "candidate_windows": {}}, "state-sha"),
             ]):
-                run_engine3_cycle("token", "owner/repo")
+                run_engine2_signal_cycle("token", "owner/repo")
         finally:
             runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
             runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published
@@ -1501,7 +1501,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_blocks_candidate_when_asset_fatigue_is_unknown(
+    def test_engine2_signal_blocks_candidate_when_asset_fatigue_is_unknown(
         self, send, save, planner_class, confirmed, prices
     ):
         candidate = {"candidate_id": "fatigue-unknown-1", "symbol": "PF_TESTUSD", "direction": "bullish",
@@ -1524,7 +1524,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ({"resolved_candidates": {}, "candidate_windows": {}}, "state"),
         ]):
             with patch("nexus.independent_runner._live_asset_fatigue_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                        run_engine3_cycle("token", "owner/repo")
+                        run_engine2_signal_cycle("token", "owner/repo")
         send.assert_not_called()
         statuses = [call.args[1] for call in save.call_args_list
                     if call.args[0] == "data/engine3_status.json"]
@@ -1535,7 +1535,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_blocks_all_candidates_when_btc_gate_is_closed(self, send, save, planner_class, prices):
+    def test_engine2_signal_blocks_all_candidates_when_btc_gate_is_closed(self, send, save, planner_class, prices):
         candidate = {"candidate_id": "paused-1", "symbol": "PF_TESTUSD", "direction": "bearish"}
         planner_class.return_value.run.return_value = {"plans": [{
             "symbol": "PF_TESTUSD", "direction": "bearish",
@@ -1558,7 +1558,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ({"resolved_candidates": {}}, "state-sha"),
             ],
         ):
-            run_engine3_cycle("token", "owner/repo")
+            run_engine2_signal_cycle("token", "owner/repo")
         planner_class.return_value.run.assert_not_called()
         saved_status = [
             call.args[1] for call in save.call_args_list
@@ -1571,7 +1571,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     def test_live_15m_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"direction": "bullish", "swing_setup": {
             "qualified": True, "timeframe": "15m", "location": "15m_support",
-            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
+            "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}
         self.assertTrue(_candidate_swing_box_status(candidate, 100.0))
@@ -1642,7 +1642,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
              "btc_gate": {"active": True, "direction": "bullish"}},
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                run_engine3_cycle("token", "owner/repo")
+                run_engine2_signal_cycle("token", "owner/repo")
         send.assert_not_called()
         prices.assert_called_once()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
@@ -1665,17 +1665,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(status_docs[-1]["new_signal_count"], 0)
 
     @patch("nexus.independent_runner.save_json")
-    def test_engine3_does_not_fall_back_to_noncanonical_active_candidates(self, save):
+    def test_engine2_signal_does_not_fall_back_to_noncanonical_active_candidates(self, save):
         candidate = {"candidate_id": "legacy-only", "symbol": "PF_TESTUSD", "direction": "bullish"}
         with patch("nexus.independent_runner.load_json", side_effect=[
             ({"active_candidates": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
             ({"events": []}, "archive"),
             ({"events": []}, "pending"),
             ({}, "window-history"),
-            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3_state"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine2_signal_state"),
         ]):
             with patch("nexus.independent_runner.EntryTradePlanner") as planner:
-                run_engine3_cycle("token", "owner/repo")
+                run_engine2_signal_cycle("token", "owner/repo")
         planner.assert_not_called()
         status = [call.args[1] for call in save.call_args_list if call.args[0] == "data/engine3_status.json"]
         self.assertEqual(status[-1]["candidate_count"], 0)
@@ -1727,7 +1727,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }}, "state"),
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                run_engine3_cycle("token", "owner/repo")
+                run_engine2_signal_cycle("token", "owner/repo")
 
         planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
         self.assertEqual([item["candidate_id"] for item in planned], ["still-selected"])
@@ -1776,7 +1776,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }}, "state"),
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                run_engine3_cycle("token", "owner/repo")
+                run_engine2_signal_cycle("token", "owner/repo")
 
         planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
         self.assertEqual([item["symbol"] for item in planned], ["PF_NEWUSD"])
@@ -1790,7 +1790,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
-    def test_empty_new_engine2_list_prunes_previous_engine3_candidate(
+    def test_empty_new_engine2_list_prunes_previous_engine2_signal_candidate(
         self, save, planner_class, prices
     ):
         now = datetime.now(timezone.utc)
@@ -1824,7 +1824,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }}, "state"),
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                run_engine3_cycle("token", "owner/repo")
+                run_engine2_signal_cycle("token", "owner/repo")
 
         planner_class.return_value.run.assert_not_called()
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
@@ -1854,7 +1854,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 }}, "state-sha"),
             ],
         ):
-            run_engine3_cycle("token", "owner/repo")
+            run_engine2_signal_cycle("token", "owner/repo")
         send.assert_not_called()
         self.assertEqual(pending["delivery_status"], "pending")
         self.assertTrue(any(call.args[0] == "data/engine3_signal_archive.json" for call in save.call_args_list))
@@ -1864,7 +1864,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_new_signal_is_sent_in_the_same_engine3_cycle(self, planner_class, confirmed, send, save):
+    def test_new_signal_is_sent_in_the_same_engine2_signal_cycle(self, planner_class, confirmed, send, save):
         now = datetime.now(timezone.utc)
         candidate = {
             "candidate_id": "candidate-1",
@@ -1933,7 +1933,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     save_options.append((path, kwargs))
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     with patch("nexus.independent_runner._live_asset_fatigue_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                        run_engine3_cycle("token", "owner/repo")
+                        run_engine2_signal_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         send.assert_called_once()
         initial_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
@@ -2002,7 +2002,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     with patch("nexus.independent_runner._live_asset_fatigue_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                        run_engine3_cycle("token", "owner/repo")
+                        run_engine2_signal_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         self.assertEqual(btc_permission_check.call_count, 2)
         send.assert_called_once()
@@ -2212,7 +2212,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                 with patch("nexus.independent_runner._live_asset_fatigue_gate", return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
-                        run_engine3_cycle("token", "owner/repo")
+                        run_engine2_signal_cycle("token", "owner/repo")
         statuses = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = statuses[-1]["plans"][0]
         self.assertTrue(plan["condition_status"]["15m_trigger"])
@@ -2422,7 +2422,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
              patch.object(runner, "_set_engine2_workflow_output") as output, \
-             patch.object(runner, "_ensure_engine3_monitor") as ensure:
+             patch.object(runner, "_ensure_engine2_signal_monitor") as ensure:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
         updated = save.call_args.args[1]
         refresh.assert_called_once_with(updated, "token", "owner/repo")
@@ -2491,7 +2491,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
              patch.object(runner, "_set_engine2_workflow_output") as output, \
-             patch.object(runner, "_ensure_engine3_monitor") as ensure:
+             patch.object(runner, "_ensure_engine2_signal_monitor") as ensure:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
         market.get_many_1h.assert_not_called()
         market.get_many_15m.assert_not_called()
@@ -2644,7 +2644,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         refresh.assert_called_once_with(published, "token", "owner/repo")
 
 
-    def test_engine3_live_btc_gate_closure_clears_handoff_and_stops_before_planning(self):
+    def test_engine2_signal_live_btc_gate_closure_clears_handoff_and_stops_before_planning(self):
         now = datetime.now(timezone.utc).isoformat()
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
@@ -2668,13 +2668,13 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
                 ({"events": []}, None), ({}, None), (state, None)]), \
              patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
              patch.object(runner, "KrakenPublicClient"), \
-             patch.object(runner, "_engine3_live_market_window", return_value=live), \
+             patch.object(runner, "_engine2_signal_live_market_window", return_value=live), \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
-             patch.object(runner, "_save_engine3_state_if_changed") as save_state, \
-             patch.object(runner, "_save_engine3_status_if_due") as status, \
+             patch.object(runner, "_save_engine2_signal_state_if_changed") as save_state, \
+             patch.object(runner, "_save_engine2_signal_status_if_due") as status, \
              patch.object(runner, "EntryTradePlanner") as planner:
-            runner.run_engine3_cycle("token", "owner/repo")
+            runner.run_engine2_signal_cycle("token", "owner/repo")
         closed = save.call_args.args[1]
         self.assertFalse(closed["btc_gate"]["active"])
         self.assertEqual(closed["selected_top_20"], [])
@@ -2687,7 +2687,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         planner.assert_not_called()
 
 
-    def test_engine3_does_not_start_market_or_entry_scan_when_engine2_list_is_empty(self):
+    def test_engine2_signal_does_not_start_market_or_entry_scan_when_engine2_list_is_empty(self):
         document = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
@@ -2697,10 +2697,10 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
         state = {"resolved_candidates": {}, "candidate_windows": {"old": {"symbol": "PF_OLDUSD"}}}
         with patch.object(runner, "load_json", side_effect=[(document, None), ({"events": []}, None), ({"events": []}, None), (state, None)]), \
              patch.object(runner, "save_json") as save, \
-             patch.object(runner, "_save_engine3_status_if_due") as status, \
+             patch.object(runner, "_save_engine2_signal_status_if_due") as status, \
              patch.object(runner, "KrakenPublicClient") as market, \
              patch.object(runner, "EntryTradePlanner") as planner:
-            runner.run_engine3_cycle("token", "owner/repo")
+            runner.run_engine2_signal_cycle("token", "owner/repo")
         market.assert_not_called()
         planner.assert_not_called()
         status.assert_called_once()
