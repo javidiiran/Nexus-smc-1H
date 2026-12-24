@@ -21,7 +21,7 @@ def _level_asset_fixture(now, price):
         ],
         "discovery_15m_candles": [
             {"time": now_ms - 89 * 15 * 60_000 + i * 15 * 60_000, "open": 100.0,
-             "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+             "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
             for i in range(90)
         ],
     }
@@ -152,12 +152,12 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
                                   "momentum_pct": {"6bar": 1.0}}},
             "discovery_1h_candles": [
                 {"time": self.now_ms - 89 * 3600000 + i * 3600000, "open": 100.0,
-                 "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+                 "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
                 for i in range(90)
             ],
             "discovery_15m_candles": [
                 {"time": self.now_ms - 89 * 15 * 60_000 + i * 15 * 60_000, "open": 100.0,
-                 "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+                 "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
                 for i in range(90)
             ],
         }}}
@@ -600,7 +600,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         candidate = {
             "direction": "bullish",
             "swing_setup": {
-                "price_box_atr_timeframe": "1h",
+                "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 100.0,
                 "allowed_price_box_high": 102.0,
                 "atr": 1.0,
@@ -800,7 +800,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "incumbent-1", "source_key": "PF_KEEPUSD",
             "symbol": "PF_KEEPUSD", "direction": "bullish", "score": 70.0,
             "swing_setup": {
-                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             },
             "components": {"multi_timeframe_adx_er_smoothness": 80.0},
@@ -866,7 +866,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "incumbent-rank", "source_key": "PF_KEEPUSD",
             "symbol": "PF_KEEPUSD", "direction": "bullish", "score": 40.0,
             "swing_setup": {
-                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             },
             "components": {"multi_timeframe_adx_er_smoothness": 30.0},
@@ -922,8 +922,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         original_box = {
-            "qualified": True, "timeframe": "1h", "location": "1h_support",
-            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
+            "qualified": True, "timeframe": "15m", "location": "15m_support",
+            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
                 "atr": 1.0, "level_position": {"state": "overextended", "moving_toward_signal": False},
@@ -978,8 +978,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "qualified": True, "timeframe": "1h", "location": "1h_support",
-            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
+            "qualified": True, "timeframe": "15m", "location": "15m_support",
+            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
         }
@@ -1039,8 +1039,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "qualified": True, "timeframe": "1h", "location": "1h_support",
-            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
+            "qualified": True, "timeframe": "15m", "location": "15m_support",
+            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
             "pivot_price": 100.0, "pivot_age_bars": 7,
@@ -1099,7 +1099,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "incumbent-2", "source_key": "PF_OLDUSD",
             "symbol": "PF_OLDUSD", "direction": "bullish",
             "swing_setup": {
-                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             },
         }
@@ -1492,7 +1492,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         candidate = {
             "direction": "bullish",
             "swing_setup": {
-                "price_box_atr_timeframe": "1h",
+                "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0,
                 "allowed_price_box_high": 101.0,
                 "atr": 1.0,
@@ -1519,7 +1519,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "exit-live-1", "symbol": "PF_EXITUSD",
             "direction": "bullish", "score": 80.0,
             "swing_setup": {
-                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
                 "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
             },
@@ -1530,7 +1530,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "15m_trigger": {"confirmed": True, "checks": {}},
             "5m_alignment": {"confirmed": False, "checks": {}},
             "1m_macd_alignment": {"confirmed": False},
-            "entry_setup_confirmed": False, "swing_setup": {"price_box_atr_timeframe": "1h", "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0, "atr": 1.0, "level_position": {"state": "overextended", "moving_toward_signal": False}}, "entry": 100.0, "stop_loss": 98.0,
+            "entry_setup_confirmed": False, "swing_setup": {"price_box_atr_timeframe": "15m", "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0, "atr": 1.0, "level_position": {"state": "overextended", "moving_toward_signal": False}}, "entry": 100.0, "stop_loss": 98.0,
             "targets": {"tp1": 105.0},
         }]}
         old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
@@ -1636,8 +1636,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"direction": "bullish", "swing_setup": {
-            "qualified": True, "timeframe": "1h", "location": "1h_support",
-            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
+            "qualified": True, "timeframe": "15m", "location": "15m_support",
+            "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}
         self.assertTrue(_candidate_swing_box_status(candidate, 100.0))
@@ -2523,7 +2523,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "change_6h_pct": 0.8,
             "quote_volume_24h": 2_000_000,
             "swing_setup": {
-                "qualified": True, "timeframe": "1h", "location": "1h_support",
+                "qualified": True, "timeframe": "15m", "location": "15m_support",
                 "allowed_price_box_low": 99.5, "allowed_price_box_high": 100.5,
                 "atr": 1.0, "current_price": 100.0,
                 "level_position": {"eligible": True, "state": "inside_box"},
@@ -2531,7 +2531,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         }
         candles = [
             {"time": now_ms - (100 - i) * 3600000, "open": 100.0,
-             "high": 100.2, "low": 99.8, "close": 100.1, "volume": 1000.0}
+             "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
             for i in range(100)
         ]
         document = {
