@@ -160,6 +160,12 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
                  "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
                 for i in range(90)
             ],
+            "smc_15m_latest_breakout": {
+                "status": "ok", "event": {"direction": "bullish", "event_id": "keep-15m"},
+            },
+            "smc_30m_latest_breakout": {
+                "status": "ok", "event": {"direction": "bullish", "event_id": "keep-30m"},
+            },
         }}}
         self.fatigue = patch(
             "nexus.independent_runner.evaluate_hourly_fatigue",
@@ -188,9 +194,17 @@ class SMCSupportResistancePersistenceTests(unittest.TestCase):
         self.assertTrue(selected[0]["retained"])
         self.assertEqual(
             selected[0]["retention_policy"],
-            "while_original_15m_box_contains_live_price_and_asset_1h_trend_rsi_and_fatigue_remain_aligned",
+            "while_original_15m_box_contains_live_price_latest_asset_15m_30m_smc_breaks_align_and_asset_1h_trend_rsi_fatigue_remain_aligned",
         )
         self.assertNotIn("retention_expires_at_ms", selected[0])
+
+    def test_candidate_is_removed_when_latest_30m_smc_break_reverses(self):
+        self.context["assets"]["PF_KEEPUSD"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
+        with patch.object(runner, "utc_now", return_value=self.now):
+            selected = _merge_level_box_candidate_retention(
+                [], [self.candidate], self.context, "bullish", self.now_ms
+            )
+        self.assertEqual(selected, [])
 
     def test_candidate_is_removed_immediately_when_price_exits_original_box(self):
         self.context["assets"]["PF_KEEPUSD"]["last_price"] = 101.0
@@ -1333,8 +1347,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "five_minute_trend_confirmed": True, "five_minute_volume_confirmed": True,
             "entry_confluence_checks": {"macd": True, "sqzmom": True},
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
-            "btc_final_check": {"allowed": True, "reason": "btc_30m_smc_fatigue_and_rsi_confirmed",
-                                "btc_direction": "bullish", "direction_source": "latest_BTC_30m_SMC_breakout",
+            "btc_final_check": {"allowed": True, "reason": "btc_15m_30m_smc_fatigue_and_rsi_confirmed",
+                                "btc_direction": "bullish", "direction_source": "latest_aligned_BTC_15m_30m_SMC_breakouts",
                                 "hourly_fatigue_guard": {"status": "healthy", "blocked": False},
                                 "rsi_1h": {"status": "ok", "value": 60.0, "signal": 55.0, "allowed": True}},
             "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
@@ -1371,7 +1385,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=1,
                             fatigue_result=None, smc_direction=None, smc_event=True,
-                            rsi_aligned=True):
+                            rsi_aligned=True, smc_15m_direction=None):
         from unittest.mock import Mock
         client = Mock()
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
@@ -1394,8 +1408,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
              "volume": 1000.0}
             for i in range(90)
         ]
+        closed_15m = [
+            {"time": now_ms - 15 * 60 * 1000 - (209-i) * 15 * 60 * 1000,
+             "open": 100.0, "close": 100.0, "high": 101.0, "low": 99.0,
+             "volume": 1000.0}
+            for i in range(210)
+        ]
         client.get_candles.side_effect = lambda symbol, timeframe, lookback_hours: (
-            closed_30m if timeframe == "30m" else closed_1h
+            closed_30m if timeframe == "30m" else closed_15m if timeframe == "15m" else closed_1h
         )
         fatigue_result = fatigue_result or {
             "status": "healthy", "score": 0, "blocked": False,
@@ -1407,12 +1427,18 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "color": "green" if live_direction == "bullish" else "red",
             "event_id": "btc-live-breakout",
         } if smc_event else None)
+        live_15m_direction = smc_15m_direction or live_direction
+        breakout_15m = ({
+            "direction": live_15m_direction,
+            "color": "green" if live_15m_direction == "bullish" else "red",
+            "event_id": "btc-live-15m-breakout",
+        } if smc_event else None)
         if rsi_aligned:
             rsi_pair = (60.0, 50.0) if direction == "bullish" else (40.0, 50.0)
         else:
             rsi_pair = (40.0, 50.0) if direction == "bullish" else (60.0, 50.0)
         with patch("nexus.independent_runner._closed_candles", side_effect=lambda raw, interval, now: raw):
-            with patch("nexus.smc_breakout.latest_smc_breakout", return_value=breakout):
+            with patch("nexus.smc_breakout.latest_smc_breakout", side_effect=[breakout, breakout_15m]):
                 with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
                     with patch("nexus.independent_runner._rsi_signal_pair", return_value=rsi_pair):
                         return _btc_final_signal_gate(client, direction)
@@ -1421,7 +1447,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
         result = self._run_btc_final_gate(direction="bullish", smc_direction="bullish")
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
-        self.assertEqual(result["direction_source"], "latest_BTC_30m_SMC_breakout")
+        self.assertEqual(result["direction_source"], "latest_aligned_BTC_15m_30m_SMC_breakouts")
+
+    def test_btc_final_gate_rejects_opposite_latest_15m_smc_breakout(self):
+        result = self._run_btc_final_gate(
+            direction="bullish", smc_direction="bullish", smc_15m_direction="bearish"
+        )
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_15m_smc_direction_mismatch")
 
     def test_btc_final_gate_rejects_new_opposite_30m_smc_breakout(self):
         result = self._run_btc_final_gate(direction="bullish", smc_direction="bearish")
@@ -2055,7 +2088,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bullish", "reason": "btc_30m_smc_fatigue_and_rsi_confirmed"}) as btc_permission_check:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_direction": "bullish", "reason": "btc_15m_30m_smc_fatigue_and_rsi_confirmed"}) as btc_permission_check:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
