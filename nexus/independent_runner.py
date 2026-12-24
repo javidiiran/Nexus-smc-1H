@@ -1202,6 +1202,9 @@ def _merge_level_box_candidate_retention(
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             if daily is not None:
                 daily_rows.append((str(key), str(asset.get("symbol") or key).upper(), daily))
+    daily_gainer_rows = sorted(daily_rows, key=lambda row: row[2], reverse=True)
+    daily_gainer_top_keys = {row[0] for row in daily_gainer_rows[:10]}
+    daily_gainer_top_symbols = {row[1] for row in daily_gainer_rows[:10]}
     daily_rows.sort(key=lambda row: row[2], reverse=(direction != "bearish"))
     daily_top_keys = {row[0] for row in daily_rows[:10]}
     daily_top_symbols = {row[1] for row in daily_rows[:10]}
@@ -1246,6 +1249,7 @@ def _merge_level_box_candidate_retention(
         item["selection_origin"] = "persistent_incumbent"
         source_key = str(item.get("source_key") or symbol)
         item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
+        item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
         pool[symbol] = item
 
     # A different confirmed SQZMOM pivot is a genuinely new selection and resets the hour.
@@ -1282,6 +1286,7 @@ def _merge_level_box_candidate_retention(
         item["btc_direction"] = direction
         source_key = str(item.get("source_key") or symbol)
         item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
+        item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
         pool[symbol] = item
 
     candidates = list(pool.values())
