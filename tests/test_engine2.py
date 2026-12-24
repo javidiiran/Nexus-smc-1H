@@ -266,6 +266,61 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertTrue(all(x["daily_top_10_priority"] for x in selected[:10]))
         self.assertTrue(all(not x["daily_top_10_priority"] for x in selected[10:]))
 
+    def test_market_aligned_trend_leader_in_directional_daily_top10_gets_first_priority(self):
+        for direction, rsi, daily_return, trend_score in (
+            ("bullish", (60.0, 50.0), 8.0, 70.0),
+            ("bearish", (40.0, 50.0), -8.0, -70.0),
+        ):
+            trend_asset = asset("PF_TREND_LEADER", daily_return)
+            trend_asset["daily_trend"].update({
+                "direction": direction, "trend_stage": "persistent",
+                "range_like": False, "late_or_extended": False,
+            })
+            trend_asset["timeframes"]["4h"] = {
+                "status": "ok", "direction": direction,
+                "trend_stage": "strong_trend", "trend_score": trend_score,
+            }
+            score_asset = asset("PF_SCORE_LEADER", daily_return * 0.8)
+            assets = {
+                "PF_SCORE_LEADER": score_asset,
+                "PF_TREND_LEADER": trend_asset,
+            }
+            def scored(row_asset, *_args):
+                score = 99.0 if row_asset["symbol"] == "PF_SCORE_LEADER" else 1.0
+                return {
+                    "score": score, "score_type": "uncalibrated_12h_opportunity_score",
+                    "forward_opportunity_score": score,
+                    "components": {"structural_room": score / 2},
+                    "quality_passed": True,
+                }
+            result = self._run(
+                context(direction, assets), rsi=rsi, score_fn=scored,
+            )
+            selected = result["selected_top_20"]
+            self.assertEqual(selected[0]["symbol"], "PF_TREND_LEADER")
+            self.assertTrue(selected[0]["trend_and_daily_top_10_priority"])
+            self.assertTrue(selected[0]["daily_top_10_priority"])
+            self.assertFalse(selected[1]["trend_and_daily_top_10_priority"])
+            self.assertEqual(
+                selected[0]["selection_priority"],
+                "market_aligned_trend_and_directional_daily_top_10",
+            )
+
+    def test_trend_leader_priority_rejects_range_or_late_daily_trends(self):
+        row = asset("PF_NOT_TRENDING", 9.0)
+        row["daily_trend"].update({
+            "direction": "bullish", "trend_stage": "persistent",
+            "range_like": True, "late_or_extended": False,
+        })
+        row["timeframes"]["4h"] = {
+            "status": "ok", "direction": "bullish",
+            "trend_stage": "strong_trend", "trend_score": 75.0,
+        }
+        result = self._run(context("bullish", {"PF_NOT_TRENDING": row}))
+        candidate = result["selected_top_20"][0]
+        self.assertTrue(candidate["daily_top_10_priority"])
+        self.assertFalse(candidate["trend_and_daily_top_10_priority"])
+
     def test_engine2_sqzmom_histogram_matches_engine1_lazybear_calculation(self):
         candles = quarter_hour_candles()
         values = _sqzmom_histogram_series(candles)
