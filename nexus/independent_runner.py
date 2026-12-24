@@ -1536,7 +1536,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "direction": x.get("direction"),
                 "swing_setup": x.get("swing_setup") or {},
                 "continuation_structure": ((x.get("discovery_setup") or {}).get("continuation_structure") or {}),
-                "sqzmom_15m_trigger": ((x.get("discovery_setup") or {}).get("trigger_15m") or {}),
+                "asset_1h_rsi": x.get("asset_1h_rsi") or {},
+                "asset_1h_fatigue_guard": x.get("asset_1h_fatigue_guard") or {},
                 "adx_er_priority": (x.get("opportunity") or {}).get("adx_er_priority") or {},
                 "asset_gate": x.get("asset_gate") or {},
                 "opportunity_quality": x.get("opportunity") or {},
@@ -2679,8 +2680,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             plan.update({
                 "status": "waiting_confirmation",
                 "signal_gate_status": "waiting_for_final_btc_gate",
-                "plan_status": "ordered_15m_5m_macd_confirmed_waiting_btc",
-                "reason": "تریگر ۱۵ دقیقه و تأیید نهایی ۵ دقیقه هر دو در کندل بسته‌شده تأیید شده‌اند؛ کنترل‌های نهایی باقی است.",
+                "plan_status": "5m_macd_trigger_confirmed_waiting_btc",
+                "reason": "تریگر اصلی پنج‌دقیقه در کندل بسته‌شده تأیید شده است؛ کنترل‌های نهایی باقی است.",
             })
         else:
             missing = []
@@ -2785,8 +2786,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "تریگر ۵ دقیقه تأیید شده است؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
             continue
-        # After the ordered 15m trigger and 5m confirmation, only the asset's
-        # fresh 1H fatigue guard remains as an additional final signal control.
+        # After the 5M entry trigger, the asset's fresh 1H fatigue guard
+        # remains as an additional final signal control.
         asset_live_gate = _live_asset_fatigue_gate(
             planner.client, candidate, direction,
         )
