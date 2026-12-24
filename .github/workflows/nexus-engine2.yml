@@ -1,17 +1,17 @@
-name: NEXUS Engine 2 - Discovery and Automatic 5m Signals
+name: NEXUS Engine 2 - Discovery and Automatic 15m/5m Signals
 
 on:
   push:
     branches: [main]
     paths:
       - "nexus/engine2.py"
-      - "nexus/engine3.py"
+      - "nexus/engine2_signals.py"
       - "nexus/independent_runner.py"
       - ".github/workflows/nexus-engine2.yml"
   workflow_dispatch:
     inputs:
       force_reselect:
-        description: Rebuild the Engine 2 top-20 list from scratch
+        description: Rebuild the Engine 2 top-10 list from scratch
         required: false
         type: boolean
         default: false
@@ -38,7 +38,7 @@ jobs:
         run: pip install -r requirements.txt
       - name: Install Chromium for automatic signal charts
         run: python -m playwright install --with-deps chromium
-      - name: Run continuous BTC permission, candidate discovery and 5m signal monitor
+      - name: Run continuous BTC permission, candidate discovery and 15m/5m signal monitor
         id: engine2_run
         run: python -m nexus.independent_runner --engine engine2
         env:
