@@ -799,6 +799,9 @@ class MarketIntelligenceEngine:
                 asset["smc_15m_box_touch_events"] = []
                 continue
             c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
+            # Engine 2 needs the same closed 15m OHLCV used for SMC detection
+            # to build and later revalidate immutable 15m support/resistance boxes.
+            asset["discovery_15m_candles"] = [dict(row) for row in c15[-480:]]
             smc_candles = candles_from_rows(c15, 15 * 60, now_ms)
             event = scan_smc_symbol(smc_candles, lookback=3)
             box_touches = recent_smc_box_touch_events(smc_candles, lookback_bars=4)
