@@ -877,7 +877,6 @@ def _nexus_12h_opportunity_score(
 
     # Support/resistance zones do not gate admission, persistence, or ranking.
     reversal = _hourly_reversal(asset, direction)
-    box_score = 0.0
 
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     target_space_score = 0.0
