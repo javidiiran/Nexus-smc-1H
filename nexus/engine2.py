@@ -99,9 +99,9 @@ def _hourly_pullback_setup(
     distance50 = abs(price - ema50) / atr
     nearest = min(distance20, distance50)
     bounded = (
-        price >= ema50 - 0.25 * atr and price <= ema20 + 0.75 * atr
+        price >= ema50 - 0.25 * atr and price <= ema20 + 0.15 * atr
         if direction == "bullish" else
-        price <= ema50 + 0.25 * atr and price >= ema20 - 0.75 * atr
+        price <= ema50 + 0.25 * atr and price >= ema20 - 0.15 * atr
     )
     qualified = nearest <= 0.75 and bounded
     return {
