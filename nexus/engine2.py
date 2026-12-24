@@ -1138,16 +1138,13 @@ class TrendIntelligenceEngine:
             )
             # Exactly four asset-admission gates: 15m SQZMOM reversal, 1H RSI,
             # 1H fatigue, and aligned latest 15m asset SMC break.
-            is_eligible = bool(
-                sqzmom_ok and asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok
-            )
+            # SQZMOM 15m is diagnostic only; it is not an Engine 2 asset-selection gate.
+            is_eligible = bool(asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok)
 
             rejection_reasons = []
             if not gate_active:
                 rejection_reasons.append("btc_30m_smc_gate_closed")
             else:
-                if not sqzmom_ok:
-                    rejection_reasons.append(sqzmom_trigger.get("reason") or "asset_sqzmom_15m_reversal_missing")
                 if not smc_asset_break_ok:
                     rejection_reasons.append("asset_latest_15m_smc_break_missing_or_misaligned")
                 if not asset_rsi_ok:
@@ -1212,7 +1209,6 @@ class TrendIntelligenceEngine:
                 "asset_1h_fatigue_guard": asset_fatigue,
                 "asset_1h_fatigue_allowed": asset_fatigue_ok,
                 "asset_gate": {
-                    "sqzmom_reversal_15m": sqzmom_ok,
                     "rsi_1h": asset_rsi_ok,
                     "fatigue_1h": asset_fatigue_ok,
                     "smc_break_15m_aligned": smc_asset_break_ok,
@@ -1308,16 +1304,15 @@ class TrendIntelligenceEngine:
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "15m",
                 "asset_location_rule": "support_resistance_boxes_are_informational_only_and_never_gate_selection",
                 "asset_admission_conditions": [
-                    "15m SQZMOM forms a confirmed V-trough for BUY or inverted-V peak for SELL; zero-line position is irrelevant within the last five closed 15m candles",
                     "asset 1H RSI(14) and SMA9 signal line align with the permitted direction",
                     "asset 1H directional fatigue is not blocked and data is fresh",
                     "latest valid asset 15m SMC breakout aligns with the permitted direction",
                 ],
-                "primary_selection_trigger": "five-bar closed-candle 15m SQZMOM reversal plus the three remaining mandatory asset gates; no support/resistance-box gate",
+                "primary_selection_trigger": "aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m asset SMC break; 15m SQZMOM is not an admission gate",
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
                 "asset_smc_alignment_rule": "Only the latest valid asset 15m SMC breakout must align with the BTC market-window direction; asset 30m SMC alignment is not required.",
-                "candidate_retention": "Retain each admitted candidate for exactly one hour from selection while the BTC market window remains open; a newly confirmed 15m SQZMOM reversal creates a new selection and restarts its one-hour period. Support/resistance boxes are not used.",
+                "candidate_retention": "Retain each admitted candidate for exactly one hour from its first selection while the BTC market window remains open; SQZMOM events do not select candidates or restart the retention clock. Support/resistance boxes are not used.",
                 "ranking_priority": ["daily_top_10_directional_priority", "uncalibrated_12h_forward_opportunity_score_descending", "forward_opportunity_score", "structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
@@ -1325,7 +1320,7 @@ class TrendIntelligenceEngine:
                                   "minimum_potential_reward_risk": 1.0,
                                   "description": "Require intact confirmed 1H swing target with at least 15% of estimated 12h range and >=1R structural reward/risk."},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "BTC window gates are unchanged. Asset admission requires the confirmed five-bar 15m SQZMOM V/peak reversal, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC break only. Support/resistance boxes are informational only. Retention is one hour from selection; a new SQZMOM event can reselect immediately. Daily directional top-10 coins receive ranking priority before the unchanged 12h opportunity score.",
+                "note": "BTC window gates are unchanged. Asset admission requires aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC break. The asset 15m SQZMOM trigger is informational only and never gates selection. Support/resistance boxes are informational only. Retention is one hour from first selection; SQZMOM events do not restart it. Daily directional top-10 coins receive ranking priority before the unchanged 12h opportunity score.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
