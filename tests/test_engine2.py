@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_reversal_trigger)
+from nexus.engine1 import _sqzmom as engine1_sqzmom\nfrom nexus.engine2 import (TrendIntelligenceEngine, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_histogram_series, _sqzmom_reversal_trigger)
 
 
 def hourly_candles(direction="bullish"):
@@ -253,6 +253,14 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                          [f"PF_A{i:02d}" for i in range(24, 14, -1)])
         self.assertTrue(all(x["daily_top_10_priority"] for x in selected[:10]))
         self.assertTrue(all(not x["daily_top_10_priority"] for x in selected[10:]))
+
+    def test_engine2_sqzmom_histogram_matches_engine1_lazybear_calculation(self):
+        candles = quarter_hour_candles()
+        values = _sqzmom_histogram_series(candles)
+        reference = engine1_sqzmom(candles)
+        self.assertTrue(values)
+        self.assertAlmostEqual(values[-1], reference["histogram"], places=10)
+        self.assertAlmostEqual(values[-2], reference["histogram_previous"], places=10)
 
     def test_sqzmom_v_trough_below_zero_triggers_buy_within_five_closed_bars(self):
         candles = quarter_hour_candles()
