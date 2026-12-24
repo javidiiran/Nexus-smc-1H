@@ -779,9 +779,9 @@ class MarketIntelligenceEngine:
         btc_state["hourly_fatigue_guard"] = evaluate_hourly_fatigue(
             btc1, btc_scan_direction
         )
-        # BTC 30m SMC is the market-permission source. Asset 15m SMC below is
-        # retained as context only; Engine 2 admits assets by their own 1H level boxes,
-        # RSI and fatigue, not by an asset 15m breakout.
+        # BTC 30m SMC remains the market-permission source. Asset 15m SMC is
+        # the initial Engine 2 selection trigger; its 15m OHLCV also builds the
+        # immutable 15m support/resistance box. Asset trend/RSI/fatigue confirm on 1H.
         from .smc_breakout import candles_from_rows, latest_smc_breakout, scan_smc_symbol, recent_smc_box_touch_events
         swing_scan_symbols = sorted(assets)
         candles15, fail15 = {}, []
@@ -794,6 +794,7 @@ class MarketIntelligenceEngine:
             fail15 = list(swing_scan_symbols)
         for sym, asset in assets.items():
             if sym in fail15:
+                asset["discovery_15m_candles"] = []
                 asset["smc_15m_breakout"] = {"status": "fetch_error", "event": None}
                 asset["smc_15m_box_touch_events_status"] = "fetch_error"
                 asset["smc_15m_box_touch_events"] = []
@@ -945,7 +946,7 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Only scan while the complete live BTC permission is open: latest valid BTC 30m SMC breakout, aligned BTC 1H RSI versus its SMA9 signal, and no directional BTC 1H fatigue. Admit BUY assets only while live price is inside a qualified original 1H support box; admit SELL assets only while live price is inside a qualified original 1H resistance box. The asset's own 1H RSI must align with the permitted direction and its 1H fatigue guard must be clear. Do not require an asset 15m SMC breakout. Rank only admitted assets by the uncalibrated 12h opportunity score, requiring a valid 1H structural target with at least 15% of estimated 12h range and at least 1R reward/risk; fewer than 20 or an empty list is valid. Remove daily/6h mover quotas and fixed 1h/2h candidate expiry. Retain an admitted candidate while BTC permission, its original 1H box, asset 1H RSI and asset fatigue remain valid. Engine 3 keeps pre-signal setup calculations and issues signals only after simultaneous aligned two-tip MACD histogram slope confirmation on 15m, 5m and 1m, plus fresh live asset/BTC gates and valid 15m stop/1h target geometry.",
+                    "instruction":"Only scan while the complete live BTC permission is open: latest valid BTC 30m SMC breakout, aligned BTC 1H RSI versus its SMA9 signal, and no directional BTC 1H fatigue. Initial BUY/SELL admission requires live price inside a qualified 15m support/resistance box and a direction-aligned asset SMC breakout within the latest three closed 15m candles. The asset's 1H trend direction, 1H RSI/SMA9 and 1H fatigue must also align with the permitted direction. Rank only admitted assets by the unchanged uncalibrated 12h opportunity score, retaining the existing 1H structural target, range-capacity and reward/risk quality floor. Daily/6h mover quotas remain removed. Do not add a fixed candidate expiry: retain an admitted candidate while BTC permission, its original 15m box and the asset 1H trend/RSI/fatigue gates remain valid. Engine 3 keeps its existing entry filters, signal rules, and 15m/5m/1m MACD slope confirmations.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
                 "engine3":{"scope":"engine2_active_candidates","instruction":"For each active retained Engine 2 candidate, apply the asset directional hourly fatigue guard and BTC directional hourly fatigue guard; BTC direction itself remains the latest 30m SMC breakout in the current handoff. Require the ordered 15m, 5m and 1m MACD filters. After all three pass, rebuild the complete entry/SL/TP setup from fresh candles anchored to the current live price."}
             },
