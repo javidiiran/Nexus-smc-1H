@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _continuation_opportunity_score, _classify_level_position)
 
 
 def hourly_candles(direction="bullish"):
@@ -166,9 +166,9 @@ class Engine2LevelSelectionTests(unittest.TestCase):
              }), \
              patch("nexus.engine2._rsi_signal_pair", return_value=rsi), \
              patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue), \
-             patch("nexus.engine2._nexus_12h_opportunity_score", side_effect=score_fn or (
+             patch("nexus.engine2._continuation_opportunity_score", side_effect=score_fn or (
                  lambda *args: {
-                     "score": 55.0, "score_type": "uncalibrated_12h_opportunity_score",
+                     "score": 55.0, "score_type": "uncalibrated_continuation_opportunity_score",
                      "forward_opportunity_score": 30.0, "quality_passed": True,
                      "components": {"structural_room": 5.0},
                  }
@@ -196,18 +196,18 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertLess(sell["target"], 100.0)
         self.assertGreater(sell["stop"], 100.0)
 
-    def test_opportunity_quality_rejects_flat_history_without_structural_room(self):
+    def test_continuation_quality_rejects_flat_history_without_structural_room(self):
         row = asset("PF_FLAT")
-        result = _nexus_12h_opportunity_score(
+        result = _continuation_opportunity_score(
             row, "bullish", {"zone_score": 80.0}, 1000.0, 0.5
         )
         self.assertFalse(result["quality_passed"])
-        self.assertIn("insufficient_12h_structural_room", result["quality_rejection_reasons"])
+        self.assertIn("no_intact_structural_target", result["quality_rejection_reasons"])
 
-    def test_12h_quality_floor_is_diagnostic_and_does_not_override_required_gates(self):
+    def test_continuation_quality_floor_is_diagnostic_and_does_not_override_required_gates(self):
         def low_quality(*args):
             return {
-                "score": 99.0, "score_type": "uncalibrated_12h_opportunity_score",
+                "score": 99.0, "score_type": "uncalibrated_continuation_opportunity_score",
                 "forward_opportunity_score": 65.0, "quality_passed": False,
                 "quality_rejection_reasons": ["potential_reward_risk_below_1r"],
                 "components": {"structural_room": 9.0},
@@ -230,10 +230,10 @@ class Engine2LevelSelectionTests(unittest.TestCase):
 
     def test_support_resistance_zone_does_not_change_opportunity_score(self):
         sample = asset("PF_ZONEUSD")
-        outside = _nexus_12h_opportunity_score(
+        outside = _continuation_opportunity_score(
             sample, "bullish", {"qualified": False, "zone_score": 0.0}, 1_000_000.0, 0.5,
         )
-        inside = _nexus_12h_opportunity_score(
+        inside = _continuation_opportunity_score(
             sample, "bullish", {"qualified": True, "zone_score": 100.0}, 1_000_000.0, 0.5,
         )
         self.assertEqual(outside["score"], inside["score"])
