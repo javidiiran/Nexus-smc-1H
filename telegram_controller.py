@@ -983,7 +983,7 @@ def send_entry_points_report() -> None:
         status = github_read_json("data/engine3_status.json")
     except Exception as exc:
         send_report(
-            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۱۰ ارز\n"
+            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
             f"دریافت snapshot موتور دوم ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
         return
@@ -1065,7 +1065,7 @@ def send_entry_points_report() -> None:
         )
         send_report(
             report_header + "\n"
-            + "🎯 NEXUS FUTURES | گزارش نقطه ورود ۱۰ ارز\n"
+            + "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\n"
             + f"در آخرین snapshot موتور دوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}\n"
             + ("چکر تازگی: تازه ✓" if age_seconds <= 300 and age_seconds >= -60 else "چکر تازگی: قدیمی ✗")
         )
@@ -1120,7 +1120,7 @@ def send_entry_points_report() -> None:
             )
         if not _fresh_engine2_handoff(engine2_document):
             warnings.append("⚠️ منبع موتور اول/دوم قدیمی است؛ برنامه‌ها برای مشاهده نمایش داده می‌شوند و تا دریافت داده تازه نباید مبنای ورود باشند.")
-        engine2_candidates = engine2_document.get("selected_top_10") or engine2_document.get("selected_top_20") or []
+        engine2_candidates = engine2_document.get("selected_top_20") or engine2_document.get("selected_top_10") or []
         identity = lambda items: [
             (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
              str(item.get("direction") or "")) for item in items
@@ -1183,7 +1183,7 @@ def send_entry_points_report() -> None:
     }
     send_report(prefix + "\n" + report, include_menu=False, reply_markup=report_markup)
     send_asset_chart_photos(
-        ["PF_XBTUSD"], "نقطه ورود ۱۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست نیم‌ساعته",
+        ["PF_XBTUSD"], "نقطه ورود ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست نیم‌ساعته",
         include_menu=False, reply_markup=keyboard(),
     )
 
@@ -1423,11 +1423,11 @@ def handle_update(update: dict[str, Any]) -> bool:
         elif action == "market_window_status":
             send_market_window_status()
         elif action == "full_scan":
-            telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ بازانتخاب کامل فهرست ۱۰ ارز به موتور دوم سپرده شد."})
+            telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم سپرده شد."})
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست بازانتخاب کامل فهرست ۱۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، مجوز زندهٔ BTC را بررسی می‌کند. هر ارز باید روند روزانه، ۴ساعته و ۱ساعته هم‌جهت، RSI و خستگی ۱ساعته معتبر و قیمت داخل باکس حمایت/مقاومت ۱ساعته داشته باشد؛ شکست SMC اختصاصی ۱۵دقیقه‌ای ارز شرط ورود به فهرست نیست. رتبه‌بندی با امتیاز فرصت ادامهٔ حرکت ۱۲ساعته، رشد روزانه و ۶ساعته، فضای ساختاری و میزان کشیدگی انجام می‌شود؛ ۱۰ برتر رشد روزانه فقط نشان بنفش می‌گیرند و اولویت رتبه نیستند. موتور دوم فهرست ۱۰تایی را نگه می‌دارد تا قیمت از باکس اصلی ۱ساعته خارج شود یا یکی از شروط لازم نقض شود. پایش ورود هر ۳۰ ثانیه ابتدا تریگر MACD پانزده‌دقیقه و سپس تأیید نهایی MACD پنج‌دقیقه را بررسی می‌کند؛ با عبور هر دو مرحله و کنترل نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. پردازشگر جداگانه‌ای وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
+                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، مجوز زندهٔ BTC را بررسی می‌کند. شرط اجباری ورود هر ارز، تشکیل ساختار ۱ساعته پس از اصلاح است: برای BUY تشکیل کف و کف‌های بالاتر همراه با شروع اولیهٔ حرکت صعودی؛ برای SELL تشکیل سقف و سقف‌های پایین‌تر همراه با شروع حرکت نزولی و تریگر هم‌جهت SQZMOM در ۱۵دقیقه. باکس حمایت/مقاومت و RSI ارز شرط اجباری ورود نیستند؛ خستگی ۱ساعتهٔ ارز همچنان در کنترل نهایی سیگنال بررسی می‌شود. ADX و ER روزانه، ۶ساعته و ۱ساعته فقط برای امتیازدهی و رتبه‌بندی‌اند و حداقل اجباری ندارند. حداکثر ۲۰ ارز برتر وارد فهرست می‌شوند و هر ارز از زمان نخستین ورود ۶۰ دقیقه فرصت صدور سیگنال دارد؛ در صورت ابطال ساختار زودتر حذف می‌شود. پایش ورود هر ۳۰ ثانیه تریگر MACD پانزده‌دقیقه و تأیید MACD پنج‌دقیقه را بررسی می‌کند؛ با عبور هر دو مرحله و کنترل نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. پردازشگر جداگانه‌ای وجود ندارد و هیچ سفارشی اجرا نمی‌شود. پایش ورود هر ۳۰ ثانیه ابتدا تریگر MACD پانزده‌دقیقه و سپس تأیید نهایی MACD پنج‌دقیقه را بررسی می‌کند؛ با عبور هر دو مرحله و کنترل نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. پردازشگر جداگانه‌ای وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
@@ -1478,8 +1478,8 @@ def keyboard() -> dict[str, Any]:
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top10"}],
         [{"text": "🔎 گزارش فیلترهای موتور دوم", "callback_data": "engine2_filter_report"}],
-        [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
-        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۱۰ ارز", "callback_data": "full_scan"}],
+        [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
         [{"text": "🗑 پاک کردن سیگنال‌های نهایی", "callback_data": "clear_signal_archive"}],
         [{"text": f"{icon} {label}", "callback_data": "market_window_status"}],
