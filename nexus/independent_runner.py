@@ -1381,7 +1381,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
 
 
 def run_engine2_cycle(token: str, repository: str) -> None:
-    """Publish up to 20 BTC-permitted 1H continuation candidates passing all mandatory asset gates."""
+    """Publish up to 10 BTC-permitted 1H continuation candidates passing all mandatory asset gates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
         now = utc_now().isoformat()
@@ -2413,7 +2413,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": 0, "plans": [],
             "reason": (
-                "engine2_top20_snapshot_mismatch" if not canonical_list_valid and btc_gate.get("active") is True
+                "engine2_top10_snapshot_mismatch" if not canonical_list_valid and btc_gate.get("active") is True
                 else "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
                 else "btc_market_window_closed"
             ),
@@ -2494,7 +2494,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         latest_handoff_for_delivery = latest_handoff_for_delivery if isinstance(latest_handoff_for_delivery, dict) else {}
         latest_gate_for_delivery = latest_handoff_for_delivery.get("btc_gate") or {}
         latest_candidates_for_delivery = (
-            list(latest_handoff_for_delivery.get("selected_top_20") or latest_handoff_for_delivery.get("selected_top_10") or [])
+            list(latest_handoff_for_delivery.get("selected_top_10") or latest_handoff_for_delivery.get("selected_top_20") or [])
             if latest_gate_for_delivery.get("active") is True else []
         )
         if latest_gate_for_delivery.get("active") is True:
@@ -2628,7 +2628,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         return
 
     planner = EntryTradePlanner()
-    # Engine 2 plans the exact canonical Engine 2 selected_top_20 snapshot that
+    # Engine 2 plans the exact canonical Engine 2 selected_top_10 snapshot that
     # the Telegram "لیست ۱۰ ارز" button displays; no local re-ranking or rebuild.
     ranked = {
         "selected_top_10": candidates, "selected_top_20": candidates,
@@ -2823,7 +2823,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             latest_handoff_for_issuance = latest_handoff_for_issuance if isinstance(latest_handoff_for_issuance, dict) else {}
             latest_gate_for_issuance = latest_handoff_for_issuance.get("btc_gate") or {}
             latest_candidates_for_issuance = (
-                list(latest_handoff_for_issuance.get("selected_top_20") or latest_handoff_for_issuance.get("selected_top_10") or [])
+                list(latest_handoff_for_issuance.get("selected_top_10") or latest_handoff_for_issuance.get("selected_top_20") or [])
                 if latest_gate_for_issuance.get("active") is True else []
             )
         if (
