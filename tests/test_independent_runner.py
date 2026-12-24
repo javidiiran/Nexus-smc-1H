@@ -137,272 +137,92 @@ class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
         self.assertAlmostEqual(result["PF_TESTUSD"]["until_ts"], existing_until.timestamp())
 
 
-class SMCSupportResistancePersistenceTests(unittest.TestCase):
+class SQZMOMOneHourPersistenceTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime.now(timezone.utc)
         self.now_ms = int(self.now.timestamp() * 1000)
-        self.candidate = {
-            "symbol": "PF_KEEPUSD", "direction": "bullish",
-            "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
-            "swing_setup": {
-                "qualified": True, "timeframe": "15m", "location": "15m_support",
-                "allowed_price_box_low": 99.5, "allowed_price_box_high": 100.5,
-                "current_price": 100.1, "atr": 1.0,
-                "level_position": {"eligible": True, "state": "inside_box"},
-            },
+
+    def candidate(self, symbol="PF_KEEPUSD", event_id="pivot-1", score=10.0,
+                  selected_at=None, expiry=None):
+        selected_at = selected_at or self.now.isoformat()
+        return {
+            "symbol": symbol, "source_key": symbol, "direction": "bullish",
+            "eligible": True, "score": score, "daily_return_24h_pct": 1.0,
+            "opportunity": {"score": score, "forward_opportunity_score": score,
+                            "components": {"structural_room": 1.0}},
+            "discovery_setup": {"trigger_15m": {
+                "qualified": True, "direction": "bullish", "event_id": event_id,
+                "pivot_candle_time": self.now_ms,
+            }},
+            "selected_at": selected_at,
+            "selection_expires_at_ms": expiry if expiry is not None else self.now_ms + 60 * 60 * 1000,
         }
-        self.context = {"assets": {"PF_KEEPUSD": {
-            "symbol": "PF_KEEPUSD", "data_status": "ok", "last_price": 100.1,
-            "daily_trend": {"return_24h_pct": 2.0},
-            "timeframes": {"1h": {"status": "ok", "direction": "bullish",
-                                  "momentum_pct": {"6bar": 1.0}}},
-            "discovery_1h_candles": [
-                {"time": self.now_ms - 89 * 3600000 + i * 3600000, "open": 100.0,
-                 "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
-                for i in range(90)
-            ],
-            "discovery_15m_candles": [
-                {"time": self.now_ms - 89 * 15 * 60_000 + i * 15 * 60_000, "open": 100.0,
-                 "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001, "volume": 1000.0}
-                for i in range(90)
-            ],
-            "smc_15m_latest_breakout": {
-                "status": "ok", "event": {"direction": "bullish", "event_id": "keep-15m"},
-            },
-            "smc_30m_latest_breakout": {
-                "status": "ok", "event": {"direction": "bullish", "event_id": "keep-30m"},
-            },
-        }}}
-        self.fatigue = patch(
-            "nexus.independent_runner.evaluate_hourly_fatigue",
-            return_value={"status": "healthy", "blocked": False, "score": 0},
-        )
-        self.fatigue.start()
-        self.addCleanup(self.fatigue.stop)
-        self.rsi = patch("nexus.independent_runner._rsi_signal_pair", return_value=(60.0, 50.0))
-        self.rsi.start()
-        self.addCleanup(self.rsi.stop)
 
-    def test_candidate_persists_beyond_two_hours_while_inside_original_box(self):
-        later = self.now + timedelta(hours=2, minutes=30)
-        later_ms = int(later.timestamp() * 1000)
-        refreshed_context = copy.deepcopy(self.context)
-        refreshed_asset = refreshed_context["assets"]["PF_KEEPUSD"]
-        for key, interval in (("discovery_1h_candles", 3600000),
-                              ("discovery_15m_candles", 15 * 60_000)):
-            for row in refreshed_asset[key]:
-                row["time"] += int(timedelta(hours=2, minutes=30).total_seconds() * 1000)
-        with patch.object(runner, "utc_now", return_value=later):
+    def test_candidate_expires_after_one_hour_even_if_level_box_still_contains_price(self):
+        candidate = self.candidate(expiry=self.now_ms + 60 * 60 * 1000)
+        with patch.object(runner, "utc_now", return_value=self.now):
+            retained = _merge_level_box_candidate_retention(
+                [], [candidate], {"assets": {}}, "bullish",
+                self.now_ms + 59 * 60 * 1000,
+            )
+            expired = _merge_level_box_candidate_retention(
+                [], [candidate], {"assets": {}}, "bullish",
+                self.now_ms + 61 * 60 * 1000,
+            )
+        self.assertEqual(len(retained), 1)
+        self.assertEqual(expired, [])
+
+    def test_support_resistance_box_is_not_required_for_one_hour_retention(self):
+        candidate = self.candidate()
+        candidate.pop("swing_setup", None)
+        with patch.object(runner, "utc_now", return_value=self.now):
+            retained = _merge_level_box_candidate_retention(
+                [], [candidate], {"assets": {}}, "bullish", self.now_ms + 10 * 60 * 1000,
+            )
+        self.assertEqual(len(retained), 1)
+        self.assertNotIn("swing_setup", retained[0])
+
+    def test_same_sqzmom_event_does_not_restart_the_one_hour_clock(self):
+        candidate = self.candidate()
+        later_ms = self.now_ms + 20 * 60 * 1000
+        fresh = self.candidate(event_id="pivot-1")
+        with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_level_box_candidate_retention(
-                [], [self.candidate], refreshed_context, "bullish", later_ms
+                [fresh], [candidate], {"assets": {}}, "bullish", later_ms,
             )
         self.assertEqual(len(selected), 1)
-        self.assertTrue(selected[0]["retained"])
-        self.assertEqual(
-            selected[0]["retention_policy"],
-            "while_original_15m_box_contains_live_price_asset_1h_rsi_fatigue_and_latest_15m_30m_smc_breaks_remain_aligned",
-        )
-        self.assertNotIn("retention_expires_at_ms", selected[0])
+        self.assertEqual(selected[0]["selected_at"], candidate["selected_at"])
+        self.assertEqual(selected[0]["selection_expires_at_ms"], candidate["selection_expires_at_ms"])
+        self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
 
-    def test_candidate_persistence_does_not_require_separate_1h_trend_alignment(self):
-        with patch.object(runner, "utc_now", return_value=self.now), \
-             patch("nexus.independent_runner._hourly_trend_direction", return_value="bearish"):
+    def test_new_sqzmom_event_reselects_immediately_and_restarts_one_hour(self):
+        old = self.candidate(event_id="pivot-old")
+        fresh = self.candidate(event_id="pivot-new")
+        later_ms = self.now_ms + 20 * 60 * 1000
+        with patch.object(runner, "utc_now", return_value=self.now + timedelta(minutes=20)):
             selected = _merge_level_box_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
+                [fresh], [old], {"assets": {}}, "bullish", later_ms,
             )
         self.assertEqual(len(selected), 1)
-        self.assertTrue(selected[0]["asset_gate"]["passed"])
-        self.assertNotIn("trend_1h", selected[0]["asset_gate"])
-        self.assertTrue(selected[0]["asset_gate"]["rsi_1h"])
-        self.assertTrue(selected[0]["asset_gate"]["fatigue_1h"])
+        self.assertEqual(selected[0]["selection_origin"], "new_sqzmom_trigger")
+        self.assertEqual(selected[0]["selection_expires_at_ms"], later_ms + 60 * 60 * 1000)
+        self.assertNotEqual(selected[0]["candidate_id"], old.get("candidate_id"))
 
-    def test_candidate_is_removed_when_latest_30m_smc_break_reverses(self):
-        self.context["assets"]["PF_KEEPUSD"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
+    def test_daily_directional_top_ten_precedes_opportunity_score(self):
+        daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0)
+        high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0)
+        assets = {"PF_DAILY": {"symbol": "PF_DAILY", "daily_trend": {"return_24h_pct": 30.0}}}
+        for index in range(10):
+            symbol = f"PF_MID{index}"
+            assets[symbol] = {"symbol": symbol, "daily_trend": {"return_24h_pct": 20.0-index}}
+        assets["PF_SCORE"] = {"symbol": "PF_SCORE", "daily_trend": {"return_24h_pct": -50.0}}
         with patch.object(runner, "utc_now", return_value=self.now):
             selected = _merge_level_box_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
+                [high_score, daily], [], {"assets": assets}, "bullish", self.now_ms,
             )
-        self.assertEqual(selected, [])
-
-    def test_candidate_is_removed_immediately_when_price_exits_original_box(self):
-        self.context["assets"]["PF_KEEPUSD"]["last_price"] = 101.0
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(selected, [])
-
-    def test_valid_retained_candidates_cannot_be_displaced_by_new_high_rank_coin(self):
-        previous = []
-        assets = {}
-        for index in range(20):
-            symbol = f"PF_OLD{index:02d}USD"
-            row = copy.deepcopy(self.candidate)
-            row["symbol"] = symbol
-            row["daily_return_24h_pct"] = 1.0
-            previous.append(row)
-            asset_row = copy.deepcopy(self.context["assets"]["PF_KEEPUSD"])
-            asset_row.update({
-                "symbol": symbol,
-                "daily_trend": {"return_24h_pct": 1.0},
-            })
-            assets[symbol] = asset_row
-        fresh = copy.deepcopy(self.candidate)
-        fresh["symbol"] = "PF_NEWUSD"
-        fresh["daily_return_24h_pct"] = 100.0
-        new_asset = copy.deepcopy(self.context["assets"]["PF_KEEPUSD"])
-        new_asset.update({
-            "symbol": "PF_NEWUSD",
-            "daily_trend": {"return_24h_pct": 100.0},
-        })
-        assets["PF_NEWUSD"] = new_asset
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [fresh], previous, {"assets": assets}, "bullish", self.now_ms
-            )
-        self.assertEqual(len(selected), 20)
-        self.assertEqual(
-            {item["symbol"] for item in selected},
-            {item["symbol"] for item in previous},
-        )
-        self.assertTrue(all(item["retained"] for item in selected))
-
-    def test_retained_candidate_ties_use_12h_opportunity_quality_score(self):
-        candidates = []
-        assets = {}
-        for symbol, adx, er, plus, minus in (
-            ("PF_WEAKUSD", 10.0, 0.2, 10.0, 30.0),
-            ("PF_STRONGUSD", 40.0, 1.0, 30.0, 10.0),
-        ):
-            row = copy.deepcopy(self.candidate)
-            row["symbol"] = symbol
-            row["daily_return_24h_pct"] = 1.0
-            row["swing_setup"]["zone_score"] = 50.0
-            candidates.append(row)
-            asset_row = copy.deepcopy(self.context["assets"]["PF_KEEPUSD"])
-            asset_row.update({
-                "symbol": symbol,
-                "daily_trend": {
-                    "return_24h_pct": 1.0, "adx14": adx,
-                    "efficiency_ratio_14d": er,
-                    "plus_di14": plus, "minus_di14": minus,
-                },
-                "timeframes": {
-                    "1h": {
-                        "momentum_pct": {"6bar": 0.5},
-                        "dmi_adx14": {"adx": adx, "plus_di": plus, "minus_di": minus},
-                        "efficiency_ratio_14": er,
-                    },
-                    "4h": {"direction": "bullish", "trend_score": 50.0},
-                },
-            })
-            assets[symbol] = asset_row
-        context = {"assets": assets}
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                candidates, [], context, "bullish", self.now_ms
-            )
-        self.assertEqual(
-            [item["symbol"] for item in selected],
-            ["PF_STRONGUSD", "PF_WEAKUSD"],
-        )
-        self.assertGreater(
-            selected[0]["opportunity"]["components"]["adx"],
-            selected[1]["opportunity"]["components"]["adx"],
-        )
-
-    def test_retained_candidates_use_12h_opportunity_score_not_daily_or_six_hour_returns(self):
-        candidates = []
-        assets = {}
-        for symbol, daily, six_hour, zone_score in (
-            ("PF_AUSD", 1.0, 90.0, 95.0),
-            ("PF_BUSD", 3.0, 1.0, 10.0),
-            ("PF_CUSD", 2.0, 50.0, 40.0),
-        ):
-            row = copy.deepcopy(self.candidate)
-            row["symbol"] = symbol
-            row["swing_setup"]["zone_score"] = zone_score
-            row["daily_return_24h_pct"] = daily
-            row["change_6h_pct"] = six_hour
-            candidates.append(row)
-            asset_row = copy.deepcopy(self.context["assets"]["PF_KEEPUSD"])
-            asset_row.update({
-                "symbol": symbol, "daily_trend": {"return_24h_pct": daily},
-                "timeframes": {"1h": {"momentum_pct": {"6bar": six_hour}}},
-            })
-            assets[symbol] = asset_row
-        context = {"assets": assets}
-        def score_by_box(asset, direction, zone, max_volume, median_range):
-            score = float(zone.get("zone_score") or 0.0)
-            return {
-                "score": score, "score_type": "uncalibrated_12h_opportunity_score",
-                "forward_opportunity_score": score,
-                "components": {"structural_room": score / 2},
-            }
-        with patch.object(runner, "utc_now", return_value=self.now), \
-             patch("nexus.independent_runner._nexus_12h_opportunity_score",
-                   side_effect=score_by_box):
-            selected = _merge_level_box_candidate_retention(
-                candidates, [], context, "bullish", self.now_ms
-            )
-        self.assertEqual([item["symbol"] for item in selected],
-                         ["PF_AUSD", "PF_CUSD", "PF_BUSD"])
-        self.assertTrue(all(
-            item["selection_priority"] == "12h_forward_opportunity_score"
-            for item in selected
-        ))
-
-    def test_asset_rsi_alignment_remains_required_during_persistence(self):
-        with patch.object(runner, "utc_now", return_value=self.now), \
-             patch("nexus.independent_runner._rsi_signal_pair", return_value=(45.0, 55.0)):
-            selected = _merge_level_box_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(selected, [])
-
-    def test_asset_fatigue_remains_required_during_persistence(self):
-        with patch.object(runner, "utc_now", return_value=self.now), \
-             patch("nexus.independent_runner.evaluate_hourly_fatigue",
-                   return_value={"status": "blocked", "blocked": True, "score": 90}):
-            selected = _merge_level_box_candidate_retention(
-                [], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(selected, [])
-
-    def test_retained_candidate_refreshes_technical_rating_from_latest_snapshot(self):
-        current_rating = {"status": "ok", "ratings": {"1h": "BULLISH"}}
-        self.context["assets"]["PF_KEEPUSD"]["technical_rating"] = current_rating
-        stale = copy.deepcopy(self.candidate)
-        stale["technical_rating"] = {}
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [], [stale], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(len(selected), 1)
-        self.assertEqual(selected[0]["technical_rating"], current_rating)
-
-    def test_fresh_recalculated_box_does_not_move_a_retained_candidate_boundary(self):
-        fresh = copy.deepcopy(self.candidate)
-        fresh["swing_setup"]["allowed_price_box_low"] = 99.0
-        fresh["swing_setup"]["allowed_price_box_high"] = 101.0
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [fresh], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(len(selected), 1)
-        self.assertTrue(selected[0]["retained"])
-        self.assertEqual(selected[0]["swing_setup"]["allowed_price_box_low"], 99.5)
-        self.assertEqual(selected[0]["swing_setup"]["allowed_price_box_high"], 100.5)
-
-    def test_new_and_existing_same_zone_share_the_persistent_candidate(self):
-        fresh = copy.deepcopy(self.candidate)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [fresh], [self.candidate], self.context, "bullish", self.now_ms
-            )
-        self.assertEqual(len(selected), 1)
-        self.assertTrue(selected[0]["retained"])
-        self.assertNotIn("smc_15m_breakout", selected[0])
+        self.assertEqual(selected[0]["symbol"], "PF_DAILY")
+        self.assertTrue(selected[0]["daily_top_10_priority"])
+        self.assertFalse(selected[1]["daily_top_10_priority"])
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
