@@ -1252,7 +1252,7 @@ def _merge_level_box_candidate_retention(
         item["btc_direction"] = direction
         item["selection_priority"] = "daily_directional_top10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
         pool[symbol] = item
-    return sorted(
+    selected = sorted(
         pool.values(),
         key=lambda item: (
             -int(bool(item.get("daily_top_10_priority"))),
@@ -1262,6 +1262,9 @@ def _merge_level_box_candidate_retention(
             str(item.get("symbol") or ""),
         ),
     )[:MAX_ACTIVE_CANDIDATES]
+    for rank, item in enumerate(selected, 1):
+        item["rank"] = rank
+    return selected
 
 
 
