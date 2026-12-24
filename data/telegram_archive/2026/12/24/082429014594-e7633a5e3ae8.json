@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "082429014594-e7633a5e3ae8",
+  "sent_at": "2026-12-24T08:24:29.014575+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_ONDOUSD | PF_ONDOUSD",
+  "telegram_message_id": 1521,
+  "telegram_date": 1798100668,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/082429014594-e7633a5e3ae8.image.PF_ONDOUSD.png"
+}
