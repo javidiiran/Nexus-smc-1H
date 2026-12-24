@@ -668,7 +668,7 @@ def send_engine2_filter_report() -> None:
         ("sqzmom_reversal_15m", "تریگر SQZMOM پانزده‌دقیقه‌ای"),
         ("rsi_1h", "هم‌جهتی RSI یک‌ساعته"),
         ("fatigue_1h", "غیرمسدود بودن خستگی یک‌ساعته"),
-        ("smc_breaks_15m_30m_aligned", "هم‌جهتی شکست‌های SMC پانزده و سی‌دقیقه‌ای"),
+        ("smc_break_15m_aligned", "هم‌جهتی شکست SMC پانزده‌دقیقه‌ای"),
     ]
     for field, label in gate_fields:
         passed = [item for item in rows if (item.get("asset_gate") or {}).get(field) is True]
