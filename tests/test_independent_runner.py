@@ -344,6 +344,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     def test_btc_summary_uses_the_same_authoritative_regime_as_the_scan_gate(self):
         context = {"btc": {
             "daily_trend": {"trend_stage": "developing"},
+            "smc_30m_latest_breakout": {"status": "ok", "timeframe": "30m", "direction": "bullish", "color": "green", "event": {}},
             "smc_15m_latest_breakout": {"status": "no_valid_breakout", "timeframe": "15m", "event": None},
             "regime_analysis": {"status": "ok", "timeframes": {
                 "1h": {"status": "ok", "direction": "bullish", "stage": "middle",
@@ -367,7 +368,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(summary["hourly_context"]["4h_direction"], "bullish")
         self.assertEqual(summary["hourly_context"]["1h_trend_score"], 42.5)
         self.assertEqual(summary["hourly_context"]["1h_adx14"], 22.0)
+        self.assertEqual(summary["smc_30m_status"], "ok")
+        self.assertEqual(summary["smc_30m_color"], "green")
         self.assertEqual(summary["smc_15m_status"], "no_valid_breakout")
+        self.assertEqual(summary["smc_15m_confirmation_status"], "no_valid_breakout")
 
 
     def test_neutral_to_bullish_middle_reports_current_stage_not_start_stage(self):
