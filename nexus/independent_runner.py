@@ -1318,7 +1318,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     current = list(document.get("selected_top_20") or document.get("selected_top_10")
                    or document.get("active_candidates") or [])
     fresh_result = TrendIntelligenceEngine().run(engine1_context)
-    fresh_candidates = list(fresh_result.get("selected_top_20") or [])
+    fresh_candidates = list(fresh_result.get("ranked_eligible_candidates") or fresh_result.get("selected_top_20") or [])
     fresh_symbols = {
         str(x.get("symbol") or "").upper() for x in fresh_candidates
         if isinstance(x, dict) and x.get("eligible") is True
@@ -1468,7 +1468,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         previous_expired_keys = set()
     # Expire each candidate once per continuous qualified setup; it cannot re-enter
     # until the 1H structure/15m trigger ceases to qualify and later reforms.
-    fresh_candidates = list(raw_result.get("selected_top_20") or [])
+    fresh_candidates = list(raw_result.get("ranked_eligible_candidates") or raw_result.get("selected_top_20") or [])
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
         direction = str(gate.get("direction") or "").lower()
         fresh_symbols = {
@@ -1864,8 +1864,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
         f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R",
         f"اهرم محاسباتی: {fmt_number(event.get('recommended_leverage'), '.1f', 'ناموجود')}x | زیان مارجین برآوردی تا SL: {fmt_number(event.get('margin_loss_pct_at_recommended_leverage'), '.1f')}%",
-        f"شیب دو نوک هیستوگرام MACD 15M: {((event.get('15m_trigger') or {}).get('slope_pattern') or 'نامشخص')}",
-        f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
+         f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور دوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز نهایی BTC (شکست SMC ۳۰دقیقه + خستگی جهت‌دار ۱H + RSI/سیگنال ۱H): {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت: {event.get('btc_final_check', {}).get('btc_direction', 'نامشخص')} | خستگی: {(event.get('btc_final_check', {}).get('hourly_fatigue_guard') or {}).get('status', 'نامشخص')} | RSI: {(event.get('btc_final_check', {}).get('rsi_1h') or {}).get('value', 'نامشخص')} | سیگنال: {(event.get('btc_final_check', {}).get('rsi_1h') or {}).get('signal', 'نامشخص')}",
@@ -2765,8 +2764,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         )
         plan["live_price_in_level_entry_window"] = swing_box_status
         plan["swing_box_active"] = swing_box_status
-        # The displayed level state is diagnostic; Engine 2 controls list membership using
-        # the original 15m box and the other three asset admission conditions.
+        # The displayed level state is diagnostic only; Engine 2 controls membership
+        # using 1H continuation structure, 1H RSI and 1H fatigue.
         # Engine 2's final asset-side control is only fresh 1H fatigue after the
         # three simultaneous MACD slope checks; no legacy
         # rolling-window, follow-through, volume, SMC or EMA trigger may veto them.
@@ -3127,7 +3126,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "source_engine2_generated_at": document.get("generated_at"),
             "condition_status": {
                 "checked_at": utc_now().isoformat(),
-                "15m_trigger": bool((plan.get("15m_trigger") or {}).get("raw_confirmed", (plan.get("15m_trigger") or {}).get("confirmed"))),
+                "15m_trigger_informational": bool((plan.get("15m_trigger") or {}).get("raw_confirmed", (plan.get("15m_trigger") or {}).get("confirmed"))),
                 "5m_alignment": bool((plan.get("5m_alignment") or {}).get("raw_confirmed", (plan.get("5m_alignment") or {}).get("confirmed"))),
                 "1m_macd_alignment": bool((plan.get("1m_macd_alignment") or {}).get("raw_confirmed", (plan.get("1m_macd_alignment") or {}).get("confirmed"))),
                 "15m_sequence_passed": bool((plan.get("15m_trigger") or {}).get("sequence_passed")),
