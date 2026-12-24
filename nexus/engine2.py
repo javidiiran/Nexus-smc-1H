@@ -1310,8 +1310,8 @@ class TrendIntelligenceEngine:
             candles_1h = _hourly_candles(asset)
             now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
             hourly_data_fresh = _hourly_candles_fresh(candles_1h, now_ms)
-            # Candidate admission is based only on the 1H pullback-to-continuation structure,
-            # the 1H RSI position and the 1H fatigue guard. Entry triggers belong to 5M monitoring.
+            # Candidate admission requires a healthy daily main trend plus the 1H
+            # pullback/base, aligned RSI and non-blocked fatigue. Entry belongs to 5M.
             zone = _hourly_swing_zone(asset, direction, require_price_inside=False) if gate_active else {
                 "qualified": False, "timeframe": "1h", "reason": "btc_market_window_closed",
             }
@@ -1419,11 +1419,6 @@ class TrendIntelligenceEngine:
                 "asset_1h_trend": {"status": "ok" if trend_1h in ("bullish", "bearish") else "unknown",
                                    "direction": trend_1h, "allowed": trend_1h_ok, "informational_only": True,
                                    "timeframe": "1h"},
-                "asset_4h_trend": {
-                    "direction": (((asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
-                    "trend_score": (((asset.get("timeframes") or {}).get("4h") or {}).get("trend_score")),
-                    "allowed": trend_4h_ok, "timeframe": "4h",
-                },
                 "pullback_setup": pullback_setup,
                 "asset_latest_smc_breaks": {
                     "15m": {"status": smc_15m_latest.get("status"),
@@ -1437,24 +1432,14 @@ class TrendIntelligenceEngine:
                 "asset_1h_fatigue_guard": asset_fatigue,
                 "asset_1h_fatigue_allowed": asset_fatigue_ok,
                 "asset_gate": {
+                    "daily_trend_healthy": daily_trend_ok,
                     "continuation_structure_1h": continuation_setup.get("qualified") is True,
-                    "trend_4h_aligned": trend_4h_ok,
-                    "daily_trend_aligned": daily_trend_ok,
-                    "daily_and_4h_trend": "informational_only_not_admission",
-                    "entry_trigger": "5m_signal_monitor_only",
-                    "adx_er_daily_6h": "ranking_only",
                     "rsi_1h": asset_rsi_ok, "fatigue_1h": asset_fatigue_ok,
+                    "entry_trigger": "5m_signal_monitor_only",
+                    "daily_adx_er": "weighted_ranking_only",
                     "passed": is_eligible,
                 },
-                "daily_return_24h_pct": daily, "change_6h_pct": six_hour,
-                "trend_leader_alignment": {
-                    "daily_direction": (asset.get("daily_trend") or {}).get("direction"),
-                    "daily_trend_stage": (asset.get("daily_trend") or {}).get("trend_stage"),
-                    "four_hour_direction": (((asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
-                    "four_hour_trend_score": (((asset.get("timeframes") or {}).get("4h") or {}).get("trend_score")),
-                    "confirmed": _is_directional_trend_leader(asset, direction),
-                    "informational_only": True,
-                },
+                "daily_return_24h_pct": daily,
                 "last_price": price,
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
                 "technical_rating": asset.get("technical_rating") or {},
