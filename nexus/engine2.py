@@ -1468,7 +1468,7 @@ class TrendIntelligenceEngine:
                 "daily_trend_healthy_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("daily_trend_healthy")),
                 "selection_cap": MAX_CANDIDATES,
             },
-            "selected_top_10": selected, "selected_top_20": selected,
+            "selected_top_10": selected,
             "ranked_eligible_candidates": ranked_eligible,
             "all_asset_evaluations": evaluations,
             "handoff_to_engine2_signal": {
