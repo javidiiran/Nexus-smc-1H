@@ -390,7 +390,7 @@ def render_asset_chart(
     btc_candles_1h: list[dict[str, Any]] | None = None,
     btc_candles_30m: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """Render Nexus panels with 120-bar TradingView 1H charts for BTC and the asset."""
+    """Render Nexus panels with a 120-bar analysis window and final 20-bar BTC/asset charts."""
     h1, m30, m15 = _chart_candle_windows(candles_1h, candles_30m, candles_15m)
     h1_all = _valid(candles_1h)
     h1_calc = h1_all[-300:]  # Calculation history; only the last 120 bars are drawn.
