@@ -2509,8 +2509,6 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
         }
         with patch.object(runner, "load_json", return_value=(document, None)), \
              patch.object(runner, "KrakenPublicClient") as market, \
-             patch("nexus.smc_breakout.latest_smc_breakout",
-                   return_value={"direction": "bullish", "event_id": "live-same-direction"}), \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
              patch.object(runner, "_set_engine2_workflow_output") as output:
@@ -2620,6 +2618,8 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
              patch.object(runner, "_rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch.object(runner, "evaluate_hourly_fatigue",
                            return_value={"status": "healthy", "blocked": False}), \
+              patch("nexus.smc_breakout.latest_smc_breakout",
+                    return_value={"direction": "bullish", "event_id": "live-same-direction"}), \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_set_engine2_workflow_output") as output, \
              patch.object(runner, "_ensure_engine3_monitor") as ensure:
