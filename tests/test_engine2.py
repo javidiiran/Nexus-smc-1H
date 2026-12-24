@@ -36,7 +36,8 @@ def quarter_hour_candles(direction="bullish"):
 def asset(symbol, daily=1.0, six_hour=0.5, price=100.0):
     return {
         "symbol": symbol, "data_status": "ok",
-        "daily_trend": {"return_24h_pct": daily},
+        "daily_trend": {"return_24h_pct": daily, "direction": "bullish",
+                        "trend_stage": "persistent", "range_like": False, "late_or_extended": False},
         "timeframes": {
             "1h": {
                 "status": "ok", "direction": "bullish",
@@ -64,6 +65,10 @@ def context(direction="bullish", assets=None):
     candles = hourly_candles()
     asset_rows = assets or {}
     for row in asset_rows.values():
+        row.setdefault("daily_trend", {}).update({
+            "direction": direction, "trend_stage": "persistent",
+            "range_like": False, "late_or_extended": False,
+        })
         row.setdefault("timeframes", {}).setdefault("1h", {})["direction"] = direction
         row["timeframes"]["1h"]["status"] = "ok"
         row["timeframes"]["1h"]["ema"] = (
@@ -227,7 +232,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         gate = result["selected_top_20"][0]["asset_gate"]
         self.assertEqual(set(gate), {
             "rsi_1h", "fatigue_1h", "smc_break_15m_aligned",
-            "trend_4h_aligned", "pullback_1h", "passed",
+            "trend_4h_aligned", "daily_trend_aligned", "pullback_1h", "passed",
         })
 
     def test_asset_1h_trend_is_informational_not_a_fifth_admission_gate(self):
@@ -286,7 +291,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIn("asset_hourly_fatigue_blocked_or_unknown",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
-    def test_twenty_candidates_use_opportunity_score_not_daily_or_six_hour_quotas(self):
+    def test_ten_candidates_rank_daily_and_six_hour_trend_leaders(self):
         assets = {
             f"PF_A{i:02d}": asset(f"PF_A{i:02d}", float(25 - i), float(i))
             for i in range(25)
@@ -303,13 +308,12 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             }
         result = self._run(context("bullish", assets), score_fn=scored)
         selected = result["selected_top_20"]
-        self.assertEqual(len(selected), 20)
+        self.assertEqual(len(selected), 10)
         self.assertEqual([x["symbol"] for x in selected[:10]],
                          [f"PF_A{i:02d}" for i in range(9, -1, -1)])
-        self.assertEqual([x["symbol"] for x in selected[10:]],
-                         [f"PF_A{i:02d}" for i in range(24, 14, -1)])
-        self.assertTrue(all(x["daily_top_10_priority"] for x in selected[:10]))
-        self.assertTrue(all(not x["daily_top_10_priority"] for x in selected[10:]))
+        self.assertTrue(all(x["daily_top_10_priority"] for x in selected))
+        self.assertTrue(all(x["asset_gate"]["daily_trend_aligned"] for x in selected))
+        self.assertTrue(all("six_hour_directional_momentum" in x["opportunity"]["components"] for x in selected))
 
     def test_market_aligned_trend_leader_in_directional_daily_top10_gets_first_priority(self):
         for direction, rsi, daily_return, trend_score in (
