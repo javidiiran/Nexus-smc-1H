@@ -684,7 +684,7 @@ def send_engine2_filter_report() -> None:
         reason_labels = {
             "asset_hourly_rsi_signal_misaligned_or_unknown": "عدم هم‌جهتی RSI یک‌ساعته",
             "asset_hourly_fatigue_blocked_or_unknown": "خستگی یک‌ساعته مسدود/نامشخص",
-            "asset_latest_15m_30m_smc_breaks_missing_or_misaligned": "شکست‌های SMC هم‌جهت نیستند یا موجود نیستند",
+            "asset_latest_15m_smc_break_missing_or_misaligned": "شکست SMC پانزده‌دقیقه‌ای هم‌جهت نیست یا موجود نیست",
             "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": "نبود الگوی برگشت معتبر SQZMOM در پنج کندل بسته",
             "insufficient_sqzmom_history_or_direction": "تاریخچه SQZMOM یا جهت کافی نیست",
             "insufficient_sqzmom_histogram": "تاریخچه هیستوگرام SQZMOM کافی نیست",
