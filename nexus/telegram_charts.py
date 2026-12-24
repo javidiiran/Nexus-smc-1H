@@ -1,4 +1,4 @@
-"""Telegram chart images for NEXUS reports: price + four compact indicator panels."""
+"""Telegram chart images: 1H price, 1H impulse/RSI and asset/BTC WaveTrend panels."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -15,7 +15,7 @@ from .smc_breakout import (
     first_post_creation_breakout,
 )
 
-WIDTH, HEIGHT = 1200, 1280
+WIDTH, HEIGHT = 1200, 1340
 TRADINGVIEW_VISIBLE_CANDLES = 20
 TRADINGVIEW_PANEL_HEIGHT = 235
 BTC_SYMBOL = "PF_XBTUSD"
@@ -428,7 +428,7 @@ def render_asset_chart(
     btc_candles_1h: list[dict[str, Any]] | None = None,
     btc_candles_30m: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """Render the symbol's 15m/30m SMC boxes plus its last calculated 15m level box."""
+    """Render symbol-specific price/SMC levels plus 1H RSI and asset/BTC WaveTrend."""
     h1, m30, m15 = _chart_candle_windows(candles_1h, candles_30m, candles_15m)
     h1_all = _valid(candles_1h)
     h1_calc = h1_all[-300:]  # Calculation history; only the last 120 bars are drawn.
@@ -442,7 +442,7 @@ def render_asset_chart(
     draw = ImageDraw.Draw(image)
     title_font, label_font, small_font = _font(34), _font(22), _font(17)
     draw.text((42, 24), f"NEXUS FUTURES  |  {symbol}", font=title_font, fill=TEXT)
-    draw.text((44, 72), "120-bar analysis window  •  1H price / regression / latest 30M SMC breaks", font=small_font, fill=MUTED)
+    draw.text((44, 72), "1H price / regression / 30M-15M SMC overlays / 1H RSI / dual WaveTrend", font=small_font, fill=MUTED)
 
     # Price panel
     x0, x1, y0, y1 = 62, WIDTH - 38, 125, 600
@@ -614,20 +614,15 @@ def render_asset_chart(
         draw.text((px1 - 230, top + 2), "━ line   ━ signal", font=small_font, fill=MUTED)
 
     h1_line, h1_signal = _impulse_pair(h1_calc)
-    m30_line, m30_signal = _impulse_pair(m30)
-    m15_line, m15_signal = _impulse_pair(m15)
-    panel(650, 825, "1H  •  IMPULSE MACD  (line / signal)", h1_line, h1_signal)
 
-    # WaveTrend is displayed as the classic two-line oscillator only; all
-    # historical candles remain available for calculation, but only 20 bars
-    # are plotted so the crossover is clear and readable.
+    # Each WaveTrend panel uses exactly the latest 40 closed 1H candles.
     def wavetrend_panel(top: int, bottom: int, candles_for_wt: list[dict[str, Any]], chart_symbol: str) -> None:
         draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
-        draw.text((48, top - 4), f"{chart_symbol}  •  WAVETREND (WT1 / WT2)  •  LAST 20", font=label_font, fill=TEXT)
+        draw.text((48, top - 4), f"{chart_symbol}  •  WAVETREND (WT1 / WT2)  •  LAST 40 × 1H", font=label_font, fill=TEXT)
         px0, px1 = 62, WIDTH - 42
         chart_top, chart_bottom = top + 36, bottom - 12
-        wt1, wt2 = _wavetrend_pair(candles_for_wt)
-        wt1, wt2 = wt1[-20:], wt2[-20:]
+        wt_candles = _valid(candles_for_wt)[-40:]
+        wt1, wt2 = _wavetrend_pair(wt_candles)
         if len(wt1) < 2 or len(wt2) < 2:
             draw.text((px0, chart_top + 20), "WaveTrend data unavailable", font=small_font, fill=MUTED)
             return
@@ -647,9 +642,6 @@ def render_asset_chart(
         draw.line(wpoints(wt1), fill=BLUE, width=4)
         draw.line(wpoints(wt2), fill=YELLOW, width=3)
         draw.text((px1 - 210, top + 2), "━ WT1   ━ WT2", font=small_font, fill=MUTED)
-
-    wavetrend_panel(850, 1035, h1_calc, symbol)
-    panel(1060, 1235, "30M  •  IMPULSE MACD  (line / signal)", m30_line, m30_signal)
 
     def rsi_panel(top: int, bottom: int, title: str,
                   candles_for_rsi: list[dict[str, Any]]) -> None:
@@ -683,6 +675,15 @@ def render_asset_chart(
         )
         draw.text((px1 - 260, top + 2), "RSI(14) ━   SMA9 signal ━", font=small_font, fill=MUTED)
 
+    btc_wt_candles = (
+        _valid(btc_candles_1h)[-300:] if btc_candles_1h is not None
+        else (h1_calc if is_btc else [])
+    )
+    panel(650, 795, "1H  •  IMPULSE MACD  (line / signal)", h1_line, h1_signal)
+    rsi_panel(810, 955, "1H  •  RSI(14) / SMA9 SIGNAL", h1_calc)
+    wavetrend_panel(970, 1115, h1_calc, symbol)
+    wavetrend_panel(1130, 1275, btc_wt_candles, BTC_SYMBOL)
+
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
     return output.getvalue()
@@ -698,8 +699,12 @@ def fetch_asset_chart(
     h1 = _closed_candles(client.get_candles(symbol, "1h", 480), 3600, now_ms)
     m30 = _closed_candles(client.get_candles(symbol, "30m", 480), 1800, now_ms)
     m15 = _closed_candles(client.get_candles(symbol, "15m", 480), 900, now_ms)
+    btc_h1 = h1 if str(symbol).upper() == BTC_SYMBOL else _closed_candles(
+        client.get_candles(BTC_SYMBOL, "1h", 480), 3600, now_ms,
+    )
     return render_asset_chart(
         symbol, h1, m30, m15, level_range=level_range,
+        btc_candles_1h=btc_h1,
     )
 
 
