@@ -698,10 +698,11 @@ def send_engine2_filter_report() -> None:
         return
 
     gate_fields = [
-        ("sqzmom_reversal_15m", "تریگر SQZMOM پانزده‌دقیقه‌ای"),
         ("rsi_1h", "هم‌جهتی RSI یک‌ساعته"),
         ("fatigue_1h", "غیرمسدود بودن خستگی یک‌ساعته"),
-        ("smc_break_15m_aligned", "هم‌جهتی شکست SMC پانزده‌دقیقه‌ای"),
+        ("smc_break_15m_aligned", "هم‌جهتی آخرین شکست SMC پانزده‌دقیقه‌ای"),
+        ("trend_4h_aligned", "روند تأییدشده چهار‌ساعته در جهت مجاز"),
+        ("pullback_1h", "قرارداشتن قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50"),
     ]
     for field, label in gate_fields:
         passed = [item for item in rows if (item.get("asset_gate") or {}).get(field) is True]
@@ -718,6 +719,8 @@ def send_engine2_filter_report() -> None:
             "asset_hourly_rsi_signal_misaligned_or_unknown": "عدم هم‌جهتی RSI یک‌ساعته",
             "asset_hourly_fatigue_blocked_or_unknown": "خستگی یک‌ساعته مسدود/نامشخص",
             "asset_latest_15m_smc_break_missing_or_misaligned": "شکست SMC پانزده‌دقیقه‌ای هم‌جهت نیست یا موجود نیست",
+            "asset_4h_trend_missing_or_misaligned": "روند چهار‌ساعته در جهت مجاز تأیید نشده است",
+            "asset_1h_price_not_in_pullback_zone": "قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 نیست",
             "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": "نبود الگوی برگشت معتبر SQZMOM در پنج کندل بسته",
             "insufficient_sqzmom_history_or_direction": "تاریخچه SQZMOM یا جهت کافی نیست",
             "insufficient_sqzmom_histogram": "تاریخچه هیستوگرام SQZMOM کافی نیست",
@@ -730,7 +733,7 @@ def send_engine2_filter_report() -> None:
 
     lines.extend([
         "",
-        f"عبور از هر چهار شرط ورود: {report.get('eligible_count', diagnostics.get('eligible_count', 0))}",
+        f"عبور از هر پنج شرط انتخاب: {report.get('eligible_count', diagnostics.get('eligible_count', 0))}",
         f"ردشده در کنترل کیفیت فرصت ۱۲ساعته: {diagnostics.get('opportunity_quality_rejected_count', 0)}",
         f"عبور از کنترل کیفیت فرصت ۱۲ساعته: {diagnostics.get('opportunity_quality_passed_count', 0)}",
         f"تعداد نهایی فهرست پس از ماندگاری نامزدها: {report.get('selected_count', 0)}",
@@ -1422,7 +1425,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از هر اسکن، مجوز زندهٔ BTC را دوباره می‌سنجد: شکست معتبر SMC نیم‌ساعته، RSI یک‌ساعته در سمت درست خط سیگنال و نبود خستگی یک‌ساعته. در صورت بسته‌بودن هر شرط یا قدیمی‌بودن داده، اسکن بازار و ساخت فهرست انجام نمی‌شود. شرط لازم هر ارز، قرارداشتن قیمت در باکس اصلی حمایت یک‌ساعته برای BUY یا مقاومت یک‌ساعته برای SELL، هم‌جهتی RSI یک‌ساعته و عبور از محافظ خستگی است. نامزد تا وقتی در باکس اصلی و شرایط لازم بماند در فهرست پایدار می‌ماند؛ محدودیت زمانی دو ساعته یا سهمیهٔ روزانه/شش‌ساعته وجود ندارد. رتبه‌بندی با امتیاز فرصت حرکت ۱۲ساعته انجام می‌شود و در صورت نبود کیفیت کافی، فهرست می‌تواند خالی یا کمتر از ۲۰ ارز باشد. موتور دوم ستاپ و سطوح را برای نامزدها محاسبه می‌کند؛ صدور سیگنال به تأیید هم‌زمان MACD در ۱۵M، ۵M و ۱M، کنترل زندهٔ باکس/RSI/خستگی ارز، مجوز زندهٔ BTC و حد ضرر ۱۵M و هدف ساختاری ۱H معتبر نیاز دارد. هیچ سفارشی اجرا نمی‌شود.",
+                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، پنجره زنده BTC را کنترل می‌کند. هر ارز باید RSI یک‌ساعته و خستگی یک‌ساعته هم‌جهت/مجاز، شکست SMC پانزده‌دقیقه‌ای هم‌جهت، روند چهار‌ساعته هم‌جهت و قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 داشته باشد. ارزهای دارای روند روزانه و چهار‌ساعته تأییدشده که در ده ارز برتر روزانه در جهت مجاز بازار هستند، اولویت بالاتری می‌گیرند. موتور دوم فهرست را به‌روز می‌کند و هر ۳۰ ثانیه تأیید کندل بسته‌شده پنج‌دقیقه را بررسی می‌کند؛ با تأیید MACD پنج‌دقیقه و عبور از کنترل‌های نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. موتور سوم مستقل وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
