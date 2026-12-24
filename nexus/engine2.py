@@ -16,7 +16,7 @@ from .engine1 import _rsi_signal_pair
 
 
 SCHEMA_VERSION = "nexus.engine2.smc-selection.v12"
-MAX_CANDIDATES = 20
+MAX_CANDIDATES = 10
 ONE_HOUR_MS = 3_600_000
 FIFTEEN_MINUTES_MS = 15 * 60_000
 MAX_HOURLY_CANDLE_AGE_MS = 3 * ONE_HOUR_MS
@@ -929,6 +929,15 @@ def _nexus_12h_opportunity_score(
     elif di_ok is None:
         adx_score *= 0.7
 
+    # Daily and six-hour directional continuation strength. This is a ranking
+    # input, not a probability estimate; admission separately requires a
+    # healthy daily trend in the permitted direction.
+    daily_return = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
+    six_hour_return = _number((h1.get("momentum_pct") or {}).get("6bar"))
+    direction_sign = 1.0 if direction == "bullish" else -1.0
+    daily_momentum_score = 8.0 * _clamp((daily_return or 0.0) * direction_sign / 12.0)
+    six_hour_momentum_score = 10.0 * _clamp((six_hour_return or 0.0) * direction_sign / 5.0)
+
     # 1H directional slope and acceleration.
     slope_score = 0.0
     if len(closes) >= 13:
@@ -1033,7 +1042,7 @@ def _nexus_12h_opportunity_score(
         if quote_volume and max_quote_volume > 0 else 0.0
     )
     reversal_score = 5.0 * _clamp((reversal.get("confirmation_count") or 0) / 4.0)
-    trend_score = structure + adx_score + er_score + slope_score + cmf_score
+    trend_score = structure + adx_score + er_score + slope_score + cmf_score + daily_momentum_score + six_hour_momentum_score
     forward_score = macd_score + target_space_score + unused_move_score + risk_reward_score + expected_range_score + liquidity_score + reversal_score
     total = max(0.0, min(100.0, trend_score + forward_score - low_range_penalty))
     return {
@@ -1060,7 +1069,8 @@ def _nexus_12h_opportunity_score(
         "components": {
             "4h_structure": round(structure, 3), "adx": round(adx_score, 3),
             "efficiency_ratio": round(er_score, 3), "slope_acceleration": round(slope_score, 3),
-            "volume_pressure_cmf": round(cmf_score, 3), "macd_pre_cross": round(macd_score, 3),
+            "volume_pressure_cmf": round(cmf_score, 3), "daily_directional_momentum": round(daily_momentum_score, 3),
+            "six_hour_directional_momentum": round(six_hour_momentum_score, 3), "macd_pre_cross": round(macd_score, 3),
             "structural_room": round(target_space_score, 3),
             "unused_move": round(unused_move_score, 3), "potential_reward_risk": round(risk_reward_score, 3),
             "12h_range_capacity": round(expected_range_score, 3), "liquidity": round(liquidity_score, 3),
@@ -1180,6 +1190,7 @@ class TrendIntelligenceEngine:
             )
             price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
             trend_4h_ok = _four_hour_trend_aligned(asset, direction)
+            daily_trend_ok = _is_directional_trend_leader(asset, direction)
             pullback_setup = _hourly_pullback_setup(asset, direction, price)
             smc_15m = asset.get("smc_15m_breakout") or {}
             smc_15m_event = smc_15m.get("event") or {}
@@ -1226,7 +1237,7 @@ class TrendIntelligenceEngine:
             # aligned 4H trend plus price near 1H EMA20/EMA50. SQZMOM stays diagnostic.
             is_eligible = bool(
                 asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok
-                and trend_4h_ok and pullback_setup.get("qualified") is True
+                and trend_4h_ok and daily_trend_ok and pullback_setup.get("qualified") is True
             )
 
             rejection_reasons = []
@@ -1241,6 +1252,8 @@ class TrendIntelligenceEngine:
                     rejection_reasons.append("asset_hourly_fatigue_blocked_or_unknown")
                 if not trend_4h_ok:
                     rejection_reasons.append("asset_4h_trend_missing_or_misaligned")
+                if not daily_trend_ok:
+                    rejection_reasons.append("asset_daily_trend_not_aligned_or_extended")
                 if pullback_setup.get("qualified") is not True:
                     rejection_reasons.append("asset_1h_price_not_in_pullback_zone")
 
@@ -1311,6 +1324,7 @@ class TrendIntelligenceEngine:
                     "fatigue_1h": asset_fatigue_ok,
                     "smc_break_15m_aligned": smc_asset_break_ok,
                     "trend_4h_aligned": trend_4h_ok,
+                    "daily_trend_aligned": daily_trend_ok,
                     "pullback_1h": pullback_setup.get("qualified") is True,
                     "passed": is_eligible,
                 },
@@ -1427,7 +1441,7 @@ class TrendIntelligenceEngine:
                     "asset 1H directional fatigue is not blocked and data is fresh",
                     "latest valid asset 15m SMC breakout aligns with the permitted direction",
                 ],
-                "primary_selection_trigger": "aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m asset SMC break; 15m SQZMOM is not an admission gate",
+                "primary_selection_trigger": "aligned 1H RSI, non-blocking 1H fatigue, aligned latest 15m asset SMC break, healthy daily+4H trend, and 1H EMA20/EMA50 corrective base; 15m SQZMOM is not an admission gate",
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
                 "asset_smc_alignment_rule": "Only the latest valid asset 15m SMC breakout must align with the BTC market-window direction; asset 30m SMC alignment is not required.",
@@ -1457,7 +1471,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 receives only the canonical Engine 2 list. Each listed asset passed aligned 4H trend, 1H EMA20/EMA50 pullback-zone, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC gate. 15m SQZMOM is informational only. Trend-aligned daily directional top-10 movers receive first ranking priority. Engine 3 entry filters and signal rules are unchanged.",
+                "instruction": "Engine 2 itself continuously monitors the canonical ten-asset list. Each asset passed aligned daily+4H trend, 1H EMA20/EMA50 corrective-base zone, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC gate. Daily and six-hour directional momentum feed ranking; the global positive daily top ten receive a purple marker. Signal trigger is 15m MACD slope followed by final 5m MACD slope.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
