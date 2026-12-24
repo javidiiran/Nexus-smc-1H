@@ -60,6 +60,61 @@ def _is_directional_trend_leader(asset: dict[str, Any], direction: str) -> bool:
     return bool(daily_ok and four_hour_ok)
 
 
+def _four_hour_trend_aligned(asset: dict[str, Any], direction: str) -> bool:
+    """Confirm a directional 4H trend before classifying a 1H pullback."""
+    four_hour = ((asset.get("timeframes") or {}).get("4h") or {})
+    score = _number(four_hour.get("trend_score"))
+    score_ok = score is not None and (
+        score >= 35 if direction == "bullish" else score <= -35
+    )
+    return bool(
+        direction in ("bullish", "bearish")
+        and four_hour.get("status") == "ok"
+        and str(four_hour.get("direction") or "").lower() == direction
+        and str(four_hour.get("trend_stage") or "").lower()
+            in ("strong_trend", "developing_trend")
+        and score_ok
+    )
+
+
+def _hourly_pullback_setup(
+    asset: dict[str, Any], direction: str, price: float | None,
+) -> dict[str, Any]:
+    """Find a controlled 1H retracement near EMA20 or EMA50 in a 4H trend."""
+    hourly = ((asset.get("timeframes") or {}).get("1h") or {})
+    ema = hourly.get("ema") or {}
+    ema20, ema50 = _number(ema.get("ema20")), _number(ema.get("ema50"))
+    atr = _number(hourly.get("atr14"))
+    empty = {
+        "qualified": False, "timeframe": "1h", "direction": direction,
+        "price": price, "ema20": ema20, "ema50": ema50, "atr14": atr,
+        "nearest_ema_distance_atr": None, "reason": "missing_1h_price_ema_or_atr",
+    }
+    if price is None or ema20 is None or ema50 is None or atr is None or atr <= 0:
+        return empty
+    stacked = ema20 > ema50 if direction == "bullish" else ema20 < ema50
+    if not stacked:
+        return {**empty, "reason": "1h_ema20_ema50_not_stacked_in_market_direction"}
+    distance20 = abs(price - ema20) / atr
+    distance50 = abs(price - ema50) / atr
+    nearest = min(distance20, distance50)
+    bounded = (
+        price >= ema50 - 0.25 * atr and price <= ema20 + 0.75 * atr
+        if direction == "bullish" else
+        price <= ema50 + 0.25 * atr and price >= ema20 - 0.75 * atr
+    )
+    qualified = nearest <= 0.75 and bounded
+    return {
+        "qualified": bool(qualified), "timeframe": "1h", "direction": direction,
+        "price": price, "ema20": ema20, "ema50": ema50, "atr14": atr,
+        "distance_to_ema20_atr": round(distance20, 4),
+        "distance_to_ema50_atr": round(distance50, 4),
+        "nearest_ema_distance_atr": round(nearest, 4),
+        "max_nearest_ema_distance_atr": 0.75,
+        "reason": None if qualified else "price_not_near_1h_ema20_or_ema50_pullback_zone",
+    }
+
+
 def _hourly_candles_fresh(candles: list[dict[str, Any]], now_ms: int) -> bool:
     """Reject missing, future-dated or stale 1H data; last closed candle may be up to 3h old."""
     if not candles:
@@ -1123,6 +1178,9 @@ class TrendIntelligenceEngine:
             trend_1h_ok = bool(
                 gate_active and hourly_state.get("status") == "ok" and trend_1h == direction
             )
+            price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
+            trend_4h_ok = _four_hour_trend_aligned(asset, direction)
+            pullback_setup = _hourly_pullback_setup(asset, direction, price)
             smc_15m = asset.get("smc_15m_breakout") or {}
             smc_15m_event = smc_15m.get("event") or {}
             trigger_15m_ok = bool(
@@ -1164,9 +1222,12 @@ class TrendIntelligenceEngine:
                     asset_rsi < asset_rsi_signal if direction == "bearish" else False
                 )
             )
-            # Exactly three asset-admission gates: aligned 1H RSI, non-blocking
-            # 1H fatigue, and aligned latest 15m asset SMC break. SQZMOM is diagnostic only.
-            is_eligible = bool(asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok)
+            # Preserve the three existing gates and add the requested pullback setup:
+            # aligned 4H trend plus price near 1H EMA20/EMA50. SQZMOM stays diagnostic.
+            is_eligible = bool(
+                asset_rsi_ok and asset_fatigue_ok and smc_asset_break_ok
+                and trend_4h_ok and pullback_setup.get("qualified") is True
+            )
 
             rejection_reasons = []
             if not gate_active:
@@ -1178,12 +1239,15 @@ class TrendIntelligenceEngine:
                     rejection_reasons.append("asset_hourly_rsi_signal_misaligned_or_unknown")
                 if not asset_fatigue_ok:
                     rejection_reasons.append("asset_hourly_fatigue_blocked_or_unknown")
+                if not trend_4h_ok:
+                    rejection_reasons.append("asset_4h_trend_missing_or_misaligned")
+                if pullback_setup.get("qualified") is not True:
+                    rejection_reasons.append("asset_1h_price_not_in_pullback_zone")
 
             symbol = str(asset.get("symbol") or key).upper()
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
             six_hour = _number(momentum.get("6bar"))
-            price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
             swing_setup = {
                 "qualified": zone.get("qualified") is True, "informational_only": True, "timeframe": "15m",
                 "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
@@ -1221,6 +1285,12 @@ class TrendIntelligenceEngine:
                 "asset_1h_trend": {"status": "ok" if trend_1h in ("bullish", "bearish") else "unknown",
                                    "direction": trend_1h, "allowed": None, "informational_only": True,
                                    "timeframe": "1h"},
+                "asset_4h_trend": {
+                    "direction": (((asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
+                    "trend_score": (((asset.get("timeframes") or {}).get("4h") or {}).get("trend_score")),
+                    "allowed": trend_4h_ok, "timeframe": "4h",
+                },
+                "pullback_setup": pullback_setup,
                 "asset_15m_sqzmom_trigger": {"status": "ok" if sqzmom_ok else "not_qualified",
                                            "event": sqzmom_trigger, "allowed": sqzmom_ok,
                                            "timeframe": "15m", "lookback_closed_candles": 5},
@@ -1239,6 +1309,8 @@ class TrendIntelligenceEngine:
                     "rsi_1h": asset_rsi_ok,
                     "fatigue_1h": asset_fatigue_ok,
                     "smc_break_15m_aligned": smc_asset_break_ok,
+                    "trend_4h_aligned": trend_4h_ok,
+                    "pullback_1h": pullback_setup.get("qualified") is True,
                     "passed": is_eligible,
                 },
                 "daily_return_24h_pct": daily, "change_6h_pct": six_hour,
@@ -1381,7 +1453,7 @@ class TrendIntelligenceEngine:
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 receives only the canonical Engine 2 list. Each listed asset passed aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC gate. 15m SQZMOM is informational only and does not gate selection. Support/resistance boxes do not gate selection. Engine 3 entry filters and signal rules are unchanged.",
+                "instruction": "Engine 3 receives only the canonical Engine 2 list. Each listed asset passed aligned 4H trend, 1H EMA20/EMA50 pullback-zone, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m SMC gate. 15m SQZMOM is informational only. Trend-aligned daily directional top-10 movers receive first ranking priority. Engine 3 entry filters and signal rules are unchanged.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
