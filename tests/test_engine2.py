@@ -175,8 +175,8 @@ class HourlySupportResistanceBoxTests(unittest.TestCase):
         self.assertEqual(sell_zone["location"], "1h_resistance")
         self.assertEqual(buy_zone["touch_count"], 1)
         self.assertEqual(sell_zone["touch_count"], 1)
-        self.assertEqual(buy_zone["pivot_shape"], "fast_v_reversal")
-        self.assertEqual(sell_zone["pivot_shape"], "fast_inverted_v_reversal")
+        self.assertEqual(buy_zone["pivot_shape"], "reaction_area_reversal")
+        self.assertEqual(sell_zone["pivot_shape"], "reaction_area_reversal")
         self.assertLessEqual(buy_zone["reversal_speed_bars"], 3)
         self.assertLessEqual(sell_zone["reversal_speed_bars"], 3)
         self.assertTrue(buy_zone["level_position"]["eligible"])
@@ -192,12 +192,12 @@ class HourlySupportResistanceBoxTests(unittest.TestCase):
 
     def test_hourly_box_helper_rejects_weak_ordinary_fluctuation_pivots(self):
         weak = reversal_hourly_candles("bullish")
-        # Flatten the approach so the apparent low has no meaningful impulse into it.
-        for row in weak[80:84]:
-            row["high"] = 100.0
+        # A truly flat sequence has no meaningful approach, reaction, or base.
+        for row in weak:
+            row["high"] = 100.05
             row["low"] = 99.95
-            row["open"] = 99.98
-            row["close"] = 99.97
+            row["open"] = 100.0
+            row["close"] = 100.01
         result = _hourly_swing_zone({
             **asset("PF_WEAK", price=99.9),
             "discovery_1h_candles": weak,
