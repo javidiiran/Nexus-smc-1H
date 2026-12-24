@@ -381,7 +381,12 @@ def _hourly_swing_zone(
         has_rejection_evidence = (
             rejection_wick_atr >= 0.10 or close_location >= 0.40 or reaction_atr >= 0.90
         )
-        if approach_atr < 0.35 or reaction_atr < 0.35 or not has_reaction or not has_rejection_evidence:
+        min_material_move = max(0.35 * atr, 0.0015 * price)
+        if (
+            approach_atr * atr < min_material_move
+            or reaction_atr * atr < min_material_move
+            or not has_reaction or not has_rejection_evidence
+        ):
             continue
         invalidated = (
             any(float(row["close"]) < zone_low - 0.20 * atr for row in window[i + 1:])
