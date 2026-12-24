@@ -1435,14 +1435,13 @@ def _revalidate_level_box_candidates_live(
 
 
 def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
-    """Recheck the four-part BTC window and prune candidates failing live 15m/30m SMC or box gates."""
+    """Recheck BTC permission and expire candidates one hour after their own selection."""
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     if not isinstance(document, dict):
         return
     gate = document.get("btc_gate") or {}
     direction = str(gate.get("direction") or "").lower()
     if gate.get("active") is not True or direction not in ("bullish", "bearish"):
-        # Never leave a stale list or green/red keyboard behind a closed window.
         if (document.get("selected_top_20") or document.get("active_candidates")
                 or gate.get("active") is True):
             reason = str((gate.get("rejection_reasons") or ["btc_market_window_closed"])[0])
@@ -1452,17 +1451,11 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         _set_engine2_workflow_output(False)
         return
     if not engine2_handoff_is_fresh(document):
-        _close_engine2_handoff(
-            document, token, repository, "engine2_handoff_stale",
-        )
+        _close_engine2_handoff(document, token, repository, "engine2_handoff_stale")
         _set_engine2_workflow_output(False)
         return
 
-    # Revalidate the live BTC permission BEFORE reading or scanning the
-    # asset universe. A stale Engine 1 snapshot must never authorize work after
-    # the real-time BTC window has closed.
-    market_client = KrakenPublicClient()
-    live = _btc_final_signal_gate(market_client, direction)
+    live = _btc_final_signal_gate(KrakenPublicClient(), direction)
     live_direction = str(live.get("btc_direction") or "").lower()
     if live.get("allowed") is not True or live_direction != direction:
         reason = str(live.get("reason") or "btc_live_direction_changed")
@@ -1475,81 +1468,55 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         }, ensure_ascii=False), flush=True)
         return
 
-    # Only an open live BTC window may proceed to asset membership checks.
-    # Persistence has no clock expiry; the original 1H box and asset gates rule.
     now_ms = int(utc_now().timestamp() * 1000)
-    current = list(document.get("selected_top_20") or [])
-    live_candidates, live_asset_diagnostics = _revalidate_level_box_candidates_live(
-        market_client, current, direction, now_ms,
-    )
-    current_ids = {str(x.get("candidate_id") or "") for x in current}
-    live_ids = {str(x.get("candidate_id") or "") for x in live_candidates}
-    if live_ids != current_ids or live_asset_diagnostics.get("status") != "ok":
-        updated = dict(document)
-        updated_at = utc_now().isoformat()
-        quality_override_count = sum(
-            1 for item in live_candidates
-            if item.get("selection_origin") == "persistent_incumbent"
-            and (item.get("opportunity") or {}).get("quality_passed") is not True
-        )
-        live_asset_diagnostics = dict(live_asset_diagnostics)
-        live_asset_diagnostics["retained_by_persistence_below_new_quality_floor"] = quality_override_count
-        new_count = sum(
-            1 for item in live_candidates if item.get("selection_origin") == "new_quality_pass"
-        )
-        retained_count = len(live_candidates) - new_count
-        selected_quality_passed_count = sum(
-            1 for item in live_candidates
-            if (item.get("opportunity") or {}).get("quality_passed") is True
-        )
-        selection_diagnostics = dict(updated.get("selection_diagnostics") or {})
-        selection_diagnostics.update({
-            "live_revalidated_count": len(current),
-            "live_retained_count": len(live_candidates),
-            "live_rejected_count": len(current) - len(live_candidates),
-            "live_persistence_quality_override_count": quality_override_count,
-            "selected_quality_passed_count": selected_quality_passed_count,
-            "new_quality_passed_count": new_count,
-            "persistent_quality_override_count": quality_override_count,
-        })
-        filter_summary = dict(updated.get("filter_report_summary") or {})
-        filter_summary.update({
-            "selected_count": len(live_candidates),
-            "ranked_candidate_count": len(live_candidates),
-            "selected_quality_passed_count": selected_quality_passed_count,
-            "new_quality_passed_count": new_count,
-            "persistent_quality_override_count": quality_override_count,
-            "live_rejected_count": len(current) - len(live_candidates),
-        })
-        updated.update({
-            "generated_at": updated_at,
-            "selected_top_20": live_candidates,
-            "active_candidates": live_candidates,
-            "selected_count": len(live_candidates),
-            "candidate_count": len(live_candidates),
-            "newly_selected_count": new_count,
-            "retained_count": retained_count,
-            "persistent_quality_override_count": quality_override_count,
-            "removed_outside_level_box_or_asset_gate_count": len(current) - len(live_candidates),
-            "live_asset_revalidation": live_asset_diagnostics,
-            "selection_diagnostics": selection_diagnostics,
-            "filter_report_summary": filter_summary,
-            "candidate_set_hash": _candidate_set_hash(live_candidates, gate),
-        })
+    current = list(document.get("selected_top_20") or document.get("active_candidates") or [])
+    alive = []
+    expired = []
+    for item in current:
+        expiry = _number(item.get("selection_expires_at_ms"))
+        if expiry is None:
+            selected_at = item.get("selected_at") or item.get("last_selected_at")
+            try:
+                stamp = datetime.fromisoformat(str(selected_at).replace("Z", "+00:00"))
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=timezone.utc)
+                expiry = stamp.timestamp() * 1000 + 60 * 60 * 1000
+            except (TypeError, ValueError):
+                expiry = 0
+        if expiry <= now_ms:
+            expired.append(str(item.get("symbol") or "unknown").upper())
+            continue
+        alive.append(item)
+
+    updated = dict(document)
+    updated_at = utc_now().isoformat()
+    updated.update({
+        "generated_at": updated_at,
+        "selected_top_20": alive,
+        "active_candidates": alive,
+        "selected_count": len(alive),
+        "candidate_count": len(alive),
+        "live_asset_revalidation": {
+            "status": "ok", "checked": len(current), "retained": len(alive),
+            "expired_count": len(expired), "expired_symbols": expired,
+            "policy": "fixed_one_hour_from_selection; no support_resistance_box_revalidation",
+        },
+        "candidate_set_hash": _candidate_set_hash(alive, gate),
+    })
+    if expired or len(alive) != len(current):
         save_json(
             ENGINE2_PATH, updated, token, repository,
-            "Revalidate NEXUS Engine 2 incumbents with live Kraken quotes, 15m boxes and 1H confirmation",
+            "Expire NEXUS Engine 2 candidates after one-hour selection persistence",
         )
-        document = updated
-        print(json.dumps({
-            "engine": "engine2", "status": "live_asset_revalidation_completed",
-            "diagnostics": live_asset_diagnostics,
-            "remaining": len(live_candidates),
-        }, ensure_ascii=False), flush=True)
-        if live_candidates:
-            _ensure_engine3_monitor(token, repository)
-    if not live_candidates:
-        _set_engine2_workflow_output(False)
+    else:
+        _refresh_telegram_market_window_button(updated, token, repository)
+    _set_engine2_workflow_output(bool(alive))
+    if alive:
+        _ensure_engine3_monitor(token, repository)
+    print(json.dumps({
+        "engine": "engine2", "status": "one_hour_persistence_checked",
+        "remaining": len(alive), "expired": expired,
+    }, ensure_ascii=False), flush=True)
 
 
 def run_engine2_cycle(token: str, repository: str) -> None:
@@ -1644,11 +1611,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     else:
         selected = []
     for candidate in selected:
-        previous_selected_at = candidate.get("selected_at")
-        candidate["selection_origin"] = (
-            "persistent_incumbent" if previous_selected_at else "new_quality_pass"
-        )
-        candidate["selected_at"] = previous_selected_at or now
+        candidate.setdefault("selection_origin", "new_sqzmom_trigger")
+        candidate.setdefault("selected_at", now)
         candidate["source_engine1_generated_at"] = context.get("generated_at")
 
     selected_quality_passed_count = sum(
@@ -1670,7 +1634,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     })
 
     filter_report = {
-        "generated_at": now, "engine": "engine2_level_zone_selection",
+        "generated_at": now, "engine": "engine2_sqzmom_15m_selection",
         "btc_gate": gate, "universe_count": raw_result.get("universe_count", 0),
         "eligible_count": raw_result.get("eligible_count", len(selected)),
         "selected_count": len(selected),
