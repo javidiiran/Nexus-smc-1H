@@ -8,7 +8,7 @@ def candle(ts, value, volume=1000):
             "low": value - 0.5, "close": value, "volume": volume}
 
 
-class EngineThreeTests(unittest.TestCase):
+class Engine2SignalPlannerTests(unittest.TestCase):
     def test_entry_planner_preserves_technical_rating_when_structural_fetch_fails(self):
         symbol = "PF_RATINGUSD"
         ratings = {"ratings": {
@@ -112,7 +112,7 @@ class EngineThreeTests(unittest.TestCase):
         staged.assert_called_once()
         self.assertEqual(result["plans"][0]["signal_gate_status"], "waiting_for_15m_trigger")
 
-    def test_planner_builds_a_separate_entry_plan_for_all_twenty_engine2_candidates(self):
+    def test_planner_builds_a_separate_entry_plan_for_all_ten_engine2_candidates(self):
         lookbacks = {}
         class FakeClient:
             def get_many_1h(self, symbols, lookback_hours):
