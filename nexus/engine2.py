@@ -1,11 +1,10 @@
 """NEXUS FUTURES Engine 2 — BTC-gated 1H pullback-continuation discovery.
 
-Asset admission requires the 1H pullback/base/initial continuation structure,
-direction-aligned 1H RSI and non-exhausted 1H fatigue. Daily/4H trend and
-support/resistance location are not admission gates. Directional daily top-10
-movers rank first; ADX/ER on 1D and 6H rank the remaining eligible pool.
-Up to 20 candidates are retained while valid and monitored with the original
-5M entry trigger; the 1H/3H search deadline rotates only a full candidate pool.
+Asset admission requires a healthy directional daily trend, a completed 1H
+pullback/base with an initial return toward the main trend, direction-aligned
+1H RSI and non-exhausted 1H fatigue. ADX/ER on 1D receive extra ranking weight.
+At most 10 candidates are monitored for 60 minutes using the original
+5M entry trigger; every selected candidate has a 60-minute signal-search window.
 """
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ from .engine1 import _rsi_signal_pair
 
 
 SCHEMA_VERSION = "nexus.engine2.smc-selection.v12"
-MAX_CANDIDATES = 20
+MAX_CANDIDATES = 10
 ONE_HOUR_MS = 3_600_000
 FIFTEEN_MINUTES_MS = 15 * 60_000
 MAX_HOURLY_CANDLE_AGE_MS = 3 * ONE_HOUR_MS
@@ -33,6 +32,19 @@ def _number(value: Any) -> float | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return result if result == result and abs(result) != float("inf") else None
+
+
+def _daily_trend_is_healthy(asset: dict[str, Any], direction: str) -> bool:
+    """Require the daily main trend to be healthy and aligned with BTC permission."""
+    daily = asset.get("daily_trend") or {}
+    stage = str(daily.get("trend_stage") or "").lower()
+    return bool(
+        direction in ("bullish", "bearish")
+        and str(daily.get("direction") or "").lower() == direction
+        and stage in ("persistent", "developing")
+        and daily.get("range_like") is not True
+        and daily.get("late_or_extended") is not True
+    )
 
 
 def _is_directional_trend_leader(asset: dict[str, Any], direction: str) -> bool:
@@ -934,44 +946,34 @@ def _six_hour_candles(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _directional_adx_er_priority(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Continuous ranking score from directional ADX and ER on 1D and 6H only."""
-    candles_1h = _hourly_candles(asset)
-    candles_6h = _six_hour_candles(candles_1h)
+    """Daily directional ADX/ER score; deliberately no 6H or intraday substitute."""
     daily = asset.get("daily_trend") or {}
-    d6 = _e2_dmi_adx(candles_6h, 14)
-    closes_6h = [float(x["close"]) for x in candles_6h]
-    er6 = _e2_efficiency_ratio(closes_6h, 14)
-    erd = _number(daily.get("efficiency_ratio_14d"))
-    if erd is None:
-        erd = _number(daily.get("efficiency_ratio_7d"))
     sign = 1 if direction == "bullish" else -1
-
-    def frame_score(adx: Any, plus: Any, minus: Any, er: Any, move: Any) -> dict[str, Any]:
-        a, p, m, e, delta = map(_number, (adx, plus, minus, er, move))
-        di_aligned = (p > m if sign > 0 else m > p) if p is not None and m is not None else None
-        move_aligned = (delta * sign > 0) if delta is not None else None
-        di_factor = 1.0 if di_aligned is True else 0.35 if di_aligned is False else 0.60
-        er_factor = 1.0 if move_aligned is True else 0.35 if move_aligned is False else 0.60
-        adx_part = _clamp((a or 0.0) / 40.0) * di_factor
-        er_part = _clamp(e or 0.0) * er_factor
-        return {
-            "adx": a, "plus_di": p, "minus_di": m, "er": e,
-            "di_aligned": di_aligned, "directional_efficiency_aligned": move_aligned,
-            "score": round(50.0 * adx_part + 50.0 * er_part, 3),
-        }
-
-    daily_move = _number(daily.get("return_7d_pct"))
-    if daily_move is None:
-        daily_move = _number(daily.get("return_5d_pct"))
-    six_move = closes_6h[-1] - closes_6h[-15] if len(closes_6h) >= 15 else None
-    profiles = {
-        "1d": frame_score(daily.get("adx14"), daily.get("plus_di14"), daily.get("minus_di14"), erd, daily_move),
-        "6h": frame_score(d6.get("adx"), d6.get("plus_di"), d6.get("minus_di"), er6, six_move),
-    }
-    score = 0.60 * profiles["1d"]["score"] + 0.40 * profiles["6h"]["score"]
+    adx = _number(daily.get("adx14"))
+    plus = _number(daily.get("plus_di14"))
+    minus = _number(daily.get("minus_di14"))
+    er = _number(daily.get("efficiency_ratio_14d"))
+    if er is None:
+        er = _number(daily.get("efficiency_ratio_7d"))
+    move = _number(daily.get("return_7d_pct"))
+    if move is None:
+        move = _number(daily.get("return_5d_pct"))
+    di_aligned = (plus > minus if sign > 0 else minus > plus) if plus is not None and minus is not None else None
+    move_aligned = (move * sign > 0) if move is not None else None
+    di_factor = 1.0 if di_aligned is True else 0.35 if di_aligned is False else 0.60
+    er_factor = 1.0 if move_aligned is True else 0.35 if move_aligned is False else 0.60
+    adx_score = 50.0 * _clamp((adx or 0.0) / 40.0) * di_factor
+    er_score = 50.0 * _clamp(er or 0.0) * er_factor
     return {
-        "score": round(score, 3), "weights": {"1d": 0.60, "6h": 0.40},
-        **profiles, "is_ranking_only": True, "mandatory_minimum": None,
+        "score": round(adx_score + er_score, 3),
+        "weights": {"adx": 0.50, "er": 0.50},
+        "1d": {
+            "adx": adx, "plus_di": plus, "minus_di": minus, "er": er,
+            "di_aligned": di_aligned, "directional_efficiency_aligned": move_aligned,
+            "adx_score": round(adx_score, 3), "er_score": round(er_score, 3),
+            "score": round(adx_score + er_score, 3),
+        },
+        "is_ranking_only": True, "mandatory_minimum": None,
     }
 
 
@@ -1065,22 +1067,14 @@ def _nexus_12h_opportunity_score(
     candles = _hourly_candles(asset)
     closes = [float(row["close"]) for row in candles if _number(row.get("close")) is not None]
     tfs = asset.get("timeframes") or {}
-    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
+    h1 = tfs.get("1h") or {}
     adx_er_priority = _directional_adx_er_priority(asset, direction)
-    h4_direction = str(h4.get("direction") or "").lower()
-    h4_score = _number(h4.get("trend_score")) or 0.0
-    structure = 10.0 if h4_direction == direction else 5.0 if h4_direction not in ("bullish", "bearish") else 0.0
-    adx_score = 14.0 * _clamp(adx_er_priority.get("score", 0.0) / 100.0)
+    structure = 10.0
+    adx_score = 30.0 * _clamp(adx_er_priority.get("score", 0.0) / 100.0)
     er_score = 0.0
-
-    # Daily and six-hour directional continuation strength. This is a ranking
-    # input, not a probability estimate; admission separately requires a
-    # healthy daily trend in the permitted direction.
     daily_return = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
-    six_hour_return = _number((h1.get("momentum_pct") or {}).get("6bar"))
     direction_sign = 1.0 if direction == "bullish" else -1.0
     daily_momentum_score = 8.0 * _clamp((daily_return or 0.0) * direction_sign / 12.0)
-    six_hour_momentum_score = 10.0 * _clamp((six_hour_return or 0.0) * direction_sign / 5.0)
 
     # 1H directional slope and acceleration.
     slope_score = 0.0
@@ -1186,7 +1180,7 @@ def _nexus_12h_opportunity_score(
         if quote_volume and max_quote_volume > 0 else 0.0
     )
     reversal_score = 5.0 * _clamp((reversal.get("confirmation_count") or 0) / 4.0)
-    trend_score = structure + adx_score + er_score + slope_score + cmf_score + daily_momentum_score + six_hour_momentum_score
+    trend_score = structure + adx_score + er_score + slope_score + cmf_score + daily_momentum_score
     forward_score = macd_score + target_space_score + unused_move_score + risk_reward_score + expected_range_score + liquidity_score + reversal_score
     total = max(0.0, min(100.0, trend_score + forward_score - low_range_penalty))
     return {
@@ -1328,13 +1322,8 @@ class TrendIntelligenceEngine:
                 and str(trend_1h or "").lower() == direction
             )
             price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
-            trend_4h_ok = _four_hour_trend_aligned(asset, direction)
             daily_profile = asset.get("daily_trend") or {}
-            daily_trend_ok = bool(
-                str(daily_profile.get("direction") or "").lower() == direction
-                and daily_profile.get("range_like") is not True
-                and daily_profile.get("late_or_extended") is not True
-            )
+            daily_trend_ok = _daily_trend_is_healthy(asset, direction)
             pullback_setup = _hourly_pullback_setup(asset, direction, price)
             atr = _e2_atr(candles_1h, 14) if hourly_data_fresh else None
             continuation_setup = _hourly_continuation_structure(candles_1h, direction, atr)
@@ -1370,6 +1359,7 @@ class TrendIntelligenceEngine:
             )
             is_eligible = bool(
                 gate_active and hourly_data_fresh
+                and daily_trend_ok
                 and continuation_setup.get("qualified") is True
                 and asset_fatigue_ok and asset_rsi_ok
             )
@@ -1379,6 +1369,8 @@ class TrendIntelligenceEngine:
             else:
                 if not hourly_data_fresh:
                     rejection_reasons.append("asset_1h_candles_stale_or_missing")
+                if not daily_trend_ok:
+                    rejection_reasons.append("daily_trend_not_healthy_or_not_aligned")
                 if continuation_setup.get("qualified") is not True:
                     rejection_reasons.append(str(continuation_setup.get("reason") or "hourly_pullback_base_not_confirmed"))
                 if not asset_fatigue_ok:
@@ -1471,29 +1463,6 @@ class TrendIntelligenceEngine:
             if is_eligible:
                 eligible.append(item)
 
-        # Restore daily directional top-10 priority without bypassing any admission gate.
-        daily_rows = []
-        for key, raw_asset in assets.items():
-            row_asset = raw_asset if isinstance(raw_asset, dict) else {}
-            daily_return = _number((row_asset.get("daily_trend") or {}).get("return_24h_pct"))
-            if daily_return is not None and (
-                (direction == "bullish" and daily_return > 0)
-                or (direction == "bearish" and daily_return < 0)
-            ):
-                daily_rows.append((str(key), daily_return))
-        daily_rows.sort(key=lambda pair: pair[1], reverse=(direction != "bearish"))
-        daily_top_keys = {key for key, _ in daily_rows[:10]}
-        for item in eligible:
-            item["daily_top_10_priority"] = item["source_key"] in daily_top_keys
-            item["trend_and_daily_top_10_priority"] = bool(
-                item["daily_top_10_priority"]
-                and (item.get("trend_leader_alignment") or {}).get("confirmed") is True
-            )
-            item["daily_directional_rank"] = (
-                next((rank for rank, (key, _) in enumerate(daily_rows, 1)
-                      if key == item["source_key"]), None)
-            )
-
         # Rank every candidate that already passed all mandatory admission gates.
         asset_by_key = {
             str(key): (value if isinstance(value, dict) else {})
@@ -1527,9 +1496,8 @@ class TrendIntelligenceEngine:
         ranked_eligible = sorted(
             eligible,
             key=lambda item: (
-                int(bool(item.get("daily_top_10_priority"))),
-                float((item.get("opportunity") or {}).get("adx_er_priority_score") or 0.0),
                 float(item.get("score") or 0.0),
+                float((item.get("opportunity") or {}).get("adx_er_priority_score") or 0.0),
                 float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
                 float((item.get("opportunity") or {}).get("trend_quality_score") or 0.0),
                 float((item.get("opportunity") or {}).get("components", {}).get("structural_room") or 0.0),
@@ -1539,7 +1507,7 @@ class TrendIntelligenceEngine:
         )
         for rank, item in enumerate(ranked_eligible, 1):
             item["rank"] = rank
-            item["selection_priority"] = "daily_directional_top_10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
+            item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_continuation_then_weighted_daily_adx_er_and_continuation_score"
         selected = ranked_eligible[:MAX_CANDIDATES]
 
         rejection_counts = {
@@ -1548,7 +1516,7 @@ class TrendIntelligenceEngine:
         }
         return {
             "schema_version": SCHEMA_VERSION,
-            "engine": "scanner1_btc_permission_1h_pullback_continuation_top20_selector_and_integrated_entry_monitor",
+            "engine": "scanner1_btc_permission_1h_pullback_continuation_top10_selector_and_integrated_entry_monitor",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": gate,
@@ -1559,27 +1527,28 @@ class TrendIntelligenceEngine:
                 "policy": "BTC permission requires four simultaneous checks: latest BTC 30m SMC breakout, latest BTC 15m SMC breakout aligned with 30m, non-blocking directional BTC 1H fatigue, and direction-aligned BTC 1H RSI/SMA9. Engine 2 scans only while all four pass.",
             },
             "selection_policy": {
-                "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
+                "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h", "signal_search_window_minutes": 60,
                 "asset_location_rule": "1h_pullback_base_and_initial_continuation_response; support_resistance_box_is_diagnostic_only",
                 "asset_admission_conditions": [
                     "mandatory 1H pullback completion and initial continuation response: higher-low base for BUY or lower-high ceiling for SELL",
+                    "mandatory healthy daily trend aligned with BTC direction (persistent/developing; not range-like or late/extended)",
                     "mandatory direction-aligned 1H RSI versus its signal line",
                     "mandatory known and non-blocked 1H fatigue state",
-                    "daily directional top-10 status and ADX/ER on 1D and 6H are ranking-only; no minimum threshold",
+                    "weighted daily ADX/ER ranking; no 6H ADX/ER or daily-mover top-10 priority",
                 ],
                 "primary_selection_trigger": "1H pullback-to-main-trend continuation structure; entry signal is monitored using the original 5M formula",
                 "asset_hourly_rsi_rule": "mandatory_admission_gate; BUY RSI above signal, SELL RSI below signal",
                 "asset_hourly_fatigue_rule": "mandatory_admission_gate; hourly fatigue must be known and not blocked",
                 "asset_smc_alignment_rule": "Asset 15m/30m SMC breakouts are diagnostics only and are not asset-admission gates.",
-                "candidate_retention": "Retain while structure, 1H RSI, 1H fatigue and BTC window remain valid; 1H signal-search deadline, extended to 3H for daily directional top-10 candidates, only rotates candidates when 20 qualified alternatives are available. Never remove solely for elapsed time when fewer than 20 qualify.",
-                "ranking_priority": ["daily_directional_top_10_first_after_all_admission_gates", "directional_adx_er_1d_6h_score_descending", "12h_forward_opportunity_score_descending", "remaining_structural_room", "liquidity"],
+                "candidate_retention": "Retain only while BTC window, healthy daily trend, 1H pullback/base structure, 1H RSI and 1H fatigue remain valid; every candidate has a fixed 60-minute signal-search window.",
+                "ranking_priority": ["healthy_daily_trend", "1h_pullback_base_and_initial_continuation", "weighted_daily_adx_er_descending", "continuation_opportunity_score", "remaining_structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
                 "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
                                   "minimum_potential_reward_risk": 1.0,
                                   "role": "ranking_diagnostic_only_not_an_admission_gate"},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "BTC market permission is unchanged. Asset admission requires only the 1H pullback/base/initial continuation pattern, non-blocked known 1H fatigue and direction-aligned 1H RSI. Daily directional top-10 status ranks first; ADX/ER on 1D and 6H rank the remaining candidates and never reject them. No 15M SQZMOM or daily/4H asset-trend gate is used. Entry monitoring uses the original 5M formula. Search deadlines are 1H (3H for daily directional top-10); elapsed time alone does not remove a candidate when fewer than 20 qualify.",
+                "note": "BTC market permission and final signal controls are unchanged. Asset admission requires a healthy daily trend aligned with the permitted direction, completed 1H pullback/base with initial return toward the main trend, aligned 1H RSI and non-blocked known 1H fatigue. Weighted daily ADX/ER and continuation opportunity rank the best 10. No daily-mover top-10 priority, 6H ADX/ER priority, 15M SQZMOM admission gate or 4H asset-trend gate is used. Every selected asset has a 60-minute signal-search window; entry uses the original 5M formula.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -1597,14 +1566,14 @@ class TrendIntelligenceEngine:
                 "asset_hourly_fatigue_passed_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("fatigue_1h")),
                 "asset_hourly_rsi_passed_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("rsi_1h")),
                 "support_resistance_box_1h_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("support_resistance_box_1h")),
-                "trend_and_daily_top_10_count": sum(1 for x in eligible if x.get("trend_and_daily_top_10_priority")),
+                "daily_trend_healthy_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("daily_trend_healthy")),
                 "selection_cap": MAX_CANDIDATES,
             },
             "selected_top_10": selected, "selected_top_20": selected,
             "ranked_eligible_candidates": ranked_eligible,
             "all_asset_evaluations": evaluations,
             "handoff_to_engine2_signal": {
-                "instruction": "There is no standalone Engine 3 process: Engine 2 continuously monitors its canonical top-20 list. Admission requires the 1H pullback-to-continuation structure, direction-aligned 1H RSI and non-blocked 1H fatigue while the BTC window is open. Daily directional top-10 candidates rank first; ADX/ER 1D and 6H rank the remainder. No 15M SQZMOM or daily/4H asset-trend admission gate is used. Signal entry is monitored with the original 5M formula. Search deadline is 1H, extended to 3H for daily top-10; if fewer than 20 qualify, time alone never removes them.",
+                "instruction": "There is no standalone Engine 3 process: Engine 2 continuously monitors its canonical top-10 list. Admission requires healthy daily trend, 1H pullback/base/initial continuation, aligned 1H RSI and non-blocked 1H fatigue while the BTC window is open. Weighted daily ADX/ER and continuation opportunity rank up to 10 candidates. Every candidate has a 60-minute signal-search window; entry is monitored with the original 5M formula.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
