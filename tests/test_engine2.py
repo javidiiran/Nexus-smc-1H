@@ -210,7 +210,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertFalse(result["quality_passed"])
         self.assertIn("insufficient_12h_structural_room", result["quality_rejection_reasons"])
 
-    def test_engine2_leaves_list_empty_when_no_candidate_meets_12h_quality_floor(self):
+    def test_12h_quality_floor_is_diagnostic_and_does_not_override_required_gates(self):
         def low_quality(*args):
             return {
                 "score": 99.0, "score_type": "uncalibrated_12h_opportunity_score",
@@ -272,7 +272,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(set(gate), {
             "continuation_structure_1h", "directional_trigger_15m",
             "trend_4h_aligned", "daily_trend_aligned",
-            "adx_er_daily_6h_1h", "rsi_1h", "fatigue_1h", "passed",
+            "adx_er_daily_6h", "rsi_1h", "fatigue_1h", "passed",
         })
 
     def test_asset_1h_trend_alignment_is_informational_during_pullback(self):
@@ -320,18 +320,20 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIn("asset_4h_trend_missing_or_misaligned",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
-    def test_asset_rsi_signal_alignment_is_not_an_admission_gate(self):
+    def test_asset_rsi_signal_alignment_is_a_mandatory_admission_gate(self):
         result = self._run(context("bullish", {"PF_RSI": asset("PF_RSI")}), rsi=(45.0, 55.0))
-        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_RSI"])
-        self.assertTrue(result["all_asset_evaluations"][0]["asset_gate"]["passed"])
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_hourly_rsi_signal_misaligned_or_unknown",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
 
-    def test_asset_hourly_fatigue_is_reserved_for_the_final_signal_guard(self):
+    def test_asset_hourly_fatigue_is_a_mandatory_admission_gate(self):
         result = self._run(context("bullish", {"PF_TIRED": asset("PF_TIRED")}),
                            fatigue={"status": "blocked", "blocked": True, "score": 90})
-        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_TIRED"])
-        self.assertTrue(result["all_asset_evaluations"][0]["asset_gate"]["passed"])
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_hourly_fatigue_blocked_or_unknown",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
 
-    def test_ten_candidates_rank_daily_and_six_hour_trend_leaders(self):
+    def test_twenty_candidates_rank_daily_top10_first_then_opportunity(self):
         assets = {
             f"PF_A{i:02d}": asset(f"PF_A{i:02d}", float(25 - i), float(i))
             for i in range(25)
@@ -350,11 +352,11 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 20)
         self.assertEqual([x["symbol"] for x in selected],
-                         [f"PF_A{i:02d}" for i in range(24, 4, -1)])
-        self.assertFalse(any(x["daily_top_10_priority"] for x in selected))
+                         [f"PF_A{i:02d}" for i in list(range(10)) + list(range(24, 14, -1))])
+        self.assertEqual(sum(bool(x["daily_top_10_priority"]) for x in selected), 10)
         self.assertTrue(all(x["asset_gate"]["daily_trend_aligned"] for x in selected))
         self.assertTrue(all(x.get("change_6h_pct") is not None for x in selected))
-        self.assertTrue(all(x["selection_priority"] == "12h_forward_opportunity_score_descending"
+        self.assertTrue(all(x["selection_priority"] == "daily_directional_top_10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
                             for x in selected))
 
     def test_market_aligned_trend_leader_in_directional_daily_top10_gets_first_priority(self):
@@ -382,7 +384,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             self.assertTrue(selected[0]["asset_gate"]["daily_trend_aligned"])
             self.assertEqual(
                 selected[0]["selection_priority"],
-                "directional_adx_er_1d_6h_1h_then_12h_forward_opportunity",
+                "daily_directional_top_10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity",
             )
 
     def test_range_or_late_daily_trends_are_rejected_from_the_shortlist(self):
