@@ -2366,10 +2366,12 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
              patch.object(runner, "KrakenPublicClient"), \
              patch.object(runner, "_btc_final_signal_gate", return_value=live), \
              patch.object(runner, "save_json") as save, \
+             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
              patch.object(runner, "_set_engine2_workflow_output") as output, \
              patch.object(runner, "_ensure_engine3_monitor") as ensure:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
         updated = save.call_args.args[1]
+        refresh.assert_called_once_with(updated, "token", "owner/repo")
         self.assertEqual(updated["selected_top_20"], [])
         self.assertEqual(updated["active_candidates"], [])
         self.assertEqual(updated["selected_count"], 0)
