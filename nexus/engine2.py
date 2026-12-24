@@ -1392,7 +1392,7 @@ class TrendIntelligenceEngine:
                 "eligible": is_eligible,
                 "evaluation_status": "scored" if gate_active else "not_scored",
                 "rejection_reasons": rejection_reasons,
-                "discovery_setup": {"timeframe": "15m", "zone": zone,
+                "discovery_setup": {"timeframe": "1h", "zone": zone,
                                     "trigger_15m": sqzmom_trigger,
                                     "entry_timeframe_owner": "engine2_signal"},
                 "swing_setup": swing_setup,
@@ -1515,13 +1515,7 @@ class TrendIntelligenceEngine:
         )[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["selection_priority"] = (
-                "market_aligned_trend_and_directional_daily_top_10"
-                if item.get("trend_and_daily_top_10_priority") else
-                "directional_daily_top_10_then_12h_forward_opportunity_score"
-                if item.get("daily_top_10_priority") else
-                "12h_forward_opportunity_score"
-            )
+            item["selection_priority"] = "12h_forward_opportunity_score_descending"
 
         rejection_counts = {
             reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
@@ -1551,7 +1545,7 @@ class TrendIntelligenceEngine:
                 "primary_selection_trigger": "healthy permitted-direction daily/4H/1H trend, aligned 1H RSI, non-exhausted 1H momentum and price inside its 1H support/resistance correction-base box; 15m MACD is the entry trigger and 5m MACD is final confirmation",
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
-                "asset_smc_alignment_rule": "Only the latest valid asset 15m SMC breakout must align with the BTC market-window direction; asset 30m SMC alignment is not required.",
+                "asset_smc_alignment_rule": "Asset 15m/30m SMC breakouts are diagnostics only and are not asset-admission gates.",
                 "candidate_retention": "Retain without a time expiry while the BTC window/direction, required trend/RSI/fatigue conditions and the original 1H support/resistance box remain valid; remove on box exit or failure of a required condition.",
                 "ranking_priority": ["12h_forward_opportunity_score_descending", "trend_quality", "remaining_structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
@@ -1569,11 +1563,12 @@ class TrendIntelligenceEngine:
                 "eligible_count": len(eligible), "opportunity_quality_passed_count": len(quality_eligible),
                 "opportunity_quality_rejected_count": len(eligible) - len(quality_eligible),
                 "rejection_counts": rejection_counts,
-                "support_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "15m_support" and x.get("eligible")),
-                "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "15m_resistance" and x.get("eligible")),
+                "support_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_support" and x.get("eligible")),
+                "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_resistance" and x.get("eligible")),
                 "trend_4h_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("trend_4h_aligned")),
                 "daily_trend_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("daily_trend_aligned")),
-                "pullback_1h_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("pullback_1h")),
+                "trend_1h_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("trend_1h_aligned")),
+                "support_resistance_box_1h_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("support_resistance_box_1h")),
                 "trend_and_daily_top_10_count": sum(1 for x in eligible if x.get("trend_and_daily_top_10_priority")),
                 "selection_cap": MAX_CANDIDATES,
             },
