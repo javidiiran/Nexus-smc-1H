@@ -910,7 +910,13 @@ def send_asset_detail(symbol: str) -> None:
     latest_candidates = list(document.get("selected_top_20") or [])
     candidate = next((p for p in latest_candidates if str(p.get("symbol") or "").upper() == symbol), None)
     archived_signal = False
-    if candidate is None and symbol not in ("PF_XBTUSD", "PF_XAUTUSD"):
+    market_asset_known = symbol in ("PF_XBTUSD", "PF_XAUTUSD")
+    if candidate is None and not market_asset_known:
+        try:
+            market_snapshot = _load_engine1_snapshot()
+            market_asset_known = symbol in (market_snapshot.get("assets") or {})
+        except Exception:
+            market_asset_known = False
         try:
             archive = github_read_json("data/engine3_signal_archive.json")
             archived_signal = any(
@@ -919,8 +925,8 @@ def send_asset_detail(symbol: str) -> None:
             )
         except Exception:
             archived_signal = False
-        if not archived_signal:
-            raise ValueError(f"ارز {symbol} دیگر در آخرین فهرست معتبر یا آرشیو سیگنال‌ها وجود ندارد.")
+        if not (market_asset_known or archived_signal):
+            raise ValueError(f"ارز {symbol} در آخرین فهرست بازار، فهرست موتور دوم یا آرشیو سیگنال‌ها پیدا نشد.")
     status = github_read_json("data/engine3_status.json")
     plan = next((p for p in (status.get("plans") or []) if str(p.get("symbol") or "").upper() == symbol), None)
     if plan is None and candidate is not None:
