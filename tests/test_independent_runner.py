@@ -1379,7 +1379,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("RSI: 60.0 | سیگنال: 55.0", message)
         self.assertIn("RSI(14) یک‌ساعته ارز PF_TESTUSD: 56.0", message)
         self.assertIn("RSI(14) یک‌ساعته بیت‌کوین: 56.0", message)
-        self.assertIn("شیب دو نوک هیستوگرام MACD 15M: two_bar_tip_slope_up", message)
+        self.assertNotIn("شیب دو نوک هیستوگرام MACD 15M:", message)
         self.assertIn("شیب دو نوک هیستوگرام MACD 5M: two_bar_tip_slope_up", message)
         self.assertIn("شیب دو نوک هیستوگرام MACD 1M: two_bar_tip_slope_up", message)
         self.assertNotIn("حجم تریگر 15M:", message)
