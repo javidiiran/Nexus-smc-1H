@@ -1188,6 +1188,7 @@ def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -
 def _merge_level_box_candidate_retention(
     fresh_candidates: list[dict[str, Any]], previous_candidates: list[dict[str, Any]],
     engine1_context: dict[str, Any], btc_direction: str | None, now_ms: int,
+    expired_candidate_keys: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Keep only currently qualified pullback-continuation setups for up to 60 minutes."""
     direction = str(btc_direction or "").lower()
@@ -1209,6 +1210,8 @@ def _merge_level_box_candidate_retention(
         structure = setup.get("continuation_structure") or fresh.get("continuation_structure") or {}
         trigger = setup.get("trigger_15m") or {}
         if structure.get("qualified") is not True or trigger.get("qualified") is not True:
+            continue
+        if f"{symbol}|{direction}" in (expired_candidate_keys or set()):
             continue
         prior = previous_by_symbol.get(symbol)
         selected_at = (prior or {}).get("selected_at") or now_iso
@@ -1302,7 +1305,29 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
                    or document.get("active_candidates") or [])
     fresh_result = TrendIntelligenceEngine().run(engine1_context)
     fresh_candidates = list(fresh_result.get("selected_top_20") or [])
-    alive = _merge_level_box_candidate_retention(fresh_candidates, current, engine1_context, direction, now_ms)
+    fresh_symbols = {
+        str(x.get("symbol") or "").upper() for x in fresh_candidates
+        if isinstance(x, dict) and x.get("eligible") is True
+    }
+    expired_keys = {
+        str(x) for x in (document.get("selection_expired_candidate_keys") or [])
+        if str(x).endswith("|" + direction)
+    } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
+    for old in current:
+        symbol = str(old.get("symbol") or "").upper()
+        if symbol not in fresh_symbols:
+            continue
+        try:
+            selected_dt = datetime.fromisoformat(str(old.get("selected_at") or "").replace("Z", "+00:00"))
+            if selected_dt.tzinfo is None:
+                selected_dt = selected_dt.replace(tzinfo=timezone.utc)
+            if now_ms - int(selected_dt.timestamp() * 1000) >= 60 * 60_000:
+                expired_keys.add(f"{symbol}|{direction}")
+        except (TypeError, ValueError, OverflowError):
+            pass
+    alive = _merge_level_box_candidate_retention(
+        fresh_candidates, current, engine1_context, direction, now_ms, expired_keys
+    )
     alive_ids = [str(item.get("candidate_id") or "") for item in alive]
     current_ids = [str(item.get("candidate_id") or "") for item in current]
     removed = [
@@ -1314,6 +1339,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     updated_at = utc_now().isoformat()
     updated.update({
         "selected_top_10": alive, "selected_top_20": alive,
+        "selection_expired_candidate_keys": sorted(expired_keys),
         "active_candidates": alive,
         "selected_count": len(alive), "candidate_count": len(alive),
         "live_asset_revalidation": {
@@ -1416,19 +1442,42 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             (previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
             if isinstance(previous_document, dict) else []
         )
+        previous_expired_keys = set(
+            previous_document.get("selection_expired_candidate_keys") or []
+        ) if isinstance(previous_document, dict) else set()
     else:
         previous_candidates = []
-    # A closed or unknown BTC market window must invalidate the entire list.
+        previous_expired_keys = set()
+    # Expire each candidate once per continuous qualified setup; it cannot re-enter
+    # until the 1H structure/15m trigger ceases to qualify and later reforms.
+    fresh_candidates = list(raw_result.get("selected_top_20") or [])
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
+        direction = str(gate.get("direction") or "").lower()
+        fresh_symbols = {
+            str(x.get("symbol") or "").upper() for x in fresh_candidates
+            if isinstance(x, dict) and x.get("eligible") is True
+        }
+        expired_keys = {
+            str(x) for x in previous_expired_keys if str(x).endswith("|" + direction)
+        } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
+        for old in previous_candidates:
+            symbol = str(old.get("symbol") or "").upper()
+            if symbol not in fresh_symbols:
+                continue
+            try:
+                selected_dt = datetime.fromisoformat(str(old.get("selected_at") or "").replace("Z", "+00:00"))
+                if selected_dt.tzinfo is None:
+                    selected_dt = selected_dt.replace(tzinfo=timezone.utc)
+                if now_ms - int(selected_dt.timestamp() * 1000) >= 60 * 60_000:
+                    expired_keys.add(f"{symbol}|{direction}")
+            except (TypeError, ValueError, OverflowError):
+                pass
         selected = _merge_level_box_candidate_retention(
-            list(raw_result.get("selected_top_20") or []),
-            list(previous_candidates),
-            context,
-            gate.get("direction"),
-            now_ms,
+            fresh_candidates, list(previous_candidates), context, direction, now_ms, expired_keys,
         )
     else:
         selected = []
+        expired_keys = set()
     for candidate in selected:
         candidate.setdefault("selection_origin", "new_selection")
         candidate.setdefault("selected_at", now)
@@ -1493,6 +1542,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         },
         "active_candidates": selected,
         "selected_top_10": selected, "selected_top_20": selected,
+        "selection_expired_candidate_keys": sorted(expired_keys),
         "selected_count": len(selected),
         "candidate_count": len(selected),
         "newly_selected_count": new_quality_passed_count,
