@@ -882,12 +882,10 @@ def send_top20_candidates() -> None:
     report_markup = {
         "inline_keyboard": asset_buttons(chart_symbols)["inline_keyboard"] + keyboard()["inline_keyboard"]
     }
+    # All asset-detail buttons (including BTC and XAUT) and the permanent
+    # Engine 2 filter-report button are attached to this single list message.
+    # Do not send a second BTC-only button message: it creates a duplicate row set.
     send_report("\n".join(lines), include_menu=False, reply_markup=report_markup)
-    # BTC chart controls are a separate follow-up; they do not own or replace this report's buttons.
-    send_asset_chart_photos(
-        ["PF_XBTUSD"], "لیست ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست SMC نیم‌ساعته",
-        include_menu=False, reply_markup=keyboard(),
-    )
 
 
 def _tehran_report_time(value: Any) -> str:
