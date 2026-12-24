@@ -1216,6 +1216,7 @@ def _merge_level_box_candidate_retention(
             or rsi.get("allowed") is not True
             or fresh.get("asset_1h_fatigue_allowed") is not True
             or fatigue.get("status") == "unknown" or fatigue.get("blocked") is True
+            or (fresh.get("asset_gate") or {}).get("daily_trend_healthy") is not True
         ):
             continue
         if f"{symbol}|{direction}" in (expired_candidate_keys or set()):
@@ -1314,10 +1315,10 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         return
 
     now_ms = int(utc_now().timestamp() * 1000)
-    current = list(document.get("selected_top_20") or document.get("selected_top_10")
+    current = list(document.get("selected_top_10") or document.get("selected_top_20")
                    or document.get("active_candidates") or [])
     fresh_result = TrendIntelligenceEngine().run(engine1_context)
-    fresh_candidates = list(fresh_result.get("ranked_eligible_candidates") or fresh_result.get("selected_top_20") or [])
+    fresh_candidates = list(fresh_result.get("ranked_eligible_candidates") or fresh_result.get("selected_top_10") or fresh_result.get("selected_top_20") or [])
     fresh_symbols = {
         str(x.get("symbol") or "").upper() for x in fresh_candidates
         if isinstance(x, dict) and x.get("eligible") is True
@@ -1327,7 +1328,6 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             str(x) for x in (document.get("selection_expired_candidate_keys") or [])
             if str(x).endswith("|" + direction)
         } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
-        if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES else set()
     )
     for old in current:
         symbol = str(old.get("symbol") or "").upper()
@@ -1387,7 +1387,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         now = utc_now().isoformat()
         closed = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "engine": "engine2_btc_permission_1h_continuation_top20_selector",
+            "engine": "engine2_btc_permission_1h_continuation_top10_selector",
             "generated_at": now, "source_engine1_generated_at": None,
             "source_engine1_fresh": False,
             "btc_gate": {
@@ -1455,7 +1455,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
         previous_document, _ = load_json(ENGINE2_PATH, token, repository, default={})
         previous_candidates = (
-            (previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
+            (previous_document.get("selected_top_10") or previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
             if isinstance(previous_document, dict) else []
         )
         previous_expired_keys = set(
@@ -1466,7 +1466,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         previous_expired_keys = set()
     # A candidate gets one fixed 60-minute signal-search window; re-entry is
     # allowed only after its 1H setup ceases and later reforms.
-    fresh_candidates = list(raw_result.get("ranked_eligible_candidates") or raw_result.get("selected_top_20") or [])
+    fresh_candidates = list(raw_result.get("ranked_eligible_candidates") or raw_result.get("selected_top_10") or raw_result.get("selected_top_20") or [])
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
         direction = str(gate.get("direction") or "").lower()
         fresh_symbols = {
@@ -1486,17 +1486,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 selected_dt = datetime.fromisoformat(str(old.get("selected_at") or "").replace("Z", "+00:00"))
                 if selected_dt.tzinfo is None:
                     selected_dt = selected_dt.replace(tzinfo=timezone.utc)
-                fresh_top10 = any(
-                    str(item.get("symbol") or "").upper() == symbol
-                    and item.get("daily_top_10_priority") is True
-                    for item in fresh_candidates
-                )
-                previous_window_minutes = int(old.get("signal_search_window_minutes") or 0)
-                deadline_ms = max(
-                    180 if (fresh_top10 or old.get("daily_top_10_priority")) else 60,
-                    previous_window_minutes,
-                ) * 60_000
-                if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and now_ms - int(selected_dt.timestamp() * 1000) >= deadline_ms:
+                if now_ms - int(selected_dt.timestamp() * 1000) >= 60 * 60_000:
                     expired_keys.add(f"{symbol}|{direction}")
             except (TypeError, ValueError, OverflowError):
                 pass
@@ -2639,7 +2629,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
 
     planner = EntryTradePlanner()
     # Engine 2 plans the exact canonical Engine 2 selected_top_20 snapshot that
-    # the Telegram "لیست ۲۰ ارز" button displays; no local re-ranking or rebuild.
+    # the Telegram "لیست ۱۰ ارز" button displays; no local re-ranking or rebuild.
     ranked = {
         "selected_top_10": candidates, "selected_top_20": candidates,
         "generated_at": document.get("generated_at"),
