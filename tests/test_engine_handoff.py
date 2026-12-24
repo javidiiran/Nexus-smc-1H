@@ -12,6 +12,9 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", event_id="evt-1"):
     return {
         "symbol": symbol, "source_key": symbol, "direction": direction, "score": 5.0,
         "eligible": True, "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
+        "asset_1h_rsi": {"status": "ok", "allowed": True, "value": 60.0, "signal": 50.0},
+        "asset_1h_fatigue_guard": {"status": "healthy", "blocked": False},
+        "asset_1h_fatigue_allowed": True,
         "discovery_setup": {"timeframe": "1h", "continuation_structure": {
             "qualified": True, "timeframe": "1h", "direction": direction,
         }, "zone": {
