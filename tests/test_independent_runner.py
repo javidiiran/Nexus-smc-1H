@@ -271,14 +271,17 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         retained = self.merge([fresh], [old], self.engine1_context([(old["symbol"], 102.0, 1.0)]))
         self.assertEqual(len(retained), 1)
 
-    def test_daily_top_ten_marker_does_not_override_forward_opportunity_ranking(self):
+    def test_adx_er_priority_ranks_before_forward_opportunity_score(self):
         daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0, daily=1.0)
         high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0, daily=-5.0)
         rows = [(daily["symbol"], 100.0, 1.0), (high_score["symbol"], 100.0, -5.0)]
         rows.extend((f"PF_MID{i}", 100.0, float(10 - i)) for i in range(9))
         selected = self.merge([daily, high_score], [], self.engine1_context(rows))
         self.assertEqual(selected[0]["symbol"], "PF_SCORE")
-        self.assertTrue(next(x for x in selected if x["symbol"] == "PF_DAILY")["daily_top_10_priority"])
+        self.assertGreater(
+            selected[0]["opportunity"]["adx_er_priority_score"],
+            next(x for x in selected if x["symbol"] == "PF_DAILY")["opportunity"]["adx_er_priority_score"],
+        )
 
 
 
