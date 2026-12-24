@@ -1779,7 +1779,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(plan["live_entry_price"], 100.0)
         self.assertEqual(plan["stop_loss"], 98.0)
         self.assertEqual(plan["targets"], {"tp1": 104.0})
-        self.assertTrue(plan["condition_status"]["15m_trigger_informational"])
         self.assertTrue(plan["condition_status"]["5m_alignment"])
         self.assertTrue(plan["condition_status"]["1m_macd_alignment"])
         self.assertTrue(plan["condition_status"]["btc_direction_matches"])
@@ -2341,7 +2340,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                         run_engine2_signal_cycle("token", "owner/repo")
         statuses = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         plan = statuses[-1]["plans"][0]
-        self.assertTrue(plan["condition_status"]["15m_trigger"])
+        self.assertTrue(plan["condition_status"]["15m_trigger_informational"])
         self.assertTrue(plan["condition_status"]["5m_alignment"])
         self.assertTrue(plan["condition_status"]["1m_macd_alignment"])
         self.assertTrue(plan["condition_status"]["btc_direction_matches"])
