@@ -591,10 +591,8 @@ class TelegramControllerTests(unittest.TestCase):
             report_controls[-len(keyboard()["inline_keyboard"]):],
             keyboard()["inline_keyboard"],
         )
-        # The BTC follow-up must not replace the per-coin buttons attached to the report.
-        final_controls = charts.call_args.kwargs["reply_markup"]["inline_keyboard"]
-        self.assertEqual(final_controls, keyboard()["inline_keyboard"])
-        self.assertIn("شکست SMC نیم‌ساعته", charts.call_args.args[1])
+        # List reports keep the per-coin buttons; charts are reserved for signal/detail messages.
+        charts.assert_not_called()
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")

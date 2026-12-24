@@ -121,8 +121,9 @@ def valid_zone(direction="bullish"):
 
 class HourlySupportResistanceBoxTests(unittest.TestCase):
     def test_hourly_box_helper_finds_buy_support_and_sell_resistance(self):
-        buy_asset = asset("PF_BUY", price=100.0)
-        sell_asset = asset("PF_SELL", price=100.0)
+        buy_asset = asset("PF_BUY", price=99.8)
+        sell_asset = asset("PF_SELL", price=100.2)
+        sell_asset["discovery_1h_candles"] = hourly_candles("bearish")
         sell_asset["daily_trend"]["direction"] = "bearish"
         sell_asset["timeframes"]["1h"]["direction"] = "bearish"
         sell_asset["timeframes"]["4h"]["direction"] = "bearish"
