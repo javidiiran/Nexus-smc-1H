@@ -1,11 +1,11 @@
 """NEXUS FUTURES Engine 2 — BTC-gated 1H pullback-continuation discovery.
 
-Asset admission requires a confirmed 1H pullback/base structure, a directional
-15m SQZMOM trigger, non-exhausted 1H fatigue, direction-aligned 1H RSI, and
-the existing daily/4H trend permissions. Support/resistance-box origin is not
-required. ADX/ER on 1D and 6H rank admitted assets only; directional daily
-top-10 movers receive first priority within the eligible pool. Up to 20
-candidates are handed to the integrated signal monitor for at most 60 minutes.
+Asset admission requires the 1H pullback/base/initial continuation structure,
+direction-aligned 1H RSI and non-exhausted 1H fatigue. Daily/4H trend and
+support/resistance location are not admission gates. Directional daily top-10
+movers rank first; ADX/ER on 1D and 6H rank the remaining eligible pool.
+Up to 20 candidates are retained while valid and monitored with the original
+5M entry trigger; the 1H/3H search deadline rotates only a full candidate pool.
 """
 from __future__ import annotations
 
