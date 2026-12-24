@@ -2165,7 +2165,7 @@ def _deliver_pending_signal_events(
     cleared_at: str | None = None,
     allowed_signal_ids: set[str] | None = None,
 ) -> int:
-    """Deliver signal text once, then publish user-initiated chart buttons (never photos)."""
+    """Claim signal delivery durably before sending; never retry an uncertain Telegram outcome."""
     delivered_count = 0
     changed = False
     cleared_time = parse_time(cleared_at)
@@ -2179,27 +2179,62 @@ def _deliver_pending_signal_events(
         if allowed_signal_ids is not None and str(event.get("signal_id") or "") not in allowed_signal_ids:
             continue
         delivery_status = event.get("delivery_status")
+        if delivery_status == "sending":
+            event["delivery_status"] = "delivery_unknown"
+            event["delivery_error"] = "previous_send_interrupted_after_claim"
+            event["delivery_reconciled_at"] = utc_now().isoformat()
+            changed = True
+            continue
         if delivery_status == "pending":
+            event["delivery_status"] = "sending"
+            event["send_started_at"] = utc_now().isoformat()
             try:
-                if not send_telegram(_signal_message(event), include_menu=False):
-                    continue
-                event["delivery_status"] = "charts_pending"
-                event["text_delivered_at"] = utc_now().isoformat()
-                # Persist the successful text delivery before attempting the
-                # separate chart-button message, so a chart/API failure cannot
-                # cause the signal text to be sent again on the next cycle.
-                events[:] = retained_events
                 save_json(
                     ENGINE2_SIGNAL_PENDING_DELIVERY_PATH,
                     {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
-                    token, repository, "Persist NEXUS signal text delivery before chart buttons",
+                    token, repository, "Claim NEXUS signal delivery before Telegram send",
                     compress=True,
                 )
-                changed = False
-                delivery_status = "charts_pending"
             except Exception as exc:
+                event["delivery_status"] = "pending"
+                event.pop("send_started_at", None)
                 print(
-                    f"engine2 signal text delivery remains pending: {type(exc).__name__}: {exc}",
+                    f"engine2 signal delivery claim could not be persisted; Telegram send skipped: {type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+                continue
+            try:
+                if not send_telegram(_signal_message(event), include_menu=False):
+                    event["delivery_status"] = "pending"
+                    event.pop("send_started_at", None)
+                    changed = True
+                    continue
+                event["delivery_status"] = "charts_pending"
+                event["text_delivered_at"] = utc_now().isoformat()
+                delivery_status = "charts_pending"
+                try:
+                    save_json(
+                        ENGINE2_SIGNAL_PENDING_DELIVERY_PATH,
+                        {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
+                        token, repository, "Confirm NEXUS signal text delivery before chart buttons",
+                        compress=True,
+                    )
+                except Exception as exc:
+                    event["delivery_status"] = "delivery_unknown"
+                    event["delivery_error"] = f"telegram_accepted_but_confirmation_write_failed:{type(exc).__name__}"
+                    changed = True
+                    print(
+                        f"engine2 signal text was accepted but confirmation could not be persisted: {type(exc).__name__}: {exc}",
+                        flush=True,
+                    )
+                    continue
+            except Exception as exc:
+                event["delivery_status"] = "delivery_unknown"
+                event["delivery_error"] = f"telegram_send_outcome_unknown:{type(exc).__name__}"
+                event["delivery_reconciled_at"] = utc_now().isoformat()
+                changed = True
+                print(
+                    f"engine2 signal delivery outcome is unknown; automatic retry disabled: {type(exc).__name__}: {exc}",
                     flush=True,
                 )
                 continue
