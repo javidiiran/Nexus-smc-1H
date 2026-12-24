@@ -48,6 +48,13 @@ def asset(symbol, daily=1.0, six_hour=0.5, price=100.0):
 
 def context(direction="bullish", assets=None):
     candles = hourly_candles()
+    asset_rows = assets or {}
+    for row in asset_rows.values():
+        row.setdefault("timeframes", {}).setdefault("1h", {})["direction"] = direction
+        row["timeframes"]["1h"]["status"] = "ok"
+        row["smc_15m_breakout"] = {
+            "status": "ok", "event": {"direction": direction, "event_id": "test-15m-break"}
+        }
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "btc": {
@@ -59,7 +66,7 @@ def context(direction="bullish", assets=None):
             },
             "discovery_1h_candles": candles,
         },
-        "assets": assets or {},
+        "assets": asset_rows,
     }
 
 
@@ -78,12 +85,6 @@ class Engine2LevelSelectionTests(unittest.TestCase):
     def _run(self, data, zone=None, rsi=(60.0, 50.0), fatigue=None, score_fn=None):
         direction = data["btc"]["smc_30m_latest_breakout"]["direction"]
         fatigue = fatigue or {"status": "healthy", "blocked": False, "score": 0}
-        for row in data.get("assets", {}).values():
-            row.setdefault("timeframes", {}).setdefault("1h", {})["direction"] = direction
-            row["timeframes"]["1h"]["status"] = "ok"
-            row["smc_15m_breakout"] = {
-                "status": "ok", "event": {"direction": direction, "event_id": "test-15m-break"}
-            }
         with patch.object(TrendIntelligenceEngine, "_btc_gate",
                           return_value={"active": True, "direction": direction}), \
              patch("nexus.engine2._quarter_hour_swing_zone",
