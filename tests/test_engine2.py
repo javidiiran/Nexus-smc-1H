@@ -180,23 +180,26 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_SELL"])
         self.assertEqual(result["selected_top_20"][0]["swing_setup"]["location"], "15m_resistance")
 
-    def test_asset_15m_smc_trigger_is_mandatory_for_initial_selection(self):
-        data = context("bullish", {"PF_NO_TRIGGER": asset("PF_NO_TRIGGER")})
-        data["assets"]["PF_NO_TRIGGER"]["smc_15m_breakout"] = {
+    def test_legacy_15m_trigger_is_not_a_fifth_asset_admission_gate(self):
+        data = context("bullish", {"PF_NO_LEGACY_TRIGGER": asset("PF_NO_LEGACY_TRIGGER")})
+        data["assets"]["PF_NO_LEGACY_TRIGGER"]["smc_15m_breakout"] = {
             "status": "no_recent_breakout", "event": None,
         }
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_15m_smc_trigger_missing_or_misaligned",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_LEGACY_TRIGGER"])
+        gate = result["selected_top_20"][0]["asset_gate"]
+        self.assertEqual(set(gate), {
+            "support_resistance_15m", "rsi_1h", "fatigue_1h",
+            "smc_breaks_15m_30m_aligned", "passed",
+        })
 
-    def test_asset_1h_trend_confirmation_is_mandatory(self):
+    def test_asset_1h_trend_is_informational_not_a_fifth_admission_gate(self):
         data = context("bullish", {"PF_WRONG_TREND": asset("PF_WRONG_TREND")})
         data["assets"]["PF_WRONG_TREND"]["timeframes"]["1h"]["direction"] = "bearish"
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_1h_trend_misaligned_or_unknown",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_WRONG_TREND"])
+        self.assertTrue(result["selected_top_20"][0]["asset_1h_trend"]["informational_only"])
+        self.assertNotIn("trend_1h", result["selected_top_20"][0]["asset_gate"])
 
     def test_stale_15m_candles_cannot_admit_a_candidate(self):
         data = context("bullish", {"PF_STALE_15M": asset("PF_STALE_15M")})
@@ -204,7 +207,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             row["time"] -= 2 * 60 * 60_000
         result = self._run(data)
         self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_15m_smc_trigger_missing_or_misaligned",
+        self.assertIn("15m_candles_stale_or_missing",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_asset_rsi_signal_alignment_remains_mandatory(self):
