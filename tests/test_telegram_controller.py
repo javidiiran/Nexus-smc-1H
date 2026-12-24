@@ -121,6 +121,16 @@ class TelegramControllerTests(unittest.TestCase):
         post.assert_called_once()
         self.assertIn("نمودار درخواستی", post.call_args.kwargs["data"]["caption"])
 
+    def test_every_report_keeps_filter_button_and_buttons_for_named_assets(self):
+        from telegram_controller import _merge_report_controls
+        report = "BTC | طلا XAUT | PF_TESTUSD در گزارش"
+        markup = _merge_report_controls(report, include_menu=False, reply_markup=None)
+        callbacks = [button["callback_data"] for row in markup["inline_keyboard"] for button in row]
+        self.assertIn("engine2_filter_report", callbacks)
+        self.assertIn("asset_detail|PF_XBTUSD", callbacks)
+        self.assertIn("asset_detail|PF_XAUTUSD", callbacks)
+        self.assertIn("asset_detail|PF_TESTUSD", callbacks)
+
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         with patch("telegram_controller.GITHUB_TOKEN", ""):
             rows = keyboard()["inline_keyboard"]
