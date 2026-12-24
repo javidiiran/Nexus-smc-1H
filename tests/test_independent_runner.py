@@ -987,6 +987,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "asset_1h_rsi": {"status": "ok", "allowed": True, "value": 65.0, "signal": 50.0},
             "asset_1h_fatigue_guard": {"status": "healthy", "blocked": False},
             "asset_1h_fatigue_allowed": True,
+            "asset_gate": {"daily_trend_healthy": True, "rsi_1h": True, "fatigue_1h": True},
             "discovery_setup": {"timeframe": "1h", "continuation_structure": {
                 "qualified": True, "timeframe": "1h", "direction": "bullish",
             }, "zone": {
