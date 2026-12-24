@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 import requests
+import re
 
 from nexus.telegram_archive import archive_telegram_delivery
 from nexus.pipeline_store import save_json
@@ -196,27 +197,59 @@ def send_asset_chart_photos(
         send_report(title, include_menu=False, reply_markup=final_markup)
 
 
+def _report_asset_symbols(text: str) -> list[str]:
+    """Find every Kraken futures symbol named in a report, including BTC and gold aliases."""
+    symbols = re.findall(r"\\bPF_[A-Z0-9]{2,24}\\b", str(text or "").upper())
+    upper = str(text or "").upper()
+    if "BTC" in upper or "بیت‌کوین" in upper or "بیت کوین" in upper:
+        symbols.append("PF_XBTUSD")
+    if "XAUT" in upper or "GOLD" in upper or "طلا" in upper:
+        symbols.append("PF_XAUTUSD")
+    return list(dict.fromkeys(symbols))
+
+
+def _merge_report_controls(text: str, include_menu: bool,
+                           reply_markup: dict[str, Any] | None) -> dict[str, Any]:
+    """Keep the filter-report control available and add a detail button for every named asset."""
+    rows: list[list[dict[str, str]]] = []
+    for row in (reply_markup or {}).get("inline_keyboard", []):
+        rows.append([button for button in row if isinstance(button, dict)])
+    present = {button.get("callback_data") for row in rows for button in row}
+    for row in asset_buttons(_report_asset_symbols(text)).get("inline_keyboard", []):
+        callback = row[0].get("callback_data")
+        if callback not in present:
+            rows.append(row)
+            present.add(callback)
+    if include_menu:
+        for row in keyboard().get("inline_keyboard", []):
+            callback = row[0].get("callback_data") if row else None
+            if callback not in present:
+                rows.append(row)
+                present.add(callback)
+    elif "engine2_filter_report" not in present:
+        rows.append([{"text": "🔎 گزارش فیلترهای موتور دوم", "callback_data": "engine2_filter_report"}])
+    return {"inline_keyboard": rows}
+
+
 def send_report(text: str, include_menu: bool = True, reply_markup: dict[str, Any] | None = None) -> None:
-    """Send a complete report in Telegram-safe chunks, attaching controls to its final part."""
+    """Send a report with persistent filter access and a button for every named asset."""
     chunks = []
     remaining = text
     while len(remaining) > 3800:
-        split = remaining.rfind("\n\n", 0, 3800)
+        split = remaining.rfind("\\n\\n", 0, 3800)
         if split < 1000:
-            split = remaining.rfind("\n", 0, 3800)
+            split = remaining.rfind("\\n", 0, 3800)
         if split < 1:
             split = 3800
         chunks.append(remaining[:split])
         remaining = remaining[split:].lstrip()
     if remaining:
         chunks.append(remaining)
+    markup = _merge_report_controls(text, include_menu, reply_markup)
     for index, chunk in enumerate(chunks):
         payload = {"chat_id": CHAT_ID, "text": chunk, "disable_web_page_preview": True}
         if index == len(chunks) - 1:
-            if reply_markup is not None:
-                payload["reply_markup"] = reply_markup
-            elif include_menu:
-                payload["reply_markup"] = keyboard()
+            payload["reply_markup"] = markup
         telegram("sendMessage", payload)
 
 
