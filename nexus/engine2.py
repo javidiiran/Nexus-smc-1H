@@ -1,9 +1,11 @@
-"""NEXUS FUTURES Engine 2 — BTC permission and 4H-trend / 1H-pullback selection.
+"""NEXUS FUTURES Engine 2 — BTC-gated 1H pullback-continuation discovery.
 
-BTC permission and the three original asset gates remain intact. Candidates
-must also have a directional 4H trend and price within the 1H EMA20/EMA50
-pullback zone. SQZMOM and support/resistance boxes remain informational only.
-Trend-aligned daily directional top-10 movers receive first ranking priority.
+Asset admission requires a confirmed 1H pullback/base structure, a directional
+15m SQZMOM trigger, non-exhausted 1H fatigue, direction-aligned 1H RSI, and
+the existing daily/4H trend permissions. Support/resistance-box origin is not
+required. ADX/ER on 1D and 6H rank admitted assets only; directional daily
+top-10 movers receive first priority within the eligible pool. Up to 20
+candidates are handed to the integrated signal monitor for at most 60 minutes.
 """
 from __future__ import annotations
 
