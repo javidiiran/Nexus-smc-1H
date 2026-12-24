@@ -1011,10 +1011,9 @@ def _directional_adx_er_priority(asset: dict[str, Any], direction: str) -> dict[
     candles_6h = _six_hour_candles(candles_1h)
     frames, daily = asset.get("timeframes") or {}, asset.get("daily_trend") or {}
     h1 = frames.get("1h") or {}
-    d6, d1h = _e2_dmi_adx(candles_6h, 14), h1.get("dmi_adx14") or _e2_dmi_adx(candles_1h, 14)
-    closes_1h = [float(x["close"]) for x in candles_1h]
+    d6 = _e2_dmi_adx(candles_6h, 14)
     closes_6h = [float(x["close"]) for x in candles_6h]
-    er1, er6 = _e2_efficiency_ratio(closes_1h, 14), _e2_efficiency_ratio(closes_6h, 14)
+    er6 = _e2_efficiency_ratio(closes_6h, 14)
     erd = _number(daily.get("efficiency_ratio_14d"))
     if erd is None:
         erd = _number(daily.get("efficiency_ratio_7d"))
@@ -1038,15 +1037,13 @@ def _directional_adx_er_priority(asset: dict[str, Any], direction: str) -> dict[
     if daily_move is None:
         daily_move = _number(daily.get("return_5d_pct"))
     six_move = closes_6h[-1] - closes_6h[-15] if len(closes_6h) >= 15 else None
-    one_move = closes_1h[-1] - closes_1h[-15] if len(closes_1h) >= 15 else None
     profiles = {
         "1d": frame_score(daily.get("adx14"), daily.get("plus_di14"), daily.get("minus_di14"), erd, daily_move),
         "6h": frame_score(d6.get("adx"), d6.get("plus_di"), d6.get("minus_di"), er6, six_move),
-        "1h": frame_score(d1h.get("adx"), d1h.get("plus_di"), d1h.get("minus_di"), er1, one_move),
     }
-    score = 0.45 * profiles["1d"]["score"] + 0.35 * profiles["6h"]["score"] + 0.20 * profiles["1h"]["score"]
+    score = 0.60 * profiles["1d"]["score"] + 0.40 * profiles["6h"]["score"]
     return {
-        "score": round(score, 3), "weights": {"1d": 0.45, "6h": 0.35, "1h": 0.20},
+        "score": round(score, 3), "weights": {"1d": 0.60, "6h": 0.40},
         **profiles, "is_ranking_only": True, "mandatory_minimum": None,
     }
 
@@ -1456,6 +1453,7 @@ class TrendIntelligenceEngine:
                 gate_active and hourly_data_fresh and fifteen_data_fresh
                 and daily_trend_ok and trend_4h_ok
                 and continuation_setup.get("qualified") is True and sqzmom_ok
+                and asset_fatigue_ok and asset_rsi_ok
             )
             rejection_reasons = []
             if not gate_active:
@@ -1473,6 +1471,10 @@ class TrendIntelligenceEngine:
                     rejection_reasons.append(str(continuation_setup.get("reason") or "hourly_pullback_base_not_confirmed"))
                 if not sqzmom_ok:
                     rejection_reasons.append(str(sqzmom_trigger.get("reason") or "15m_directional_trigger_not_confirmed"))
+                if not asset_fatigue_ok:
+                    rejection_reasons.append("asset_hourly_fatigue_blocked_or_unknown")
+                if not asset_rsi_ok:
+                    rejection_reasons.append("asset_hourly_rsi_signal_misaligned_or_unknown")
             symbol = str(asset.get("symbol") or key).upper()
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
@@ -1616,6 +1618,7 @@ class TrendIntelligenceEngine:
         selected = sorted(
             eligible,
             key=lambda item: (
+                int(bool(item.get("daily_top_10_priority"))),
                 float((item.get("opportunity") or {}).get("adx_er_priority_score") or 0.0),
                 float(item.get("score") or 0.0),
                 float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
@@ -1655,18 +1658,18 @@ class TrendIntelligenceEngine:
                     "ADX/ER on 1D, 6H and 1H are ranking-only; no minimum threshold",
                 ],
                 "primary_selection_trigger": "1h pullback-base continuation structure plus direction-aligned 15m SQZMOM turn; 15m/5m MACD slope sequence remains the entry confirmation",
-                "asset_hourly_rsi_rule": "informational_only_not_an_admission_gate",
-                "asset_hourly_fatigue_rule": "final_signal_guard_only_not_an_admission_gate",
+                "asset_hourly_rsi_rule": "mandatory_admission_gate; BUY RSI above signal, SELL RSI below signal",
+                "asset_hourly_fatigue_rule": "mandatory_admission_gate; hourly fatigue must be known and not blocked",
                 "asset_smc_alignment_rule": "Asset 15m/30m SMC breakouts are diagnostics only and are not asset-admission gates.",
                 "candidate_retention": "Retain only while the current structural setup remains qualified and for at most 60 minutes from first selection; remove immediately on structural invalidation or BTC window closure.",
-                "ranking_priority": ["directional_adx_er_1d_6h_1h_score_descending", "12h_forward_opportunity_score_descending", "remaining_structural_room", "liquidity"],
+                "ranking_priority": ["daily_directional_top_10_first_after_all_admission_gates", "directional_adx_er_1d_6h_score_descending", "12h_forward_opportunity_score_descending", "remaining_structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
                 "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
                                   "minimum_potential_reward_risk": 1.0,
                                   "role": "ranking_diagnostic_only_not_an_admission_gate"},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "BTC market permission is unchanged. Asset admission requires the 1H pullback/base/initial continuation pattern and the aligned 15m SQZMOM trigger. ADX/ER across 1D, 6H and 1H rank candidates only and never reject them; each selected candidate has a 60-minute signal window.",
+                "note": "BTC market permission is unchanged. Asset admission requires the 1H pullback/base/continuation pattern, aligned 15m SQZMOM, non-blocked known 1H fatigue and direction-aligned 1H RSI. Daily directional top-10 status is a ranking priority only after all mandatory gates; ADX/ER on 1D and 6H rank candidates only and never reject them. No support/resistance-origin trigger is required; each selected candidate has a 60-minute signal window.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -1681,13 +1684,15 @@ class TrendIntelligenceEngine:
                 "trend_4h_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("trend_4h_aligned")),
                 "daily_trend_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("daily_trend_aligned")),
                 "trend_1h_aligned_count": sum(1 for x in evaluations if (x.get("asset_1h_trend") or {}).get("allowed")),
+                "asset_hourly_fatigue_passed_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("fatigue_1h")),
+                "asset_hourly_rsi_passed_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("rsi_1h")),
                 "support_resistance_box_1h_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("support_resistance_box_1h")),
                 "trend_and_daily_top_10_count": sum(1 for x in eligible if x.get("trend_and_daily_top_10_priority")),
                 "selection_cap": MAX_CANDIDATES,
             },
             "selected_top_10": selected, "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine2_signal": {
-                "instruction": "There is no standalone Engine 3 process: Engine 2 continuously monitors its canonical ten-asset list. Each candidate passes daily/4H/1H trend alignment, 1H RSI, 1H fatigue and its original 1H support/resistance box. Candidates persist without a time expiry while these conditions and the original box remain valid. Daily and six-hour directional momentum feed ranking; positive daily top-10 status is a purple marker. Entry is a 15m MACD slope trigger followed by 5m MACD slope confirmation.",
+                "instruction": "There is no standalone Engine 3 process: Engine 2 continuously monitors its canonical twenty-asset list. Each candidate passes the 1H pullback/higher-low or lower-high continuation structure, 15m SQZMOM trigger, mandatory direction-aligned 1H RSI and non-blocked 1H fatigue, plus the daily/4H direction gates. No support/resistance-box origin is required. Daily directional top-10 candidates are ranked first among assets that passed every mandatory gate; ADX/ER 1D and 6H are ranking-only. Each candidate has a maximum 60-minute signal window. Entry is a 15m MACD slope trigger followed by 5m MACD slope confirmation.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
