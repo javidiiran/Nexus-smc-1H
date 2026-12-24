@@ -107,7 +107,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
              patch("nexus.engine2._sqzmom_reversal_trigger", return_value={
                  "qualified": True, "direction": direction, "timeframe": "15m",
                  "event_id": "sqzmom15:test-pivot", "pivot_candle_time": 123,
-                 "shape": "V_trough_below_zero" if direction == "bullish" else "inverted_V_peak_above_zero",
+                 "shape": "V_trough" if direction == "bullish" else "inverted_V_peak",
              }), \
              patch("nexus.engine2._rsi_signal_pair", return_value=rsi), \
              patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue), \
@@ -208,7 +208,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         gate = result["selected_top_20"][0]["asset_gate"]
         self.assertEqual(set(gate), {
             "sqzmom_reversal_15m", "rsi_1h", "fatigue_1h",
-            "smc_breaks_15m_30m_aligned", "passed",
+            "smc_break_15m_aligned", "passed",
         })
 
     def test_asset_1h_trend_is_informational_not_a_fifth_admission_gate(self):
@@ -292,6 +292,22 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(trigger["shape"], "inverted_V_peak_above_zero")
         self.assertGreater(trigger["pivot_value"], 0)
 
+    def test_sqzmom_buy_v_above_zero_is_accepted(self):
+        candles = quarter_hour_candles()
+        histogram = [1.0, 2.0, 3.0, 2.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
+            trigger = _sqzmom_reversal_trigger(candles, "bullish")
+        self.assertTrue(trigger["qualified"])
+        self.assertEqual(trigger["shape"], "V_trough")
+
+    def test_sqzmom_sell_inverted_v_below_zero_is_accepted(self):
+        candles = quarter_hour_candles()
+        histogram = [-1.0, -2.0, -3.0, -2.0, -1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0]
+        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
+            trigger = _sqzmom_reversal_trigger(candles, "bearish")
+        self.assertTrue(trigger["qualified"])
+        self.assertEqual(trigger["shape"], "inverted_V_peak")
+
     def test_sqzmom_pivot_older_than_five_closed_bars_is_rejected(self):
         candles = quarter_hour_candles()
         histogram = [3.0, 2.0, 1.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
@@ -374,13 +390,14 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             closed = TrendIntelligenceEngine._btc_gate(data)
         self.assertFalse(closed["active"])
 
-    def test_candidate_requires_latest_15m_and_30m_breakouts_aligned(self):
+    def test_candidate_does_not_require_30m_asset_smc_alignment(self):
         data = context("bullish", {"PF_MISALIGNED_30M": asset("PF_MISALIGNED_30M")})
         data["assets"]["PF_MISALIGNED_30M"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_latest_15m_30m_smc_breaks_missing_or_misaligned",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        evaluation = result["all_asset_evaluations"][0]
+        self.assertTrue(evaluation["asset_gate"]["smc_break_15m_aligned"])
+        self.assertNotIn("asset_latest_15m_smc_break_missing_or_misaligned",
+                         evaluation["rejection_reasons"])
 
     def test_candidate_requires_latest_15m_breakout_aligned_even_if_recent_trigger_passes(self):
         data = context("bullish", {"PF_MISALIGNED_15M": asset("PF_MISALIGNED_15M")})
