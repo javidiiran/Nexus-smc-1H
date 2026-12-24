@@ -10,8 +10,12 @@ FIXED_EVENT_TIME_MS = int(datetime.now(timezone.utc).timestamp() * 1000) // 900_
 
 def candidate(symbol="PF_TESTUSD", direction="bullish", event_id="evt-1"):
     return {
-        "symbol": symbol, "direction": direction, "score": 5.0,
+        "symbol": symbol, "source_key": symbol, "direction": direction, "score": 5.0,
         "eligible": True, "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
+        "discovery_setup": {"trigger_15m": {
+            "qualified": True, "direction": direction, "event_id": f"sqzmom15:{event_id}",
+            "pivot_candle_time": FIXED_EVENT_TIME_MS,
+        }},
         "swing_setup": {
             "qualified": True, "timeframe": "15m",
             "location": "15m_support" if direction == "bullish" else "15m_resistance",
@@ -92,7 +96,7 @@ class EngineHandoffTests(unittest.TestCase):
             runner.run_engine2_cycle("token", "owner/repo")
         return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
 
-    def test_runner_passes_candidates_selected_by_15m_level_boxes(self):
+    def test_runner_passes_candidates_selected_by_sqzmom_and_other_asset_gates(self):
         item = candidate()
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": [item], "eligible_count": 1, "universe_count": 1}
@@ -103,7 +107,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["resolved_blocks"], {})
         self.assertEqual(document["btc_gate"]["timeframe"], "30m")
 
-    def test_runner_hands_off_up_to_twenty_level_box_candidates(self):
+    def test_runner_hands_off_up_to_twenty_sqzmom_candidates(self):
         items = [candidate(f"PF_{i:02d}", "bullish", f"evt-{i}") for i in range(25)]
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": items, "eligible_count": 25, "universe_count": 25}
@@ -111,7 +115,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(len(document["active_candidates"]), 20)
         self.assertEqual(document["selected_count"], 20)
 
-    def test_candidate_id_is_stable_for_the_same_level_box(self):
+    def test_candidate_id_is_stable_for_the_same_sqzmom_event(self):
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": [candidate()], "eligible_count": 1, "universe_count": 1}
         first = self._run_engine2(raw)
