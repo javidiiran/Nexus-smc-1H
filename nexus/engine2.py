@@ -161,7 +161,7 @@ def _classify_level_position(
     candles: list[dict[str, Any]], price: float, direction: str,
     zone_low: float, zone_high: float, atr: float,
 ) -> dict[str, Any]:
-    """Require price to remain inside the permitted 1H support/resistance box."""
+    """Require price to remain inside the permitted timeframe-specific support/resistance box."""
     if direction not in ("bullish", "bearish") or atr <= 0 or zone_high <= zone_low:
         return {"eligible": False, "state": "unknown", "reason": "invalid_level_geometry"}
     if direction == "bullish" and price < zone_low:
@@ -219,7 +219,7 @@ def _classify_level_position(
         (counter_move_atr >= MAX_COUNTER_MOVE_ATR and not last_directional)
     ))
     if outside_favorable_edge:
-        state, reason, eligible = "outside_allowed_level_box", "price_outside_1h_level_zone", False
+        state, reason, eligible = "outside_allowed_level_box", "price_outside_allowed_level_box", False
     elif counter_correction:
         state, reason, eligible = "counter_correction", "directional_departure_already_correcting", False
     elif moving_toward:
@@ -540,6 +540,9 @@ def _quarter_hour_swing_zone(asset: dict[str, Any], direction: str) -> dict[str,
     if direction not in ("bullish", "bearish"):
         return {"qualified": False, "reason": "direction_unavailable"}
     candles = _quarter_hour_candles(asset)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    if not _quarter_hour_candles_fresh(candles, now_ms):
+        return {"qualified": False, "reason": "15m_candles_stale_or_missing"}
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     if len(candles) < 80 or price is None or price <= 0:
         return {"qualified": False, "reason": "insufficient_closed_15m_ohlcv"}
@@ -1144,8 +1147,11 @@ class TrendIntelligenceEngine:
             candles_1h = _hourly_candles(asset)
             now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
             hourly_data_fresh = _hourly_candles_fresh(candles_1h, now_ms)
-            zone = _quarter_hour_swing_zone(asset, direction) if gate_active else {
-                "qualified": False, "reason": "btc_market_window_closed"
+            candles_15m = _quarter_hour_candles(asset)
+            fifteen_data_fresh = _quarter_hour_candles_fresh(candles_15m, now_ms)
+            zone = _quarter_hour_swing_zone(asset, direction) if gate_active and fifteen_data_fresh else {
+                "qualified": False,
+                "reason": "btc_market_window_closed" if not gate_active else "15m_candles_stale_or_missing",
             }
             hourly_state = (asset.get("timeframes") or {}).get("1h") or {}
             trend_1h = hourly_state.get("direction")
@@ -1155,7 +1161,7 @@ class TrendIntelligenceEngine:
             smc_15m = asset.get("smc_15m_breakout") or {}
             smc_15m_event = smc_15m.get("event") or {}
             trigger_15m_ok = bool(
-                gate_active and smc_15m.get("status") == "ok"
+                gate_active and fifteen_data_fresh and smc_15m.get("status") == "ok"
                 and str(smc_15m_event.get("direction") or "").lower() == direction
             )
             asset_fatigue = evaluate_hourly_fatigue(candles_1h, direction) if hourly_data_fresh else {
