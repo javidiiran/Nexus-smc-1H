@@ -658,24 +658,11 @@ def _dispatch_engine2_refill(
             and run.get("status") in ("queued", "pending", "in_progress")
         ]
         if active_runs:
-            # A queued consumer will load the newest snapshot when it starts.
-            if any(run.get("status") in ("queued", "pending") for run in active_runs):
-                print("engine1: an Engine 2 pass is already queued and will consume the newest snapshot.", flush=True)
-                return True
-            source_at = parse_time(source_generated_at)
-            started_times = [
-                parse_time(run.get("run_started_at") or run.get("created_at"))
-                for run in active_runs
-            ]
-            started_times = [stamp for stamp in started_times if stamp is not None]
-            newest_started = max(started_times) if started_times else None
-            if source_at is None or newest_started is None or newest_started >= source_at:
-                print("engine1: an Engine 2 pass started after the current snapshot and will consume it.", flush=True)
-                return True
-            # The active pass started before this Engine 1 publication and may
-            # already have loaded the previous package. Queue one follow-up pass;
-            # the workflow concurrency group keeps this to a single pending run.
-            print("engine1: queueing one Engine 2 follow-up for the newer Engine 1 snapshot.", flush=True)
+            # Engine 2 is a persistent monitor: its 30-second loop reloads the
+            # latest Engine 1 snapshot itself. Do not queue a second long-lived
+            # runner for each publication while one is already active.
+            print("engine1: an Engine 2 monitor is already active and will consume the newest snapshot.", flush=True)
+            return True
     except requests.RequestException as exc:
         print(
             f"engine1: could not verify Engine 2 monitor state; attempting dispatch: "
