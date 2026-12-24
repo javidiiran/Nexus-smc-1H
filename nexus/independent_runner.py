@@ -1200,6 +1200,7 @@ def _merge_level_box_candidate_retention(
     daily_top_keys = {row[0] for row in daily_rows[:10]}
     daily_top_symbols = {row[1] for row in daily_rows[:10]}
     pool: dict[str, dict[str, Any]] = {}
+    previous_by_symbol: dict[str, dict[str, Any]] = {}
 
     def trigger_id(item: dict[str, Any]) -> str:
         setup = item.get("discovery_setup") or {}
@@ -1224,13 +1225,17 @@ def _merge_level_box_candidate_retention(
         if not isinstance(old, dict):
             continue
         symbol = str(old.get("symbol") or "").upper()
-        if (not symbol or str(old.get("direction") or "").lower() != direction
-                or expiry_ms(old) <= now_ms):
+        if not symbol or str(old.get("direction") or "").lower() != direction:
+            continue
+        previous_by_symbol[symbol] = old
+        if expiry_ms(old) <= now_ms:
             continue
         item = dict(old)
         item["selection_expires_at_ms"] = expiry_ms(old)
         item["retained"] = True
         item["selection_origin"] = "persistent_incumbent"
+        source_key = str(item.get("source_key") or symbol)
+        item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
         pool[symbol] = item
 
     # A different confirmed SQZMOM pivot is a genuinely new selection and resets the hour.
@@ -1243,8 +1248,11 @@ def _merge_level_box_candidate_retention(
         event_id = trigger_id(fresh)
         if not event_id:
             continue
-        prior = pool.get(symbol)
-        if prior and trigger_id(prior) == event_id and expiry_ms(prior) > now_ms:
+        prior = pool.get(symbol) or previous_by_symbol.get(symbol)
+        if prior and trigger_id(prior) == event_id:
+            # The same pivot may refresh its metadata, but it cannot restart an expired hour.
+            if expiry_ms(prior) <= now_ms:
+                continue
             item = dict(fresh)
             item["selected_at"] = prior.get("selected_at") or now_iso
             item["selection_expires_at_ms"] = expiry_ms(prior)
