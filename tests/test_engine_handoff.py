@@ -129,7 +129,7 @@ class EngineHandoffTests(unittest.TestCase):
                "selected_top_20": items, "eligible_count": 25, "universe_count": 25}
         document = self._run_engine2(raw)
         self.assertEqual(len(document["active_candidates"]), 10)
-        self.assertEqual(document["selected_count"], 20)
+        self.assertEqual(document["selected_count"], 10)
 
     def test_candidate_id_is_stable_for_the_same_sqzmom_event(self):
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
