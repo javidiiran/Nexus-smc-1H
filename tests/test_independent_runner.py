@@ -409,6 +409,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         ])
         hourly_patcher.start()
         self.addCleanup(hourly_patcher.stop)
+        trend_patcher = patch("nexus.independent_runner._hourly_trend_direction", return_value="bullish")
+        trend_patcher.start()
+        self.addCleanup(trend_patcher.stop)
         freshness_patcher = patch("nexus.independent_runner._hourly_candles_fresh", return_value=True)
         freshness_patcher.start()
         self.addCleanup(freshness_patcher.stop)
@@ -1645,7 +1648,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIsNone(_candidate_swing_box_status(candidate, None))
         self.assertIsNone(_candidate_swing_box_status({"swing_setup": {
             "pivot_timeframe": "15m",
-            "price_box_atr_timeframe": "15m",
+            "price_box_atr_timeframe": "1h",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}, 100.0))
 
@@ -2543,8 +2546,15 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "selected_top_20": [candidate],
             "active_candidates": [candidate],
         }
+        candles15 = [
+            {"time": now_ms - (100 - i) * 15 * 60_000, "open": 100.0,
+             "high": 100.3, "low": 99.8, "close": 100.0 + i * 0.001,
+             "volume": 1000.0}
+            for i in range(100)
+        ]
         market = MagicMock()
         market.get_many_1h.return_value = ({symbol: candles}, [])
+        market.get_many_15m.return_value = ({symbol: candles15}, [])
         live = {"allowed": True, "btc_direction": "bullish"}
         with patch.object(runner, "load_json", return_value=(document, None)) as load, \
              patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
@@ -2560,6 +2570,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
         load.assert_called_once_with(runner.ENGINE2_PATH, "token", "owner/repo", default={})
         market.get_many_1h.assert_called_once_with([symbol], lookback_hours=240)
+        market.get_many_15m.assert_called_once_with([symbol], lookback_hours=72)
         updated = save.call_args.args[1]
         self.assertEqual(len(updated["selected_top_20"]), 1)
         self.assertEqual(updated["selected_top_20"][0]["last_price"], 100.1)
