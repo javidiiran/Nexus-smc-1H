@@ -1,7 +1,8 @@
-"""NEXUS FUTURES Engine 2 — BTC 30m permission and 1H support/resistance selection.
+"""NEXUS FUTURES Engine 2 — BTC 30m permission and 15m S/R + trigger selection.
 
-The original three-condition BTC market window is unchanged. Asset admission
-uses its own 1H support/resistance box, 1H RSI/SMA9 alignment and 1H fatigue.
+The BTC three-condition window is unchanged. Asset admission uses a 15m
+support/resistance box and confirmed 15m SMC trigger, with 1H trend, RSI and
+fatigue confirmation retained.
 """
 from __future__ import annotations
 
@@ -16,7 +17,9 @@ from .engine1 import _rsi_signal_pair
 SCHEMA_VERSION = "nexus.engine2.smc-selection.v8"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
+FIFTEEN_MINUTES_MS = 15 * 60_000
 MAX_HOURLY_CANDLE_AGE_MS = 3 * ONE_HOUR_MS
+MAX_15M_CANDLE_AGE_MS = 3 * FIFTEEN_MINUTES_MS
 
 
 def _number(value: Any) -> float | None:
@@ -71,6 +74,66 @@ def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
         contiguous.append(row)
     return list(reversed(contiguous))
 
+
+
+def _quarter_hour_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
+    """Validated, deduplicated and contiguous closed 15m OHLCV supplied by Engine 1."""
+    raw = asset.get("discovery_15m_candles")
+    if not isinstance(raw, list):
+        return []
+    rows = []
+    for item in raw[-480:]:
+        if not isinstance(item, dict):
+            continue
+        row = {key: _number(item.get(key)) for key in
+               ("time", "open", "high", "low", "close", "volume")}
+        if any(row[key] is None for key in ("time", "open", "high", "low", "close")):
+            continue
+        if row["high"] < max(row["open"], row["close"], row["low"]):
+            continue
+        if row["low"] > min(row["open"], row["close"], row["high"]):
+            continue
+        row["time"] = int(row["time"])
+        row["volume"] = max(0.0, row["volume"] or 0.0)
+        rows.append(row)
+    unique = {row["time"]: row for row in rows}
+    ordered = [unique[key] for key in sorted(unique)][-480:]
+    if not ordered:
+        return []
+    contiguous = [ordered[-1]]
+    for row in reversed(ordered[:-1]):
+        if contiguous[-1]["time"] - row["time"] != FIFTEEN_MINUTES_MS:
+            break
+        contiguous.append(row)
+    return list(reversed(contiguous))
+
+
+def _quarter_hour_candles_fresh(candles: list[dict[str, Any]], now_ms: int) -> bool:
+    """Reject missing, future-dated or stale 15m data; allow at most three closed bars of age."""
+    if not candles:
+        return False
+    try:
+        age_ms = now_ms - int(candles[-1].get("time") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return -2 * 60 * 1000 <= age_ms <= MAX_15M_CANDLE_AGE_MS
+
+
+def _hourly_trend_direction(candles: list[dict[str, Any]]) -> str:
+    """Match Engine 1's 1H direction rule: EMA20/EMA50 alignment plus six-bar slope."""
+    closes = [_number(row.get("close")) for row in candles if isinstance(row, dict)]
+    if len(closes) < 55 or any(value is None for value in closes):
+        return "unknown"
+    values = [float(value) for value in closes]
+    ema20, ema50 = _ema(values, 20), _ema(values, 50)
+    if not ema20 or not ema50:
+        return "unknown"
+    momentum_6 = (values[-1] / values[-7] - 1.0) if values[-7] else 0.0
+    if ema20[-1] > ema50[-1] and momentum_6 > 0:
+        return "bullish"
+    if ema20[-1] < ema50[-1] and momentum_6 < 0:
+        return "bearish"
+    return "neutral"
 
 def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
     return max(low, min(high, value))
@@ -471,6 +534,173 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 
 
 
+
+def _quarter_hour_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
+    """Discover valid 15m support/resistance boxes; price must currently be inside the box."""
+    if direction not in ("bullish", "bearish"):
+        return {"qualified": False, "reason": "btc_15m_direction_unavailable"}
+    candles = _quarter_hour_candles(asset)
+    price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
+    if len(candles) < 80 or price is None or price <= 0:
+        return {"qualified": False, "reason": "insufficient_closed_15m_ohlcv"}
+    atr = _e2_atr(candles, 14)
+    if atr is None or atr <= 0:
+        return {"qualified": False, "reason": "15m_atr_unavailable"}
+
+    window = candles[-168:]
+    side = "low" if direction == "bullish" else "high"
+    profile = _approx_volume_profile(window)
+    # Collect repeated tests of price areas. This is deliberately not a pivot
+    # detector: no left/right-bar confirmation or delayed pivot admission.
+    observations = []
+    for i, bar in enumerate(window):
+        level = bar["low"] if side == "low" else bar["high"]
+        observations.append({"index": i, "price": level})
+    observations.sort(key=lambda x: x["price"])
+
+    clusters = []
+    for point in observations:
+        target = next((item for item in clusters
+                       if abs(item["mean"] - point["price"]) <= 0.45 * atr), None)
+        if target is None:
+            target = {"points": [], "mean": point["price"]}
+            clusters.append(target)
+        target["points"].append(point)
+    for cluster in clusters:
+        chronological = sorted(cluster["points"], key=lambda x: x["index"])
+        independent = []
+        for point in chronological:
+            if independent and point["index"] - independent[-1]["index"] < 4:
+                # Keep the most extreme price from one continuous visit.
+                old = independent[-1]
+                if ((side == "low" and point["price"] < old["price"]) or
+                        (side == "high" and point["price"] > old["price"])):
+                    independent[-1] = point
+            else:
+                independent.append(point)
+        cluster["points"] = independent
+        cluster["mean"] = (sum(x["price"] for x in independent) / len(independent)
+                           if independent else 0.0)
+
+    candidates = []
+    rejected_position_reasons = []
+    for cluster in clusters:
+        points = sorted(cluster["points"], key=lambda x: x["index"])
+        if not points:
+            continue
+        level = cluster["mean"]
+        age = len(window) - 1 - points[-1]["index"]
+        if age > 120:
+            continue
+        inward_width = max(0.45 * atr, min(0.85 * atr, 0.0075 * price))
+        outward_buffer = 0.12 * atr
+        if side == "low":
+            low_box, high_box = level - outward_buffer, level + inward_width
+            invalidated = any(x["close"] < low_box - 0.20 * atr
+                              for x in window[points[-1]["index"] + 1:])
+            location = "15m_support"
+        else:
+            low_box, high_box = level - inward_width, level + outward_buffer
+            invalidated = any(x["close"] > high_box + 0.20 * atr
+                              for x in window[points[-1]["index"] + 1:])
+            location = "15m_resistance"
+        if invalidated:
+            continue
+
+        reactions = []
+        for point in points:
+            future = window[point["index"] + 1:min(len(window), point["index"] + 9)]
+            if not future:
+                continue
+            reaction = ((max(x["high"] for x in future) - point["price"]) / atr
+                        if side == "low" else
+                        (point["price"] - min(x["low"] for x in future)) / atr)
+            reactions.append(max(0.0, reaction))
+        avg_reaction = sum(reactions) / len(reactions) if reactions else 0.0
+        touch_score = 18.0 * _clamp(len(points) / 4.0)
+        reaction_score = 14.0 * _clamp(avg_reaction / 1.8)
+        freshness_score = 10.0 * _clamp(1.0 - age / 120.0)
+        profile_prices = ([profile["poc"]] if profile.get("poc") is not None else []) + profile.get("hvn", [])
+        profile_distance = min((abs(level - value) / atr for value in profile_prices), default=None)
+        volume_score = 14.0 * _clamp(1.0 - profile_distance / 0.9) if profile_distance is not None else 0.0
+
+        displacement = 0.0
+        for j in range(max(0, points[-1]["index"] - 16), min(len(window) - 2, points[-1]["index"] + 1)):
+            base = window[j]
+            follow = window[j + 1:j + 4]
+            if not follow:
+                continue
+            impulse = ((max(x["close"] for x in follow) - base["high"]) / atr
+                       if side == "low" else
+                       (base["low"] - min(x["close"] for x in follow)) / atr)
+            displacement = max(displacement, impulse)
+        displacement_score = 12.0 * _clamp(displacement / 1.5)
+
+        anchor_rows = window[points[-1]["index"]:]
+        v_sum = sum(x.get("volume") or 0.0 for x in anchor_rows)
+        avwap = (sum(((x["high"] + x["low"] + x["close"]) / 3) * (x.get("volume") or 0.0)
+                     for x in anchor_rows) / v_sum) if v_sum > 0 else None
+        avwap_dist = abs(level - avwap) / atr if avwap is not None else None
+        vwap_score = 7.0 * _clamp(1.0 - avwap_dist) if avwap_dist is not None else 0.0
+        fib_segment = window[max(0, points[-1]["index"] - 72):points[-1]["index"] + 1]
+        fib = None
+        if fib_segment:
+            if side == "low":
+                hi = max(x["high"] for x in fib_segment)
+                fib = hi - 0.618 * (hi - level)
+            else:
+                lo = min(x["low"] for x in fib_segment)
+                fib = lo + 0.618 * (level - lo)
+        fib_dist = abs(level - fib) / atr if fib is not None else None
+        fib_score = 7.0 * _clamp(1.0 - fib_dist / 0.9) if fib_dist is not None else 0.0
+
+        # Hard admission rule: the current price must be inside this exact support/resistance box.
+        position = _classify_level_position(candles, price, direction, low_box, high_box, atr)
+        if not position.get("eligible"):
+            rejected_position_reasons.append(position.get("reason") or "invalid_level_position")
+            continue
+        distance = position.get("distance_atr", 0.0)
+        proximity_score = float(position.get("proximity_score") or 0.0)
+        structural_score = (touch_score + reaction_score + freshness_score +
+                            volume_score + displacement_score + vwap_score + fib_score)
+        score = min(100.0, structural_score + proximity_score)
+        if score < 18.0:
+            continue
+
+        candidates.append({
+            "qualified": True, "timeframe": "15m", "location": location,
+            "zone_low": low_box, "zone_high": high_box, "box_center": (low_box + high_box) / 2.0,
+            "level": level,
+            "pivot_price": None, "pivot_type": None, "pivot_shape": "price_interaction_cluster",
+            "age_bars": age, "age_minutes": age * 60, "distance_atr": distance,
+            "atr": atr, "price": price, "center_distance_atr": position.get("center_distance_atr"),
+            "signed_center_distance_atr": position.get("signed_center_distance_atr"),
+            "touch_count": len(points),
+            "average_rejection_atr": avg_reaction, "zone_score": round(score, 2),
+            "zone_strength": round(structural_score, 2),
+            "selection_score": round(score + 5 * _clamp(1 - age / 120), 3),
+            "last_pivot_index": None, "supply_demand_zone": None,
+            "market_indicators": {
+                "approx_volume_profile_poc": profile.get("poc"),
+                "approx_volume_profile_hvn": profile.get("hvn", []),
+                "zone_to_volume_profile_atr": profile_distance,
+                "anchored_vwap": avwap, "zone_to_anchored_vwap_atr": avwap_dist,
+                "fibonacci_0_618": fib, "zone_to_fibonacci_atr": fib_dist,
+                "displacement_atr": displacement,
+                "independent_price_tests": len(points), "lookback_15m_candles": len(window),
+                "pivot_confirmation": "deferred_to_engine3",
+            },
+            "price_position": position.get("state"),
+            "level_position": position,
+            "reason": position.get("reason"),
+        })
+    if not candidates:
+        reason = rejected_position_reasons[0] if rejected_position_reasons else "no_structural_15m_price_area"
+        return {"qualified": False, "reason": reason}
+    return max(candidates, key=lambda x: x["selection_score"])
+
+
+
 def _e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str, float | None]:
     if len(candles) < period * 2 + 1:
         return {"plus_di": None, "minus_di": None, "adx": None}
@@ -842,7 +1072,7 @@ def _nexus_12h_opportunity_score(
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: unchanged BTC permission window and 1H support/resistance asset selection."""
+    """Engine 2: unchanged BTC permission window; 15m box/trigger with 1H confirmation."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -914,9 +1144,20 @@ class TrendIntelligenceEngine:
             candles_1h = _hourly_candles(asset)
             now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
             hourly_data_fresh = _hourly_candles_fresh(candles_1h, now_ms)
-            zone = _hourly_swing_zone(asset, direction) if gate_active else {
+            zone = _quarter_hour_swing_zone(asset, direction) if gate_active else {
                 "qualified": False, "reason": "btc_market_window_closed"
             }
+            trend_1h = ((asset.get("timeframes") or {}).get("1h") or {}).get("direction")
+            trend_1h_ok = bool(
+                gate_active and (asset.get("timeframes") or {}).get("1h", {}).get("status") == "ok"
+                and trend_1h == direction
+            )
+            smc_15m = asset.get("smc_15m_breakout") or {}
+            smc_15m_event = smc_15m.get("event") or {}
+            trigger_15m_ok = bool(
+                gate_active and smc_15m.get("status") == "ok"
+                and str(smc_15m_event.get("direction") or "").lower() == direction
+            )
             asset_fatigue = evaluate_hourly_fatigue(candles_1h, direction) if hourly_data_fresh else {
                 "status": "unknown", "blocked": False, "reason": "stale_or_missing_1h_candles"
             }
@@ -935,14 +1176,20 @@ class TrendIntelligenceEngine:
             )
             zone_ok = bool(gate_active and zone.get("qualified") is True
                            and zone.get("level_position", {}).get("eligible") is True)
-            is_eligible = bool(zone_ok and asset_rsi_ok and asset_fatigue_ok)
+            is_eligible = bool(
+                zone_ok and trigger_15m_ok and trend_1h_ok and asset_rsi_ok and asset_fatigue_ok
+            )
 
             rejection_reasons = []
             if not gate_active:
                 rejection_reasons.append("btc_30m_smc_gate_closed")
             else:
                 if not zone_ok:
-                    rejection_reasons.append(zone.get("reason") or "outside_or_missing_1h_support_resistance_box")
+                    rejection_reasons.append(zone.get("reason") or "outside_or_missing_15m_support_resistance_box")
+                if not trigger_15m_ok:
+                    rejection_reasons.append("asset_15m_smc_trigger_missing_or_misaligned")
+                if not trend_1h_ok:
+                    rejection_reasons.append("asset_1h_trend_misaligned_or_unknown")
                 if not asset_rsi_ok:
                     rejection_reasons.append("asset_hourly_rsi_signal_misaligned_or_unknown")
                 if not asset_fatigue_ok:
@@ -954,8 +1201,8 @@ class TrendIntelligenceEngine:
             six_hour = _number(momentum.get("6bar"))
             price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
             swing_setup = {
-                "qualified": zone_ok, "timeframe": "1h",
-                "pivot_timeframe": "engine3", "price_box_atr_timeframe": "1h",
+                "qualified": zone_ok, "timeframe": "15m",
+                "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
                 "location": zone.get("location"),
                 "allowed_price_box_low": zone.get("zone_low"),
                 "allowed_price_box_high": zone.get("zone_high"),
@@ -969,7 +1216,7 @@ class TrendIntelligenceEngine:
                 "level_position": zone.get("level_position") or {},
                 "price_position": zone.get("price_position"),
                 "max_favorable_extension_atr": 0.0,
-                "price_box_rule": "current_price_must_remain_inside_immutable_1h_support_or_resistance_box",
+                "price_box_rule": "current_price_must_remain_inside_immutable_15m_support_or_resistance_box",
             }
             item = {
                 "symbol": symbol, "source_key": str(key),
@@ -977,7 +1224,8 @@ class TrendIntelligenceEngine:
                 "eligible": is_eligible,
                 "evaluation_status": "scored" if gate_active else "not_scored",
                 "rejection_reasons": rejection_reasons,
-                "discovery_setup": {"timeframe": "1h", "zone": zone,
+                "discovery_setup": {"timeframe": "15m", "zone": zone,
+                                    "trigger_15m": smc_15m_event,
                                     "entry_timeframe_owner": "engine3"},
                 "swing_setup": swing_setup,
                 "asset_1h_rsi": {
@@ -986,9 +1234,15 @@ class TrendIntelligenceEngine:
                     "signal": round(asset_rsi_signal, 4) if asset_rsi_signal is not None else None,
                     "allowed": asset_rsi_ok, "timeframe": "1h",
                 },
+                "asset_1h_trend": {"status": "ok" if trend_1h in ("bullish", "bearish") else "unknown",
+                                   "direction": trend_1h, "allowed": trend_1h_ok, "timeframe": "1h"},
+                "asset_15m_smc_trigger": {"status": smc_15m.get("status"),
+                                          "event": smc_15m_event, "allowed": trigger_15m_ok,
+                                          "timeframe": "15m"},
                 "asset_1h_fatigue_guard": asset_fatigue,
                 "asset_1h_fatigue_allowed": asset_fatigue_ok,
-                "asset_gate": {"support_resistance_1h": zone_ok, "rsi_1h": asset_rsi_ok,
+                "asset_gate": {"support_resistance_15m": zone_ok, "smc_trigger_15m": trigger_15m_ok,
+                               "trend_1h": trend_1h_ok, "rsi_1h": asset_rsi_ok,
                                "fatigue_1h": asset_fatigue_ok,
                                "hourly_data_fresh": hourly_data_fresh, "passed": is_eligible},
                 "daily_return_24h_pct": daily, "change_6h_pct": six_hour,
@@ -1051,7 +1305,7 @@ class TrendIntelligenceEngine:
         }
         return {
             "schema_version": SCHEMA_VERSION,
-            "engine": "scanner1_btc_30m_permission_1h_support_resistance_selector",
+            "engine": "scanner1_btc_30m_permission_15m_box_trigger_1h_confirmation_selector",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": gate,
@@ -1062,11 +1316,13 @@ class TrendIntelligenceEngine:
                 "policy": "The original BTC 30m SMC breakout, BTC 1H fatigue and BTC 1H RSI/SMA9 three-condition window is unchanged. Engine 2 only scans while that window is open.",
             },
             "selection_policy": {
-                "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
-                "asset_location_rule": "BUY: current price inside a qualified 1H support box; SELL: current price inside a qualified 1H resistance box",
+                "max_selected": MAX_CANDIDATES, "discovery_timeframe": "15m",
+                "asset_location_rule": "BUY: current price inside a qualified 15m support box; SELL: current price inside a qualified 15m resistance box",
+                "primary_selection_trigger": "direction-aligned SMC breakout on the latest three closed 15m candles",
+                "trend_confirmation": "asset 1H trend direction must align with the BTC-permitted direction",
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
-                "candidate_retention": "No fixed time limit. Retain while BTC window/direction remains valid and live price stays inside the candidate's original permitted 1H support/resistance box; remove on box exit.",
+                "candidate_retention": "No fixed time limit. Retain while BTC window/direction remains valid, live price stays inside the candidate's original permitted 15m support/resistance box, and the 1H trend/RSI/fatigue gates remain aligned; the 15m SMC trigger is required for initial admission.",
                 "ranking_priority": ["uncalibrated_12h_forward_opportunity_score_descending", "forward_opportunity_score", "structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
@@ -1074,7 +1330,7 @@ class TrendIntelligenceEngine:
                                   "minimum_potential_reward_risk": 1.0,
                                   "description": "Require intact confirmed 1H swing target with at least 15% of estimated 12h range and >=1R structural reward/risk."},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "All mandatory BTC, 1H box, asset RSI and fatigue gates remain unchanged. The asset 15m SMC breakout selection gate is not used. Daily/6h mover quotas and past-return ranking are removed. The 12h score is an uncalibrated opportunity ranking, not a statistical probability. No fixed expiry is applied; candidate persistence is determined by the original 1H level box and required asset gates.",
+                "note": "BTC 30m permission is unchanged. Initial admission requires the 15m support/resistance box, direction-aligned 15m SMC breakout, aligned asset 1H trend, 1H RSI and 1H fatigue. Daily/6h mover quotas and past-return ranking are unchanged. The 12h score remains an uncalibrated opportunity ranking. No fixed expiry is applied; persistence follows the original 15m box and live 1H confirmation gates.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
@@ -1083,13 +1339,13 @@ class TrendIntelligenceEngine:
                 "eligible_count": len(eligible), "opportunity_quality_passed_count": len(quality_eligible),
                 "opportunity_quality_rejected_count": len(eligible) - len(quality_eligible),
                 "rejection_counts": rejection_counts,
-                "support_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_support" and x.get("eligible")),
-                "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_resistance" and x.get("eligible")),
+                "support_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "15m_support" and x.get("eligible")),
+                "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "15m_resistance" and x.get("eligible")),
                 "selection_cap": MAX_CANDIDATES,
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 receives only BTC-permitted assets inside their original 1H support/resistance boxes. Engine 3 retains its existing entry filters and signal rules.",
+                "instruction": "Engine 3 receives only BTC-permitted assets inside their original 15m support/resistance boxes after 15m SMC admission and 1H trend/RSI/fatigue confirmation. Engine 3 retains its existing entry filters and signal rules.",
                 "candidate_symbols": [x["symbol"] for x in selected],
             },
         }
