@@ -47,7 +47,7 @@ class TelegramChartTests(unittest.TestCase):
                 candles(120, 99.0, 900),
             )
         image = Image.open(BytesIO(image_bytes))
-        self.assertEqual(image.size, (1200, 1280))
+        self.assertEqual(image.size, (1200, 1340))
         self.assertEqual(image.format, "PNG")
         self.assertGreater(len(set(image.convert("RGB").getdata())), 8)
 
@@ -61,7 +61,7 @@ class TelegramChartTests(unittest.TestCase):
                 candles(480, 65000.0, 1800), candles(120, 65000.0, 900),
             )
         image = Image.open(BytesIO(image_bytes))
-        self.assertEqual(image.size, (1200, 1280))
+        self.assertEqual(image.size, (1200, 1340))
         self.assertEqual(image.format, "PNG")
 
     def test_standard_image_keeps_price_and_indicator_panels(self):
@@ -73,7 +73,7 @@ class TelegramChartTests(unittest.TestCase):
             )
         image = Image.open(BytesIO(image_bytes))
         self.assertEqual(image.size[0], 1200)
-        self.assertEqual(image.size[1], 1280)
+        self.assertEqual(image.size[1], 1340)
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(ValueError):
