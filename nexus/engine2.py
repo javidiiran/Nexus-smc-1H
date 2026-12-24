@@ -1433,9 +1433,6 @@ class TrendIntelligenceEngine:
                     "allowed": trend_4h_ok, "timeframe": "4h",
                 },
                 "pullback_setup": pullback_setup,
-                "asset_15m_sqzmom_trigger": {"status": "not_used_for_admission",
-                                           "allowed": None, "timeframe": "15m",
-                                           "informational_only": True},
                 "asset_latest_smc_breaks": {
                     "15m": {"status": smc_15m_latest.get("status"),
                             "direction": smc_15m_latest_direction or None,
