@@ -1,8 +1,9 @@
-"""NEXUS FUTURES Engine 2 — four-part BTC permission and four-part asset admission.
+"""NEXUS FUTURES Engine 2 — BTC permission, asset admission and trend-leader ranking.
 
-BTC permission remains unchanged. Each asset must pass a five-closed-bar 15m
-SQZMOM histogram turn regardless of zero-line position, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest
-15m SMC break. Support/resistance boxes are informational only.
+BTC permission and the three mandatory asset gates remain unchanged. SQZMOM
+and support/resistance boxes are informational only. Among quality-qualified
+candidates, priority is given to assets in an established market-aligned trend
+that also rank in the top ten daily movers in the permitted direction.
 """
 from __future__ import annotations
 
@@ -30,6 +31,33 @@ def _number(value: Any) -> float | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return result if result == result and abs(result) != float("inf") else None
+
+
+def _is_directional_trend_leader(asset: dict[str, Any], direction: str) -> bool:
+    """Require a confirmed daily + 4H trend in the permitted market direction."""
+    daily = asset.get("daily_trend") or {}
+    frames = asset.get("timeframes") or {}
+    four_hour = frames.get("4h") or {}
+    daily_stage = str(daily.get("trend_stage") or "").lower()
+    four_hour_stage = str(four_hour.get("trend_stage") or "").lower()
+    daily_ok = (
+        str(daily.get("direction") or "").lower() == direction
+        and daily_stage in ("persistent", "developing")
+        and daily.get("range_like") is not True
+        and daily.get("late_or_extended") is not True
+    )
+    four_hour_score = _number(four_hour.get("trend_score"))
+    four_hour_score_ok = (
+        four_hour_score is not None
+        and (four_hour_score >= 35 if direction == "bullish" else four_hour_score <= -35)
+    )
+    four_hour_ok = (
+        str(four_hour.get("status") or "").lower() == "ok"
+        and str(four_hour.get("direction") or "").lower() == direction
+        and four_hour_stage in ("strong_trend", "developing_trend")
+        and four_hour_score_ok
+    )
+    return bool(daily_ok and four_hour_ok)
 
 
 def _hourly_candles_fresh(candles: list[dict[str, Any]], now_ms: int) -> bool:
@@ -1214,6 +1242,14 @@ class TrendIntelligenceEngine:
                     "passed": is_eligible,
                 },
                 "daily_return_24h_pct": daily, "change_6h_pct": six_hour,
+                "trend_leader_alignment": {
+                    "daily_direction": (asset.get("daily_trend") or {}).get("direction"),
+                    "daily_trend_stage": (asset.get("daily_trend") or {}).get("trend_stage"),
+                    "four_hour_direction": (((asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
+                    "four_hour_trend_score": (((asset.get("timeframes") or {}).get("4h") or {}).get("trend_score")),
+                    "confirmed": _is_directional_trend_leader(asset, direction),
+                    "informational_only": True,
+                },
                 "last_price": price,
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
                 "technical_rating": asset.get("technical_rating") or {},
@@ -1233,6 +1269,10 @@ class TrendIntelligenceEngine:
         daily_top_keys = {key for key, _ in daily_rows[:10]}
         for item in eligible:
             item["daily_top_10_priority"] = item["source_key"] in daily_top_keys
+            item["trend_and_daily_top_10_priority"] = bool(
+                item["daily_top_10_priority"]
+                and (item.get("trend_leader_alignment") or {}).get("confirmed") is True
+            )
             item["daily_directional_rank"] = (
                 next((rank for rank, (key, _) in enumerate(daily_rows, 1)
                       if key == item["source_key"]), None)
@@ -1271,6 +1311,7 @@ class TrendIntelligenceEngine:
         selected = sorted(
             quality_eligible,
             key=lambda item: (
+                bool(item.get("trend_and_daily_top_10_priority")),
                 bool(item.get("daily_top_10_priority")),
                 float(item.get("score") or 0.0),
                 float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
@@ -1281,7 +1322,13 @@ class TrendIntelligenceEngine:
         )[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["selection_priority"] = "daily_top_10_then_12h_forward_opportunity_score" if item.get("daily_top_10_priority") else "12h_forward_opportunity_score"
+            item["selection_priority"] = (
+                "market_aligned_trend_and_directional_daily_top_10"
+                if item.get("trend_and_daily_top_10_priority") else
+                "directional_daily_top_10_then_12h_forward_opportunity_score"
+                if item.get("daily_top_10_priority") else
+                "12h_forward_opportunity_score"
+            )
 
         rejection_counts = {
             reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
