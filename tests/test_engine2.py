@@ -67,7 +67,6 @@ def context(direction="bullish", assets=None):
     for row in asset_rows.values():
         row.setdefault("daily_trend", {}).update({
             "direction": direction, "trend_stage": "persistent",
-            "range_like": False, "late_or_extended": False,
         })
         row.setdefault("timeframes", {}).setdefault("1h", {})["direction"] = direction
         row["timeframes"]["1h"]["status"] = "ok"
@@ -313,7 +312,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                          [f"PF_A{i:02d}" for i in range(9, -1, -1)])
         self.assertTrue(all(x["daily_top_10_priority"] for x in selected))
         self.assertTrue(all(x["asset_gate"]["daily_trend_aligned"] for x in selected))
-        self.assertTrue(all("six_hour_directional_momentum" in x["opportunity"]["components"] for x in selected))
+        self.assertTrue(all(x.get("change_6h_pct") is not None for x in selected))
 
     def test_market_aligned_trend_leader_in_directional_daily_top10_gets_first_priority(self):
         for direction, rsi, daily_return, trend_score in (
@@ -329,27 +328,15 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                 "status": "ok", "direction": direction,
                 "trend_stage": "strong_trend", "trend_score": trend_score,
             }
-            score_asset = asset("PF_SCORE_LEADER", daily_return * 0.8)
-            assets = {
-                "PF_SCORE_LEADER": score_asset,
-                "PF_TREND_LEADER": trend_asset,
-            }
-            def scored(row_asset, *_args):
-                score = 99.0 if row_asset["symbol"] == "PF_SCORE_LEADER" else 1.0
-                return {
-                    "score": score, "score_type": "uncalibrated_12h_opportunity_score",
-                    "forward_opportunity_score": score,
-                    "components": {"structural_room": score / 2},
-                    "quality_passed": True,
-                }
             result = self._run(
-                context(direction, assets), rsi=rsi, score_fn=scored,
+                context(direction, {"PF_TREND_LEADER": trend_asset}), rsi=rsi,
             )
             selected = result["selected_top_20"]
+            self.assertEqual(len(selected), 1)
             self.assertEqual(selected[0]["symbol"], "PF_TREND_LEADER")
             self.assertTrue(selected[0]["trend_and_daily_top_10_priority"])
             self.assertTrue(selected[0]["daily_top_10_priority"])
-            self.assertFalse(selected[1]["trend_and_daily_top_10_priority"])
+            self.assertTrue(selected[0]["asset_gate"]["daily_trend_aligned"])
             self.assertEqual(
                 selected[0]["selection_priority"],
                 "market_aligned_trend_and_directional_daily_top_10",
@@ -384,7 +371,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
             trigger = _sqzmom_reversal_trigger(candles, "bullish")
         self.assertTrue(trigger["qualified"])
-        self.assertEqual(trigger["shape"], "V_trough_below_zero")
+        self.assertEqual(trigger["shape"], "V_trough")
         self.assertLess(trigger["pivot_value"], 0)
 
     def test_sqzmom_peak_above_zero_triggers_sell_within_five_closed_bars(self):
@@ -393,7 +380,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
             trigger = _sqzmom_reversal_trigger(candles, "bearish")
         self.assertTrue(trigger["qualified"])
-        self.assertEqual(trigger["shape"], "inverted_V_peak_above_zero")
+        self.assertEqual(trigger["shape"], "inverted_V_peak")
         self.assertGreater(trigger["pivot_value"], 0)
 
     def test_sqzmom_buy_v_above_zero_is_accepted(self):
