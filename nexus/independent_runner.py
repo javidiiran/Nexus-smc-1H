@@ -2648,7 +2648,27 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # A closed BTC market window invalidates every candidate, even if an older
     # handoff document still contains a previously selected list.
     btc_gate = document.get("btc_gate") or {}
-    candidates = list(document.get("selected_top_20") or []) if btc_gate.get("active") is True else []
+    selected_snapshot = list(document.get("selected_top_20") or [])
+    active_snapshot = document.get("active_candidates")
+    def _identity(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+        return [
+            (str(row.get("candidate_id") or ""),
+             str(row.get("symbol") or "").strip().upper(),
+             str(row.get("direction") or "").strip().lower())
+            for row in rows if isinstance(row, dict)
+        ]
+    canonical_list_valid = (
+        len(selected_snapshot) <= MAX_ACTIVE_CANDIDATES
+        and (active_snapshot is None or _identity(selected_snapshot) == _identity(list(active_snapshot or [])))
+        and (document.get("selected_count") is None
+             or int(document.get("selected_count") or 0) == len(selected_snapshot))
+        and all(candidate_id and symbol and direction in ("bullish", "bearish")
+                for candidate_id, symbol, direction in _identity(selected_snapshot))
+    )
+    candidates = (
+        selected_snapshot
+        if btc_gate.get("active") is True and canonical_list_valid else []
+    )
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     archive_cleared_at = archive.get("cleared_at")
@@ -2709,7 +2729,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "planned_level_count": 0, "signal_count": 0,
             "pending_delivery_count": 0, "plans": [],
             "reason": (
-                "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
+                "engine2_top20_snapshot_mismatch" if not canonical_list_valid and btc_gate.get("active") is True
+                else "no_active_engine2_candidates" if not candidates and btc_gate.get("active") is True
                 else "btc_market_window_closed"
             ),
         }
@@ -2923,8 +2944,22 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         return
 
     planner = EntryTradePlanner()
-    ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
+    # Engine 3 plans the exact canonical Engine 2 selected_top_20 snapshot that
+    # the Telegram "لیست ۲۰ ارز" button displays; no local re-ranking or rebuild.
+    ranked = {
+        "selected_top_20": candidates,
+        "generated_at": document.get("generated_at"),
+        "selected_count": len(candidates),
+        "candidate_set_hash": document.get("candidate_set_hash"),
+    }
     result = planner.run(ranked)
+    result["source_engine2_selected_symbols"] = [
+        str(item.get("symbol") or "").upper() for item in candidates
+    ]
+    result["source_engine2_candidate_ids"] = [
+        str(item.get("candidate_id") or "") for item in candidates
+    ]
+    result["source_engine2_candidate_set_hash"] = document.get("candidate_set_hash")
     # MACD confirmation is simultaneous: only the latest two CLOSED
     # histogram tips in each timeframe are checked on this cycle. No latches.
     # Candidate lifetime is governed only by Engine 2 list persistence and BTC permission.
