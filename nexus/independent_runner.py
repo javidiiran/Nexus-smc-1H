@@ -505,7 +505,7 @@ def _close_engine2_handoff(
         "generated_at": now,
         "source_engine1_fresh": False,
         "btc_gate": gate,
-        "selected_top_10": [], "selected_top_20": [],
+        "selected_top_10": [],
         "active_candidates": [],
         "selected_count": 0,
         "candidate_count": 0,
@@ -1291,7 +1291,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     gate = document.get("btc_gate") or {}
     direction = str(gate.get("direction") or "").lower()
     if gate.get("active") is not True or direction not in ("bullish", "bearish"):
-        if (document.get("selected_top_10") or document.get("selected_top_20")
+        if (document.get("selected_top_10")
                 or document.get("active_candidates") or gate.get("active") is True):
             reason = str((gate.get("rejection_reasons") or ["btc_market_window_closed"])[0])
             _close_engine2_handoff(document, token, repository, reason)
@@ -1317,12 +1317,12 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
 
     now_ms = int(utc_now().timestamp() * 1000)
     current = (
-        list(document.get("selected_top_10") or document.get("selected_top_20")
+        list(document.get("selected_top_10")
              or document.get("active_candidates") or [])
         if document.get("selection_policy_version") == SELECTION_POLICY_VERSION else []
     )
     fresh_result = TrendIntelligenceEngine().run(engine1_context)
-    fresh_candidates = list(fresh_result.get("ranked_eligible_candidates") or fresh_result.get("selected_top_10") or fresh_result.get("selected_top_20") or [])
+    fresh_candidates = list(fresh_result.get("ranked_eligible_candidates") or fresh_result.get("selected_top_10") or [])
     fresh_symbols = {
         str(x.get("symbol") or "").upper() for x in fresh_candidates
         if isinstance(x, dict) and x.get("eligible") is True
@@ -1359,7 +1359,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     updated = dict(document)
     updated_at = utc_now().isoformat()
     updated.update({
-        "selected_top_10": alive, "selected_top_20": alive,
+        "selected_top_10": alive,
         "selection_policy_version": SELECTION_POLICY_VERSION,
         "selection_expired_candidate_keys": sorted(expired_keys),
         "active_candidates": alive,
@@ -1400,7 +1400,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "active": False, "direction": None, "timeframe": "30m",
                 "rejection_reasons": ["engine1_snapshot_missing"],
             },
-            "selected_top_10": [], "selected_top_20": [], "active_candidates": [],
+            "selected_top_10": [], "active_candidates": [],
             "selected_count": 0, "candidate_count": 0,
             "universe_count": 0, "raw_eligible_count": 0,
             "selection_diagnostics": {},
@@ -1452,7 +1452,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     now_ms = int(utc_now().timestamp() * 1000)
     if raw_result is None:
         raw_result = {
-            "btc_gate": gate, "selected_top_10": [], "selected_top_20": [], "all_asset_evaluations": [],
+            "btc_gate": gate, "selected_top_10": [], "all_asset_evaluations": [],
             "universe_count": 0, "eligible_count": 0, "selection_diagnostics": {},
         }
     gate = dict(raw_result.get("btc_gate") or gate)
@@ -1465,7 +1465,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             and previous_document.get("selection_policy_version") == SELECTION_POLICY_VERSION
         )
         previous_candidates = (
-            (previous_document.get("selected_top_10") or previous_document.get("selected_top_20") or previous_document.get("active_candidates") or [])
+            (previous_document.get("selected_top_10") or previous_document.get("active_candidates") or [])
             if same_policy else []
         )
         previous_expired_keys = set(
@@ -1476,7 +1476,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         previous_expired_keys = set()
     # A candidate gets one fixed 60-minute signal-search window; re-entry is
     # allowed only after its 1H setup ceases and later reforms.
-    fresh_candidates = list(raw_result.get("ranked_eligible_candidates") or raw_result.get("selected_top_10") or raw_result.get("selected_top_20") or [])
+    fresh_candidates = list(raw_result.get("ranked_eligible_candidates") or raw_result.get("selected_top_10") or [])
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
         direction = str(gate.get("direction") or "").lower()
         fresh_symbols = {
@@ -1571,7 +1571,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             },
         },
         "active_candidates": selected,
-        "selected_top_10": selected, "selected_top_20": selected,
+        "selected_top_10": selected,
         "selection_expired_candidate_keys": sorted(expired_keys),
         "selected_count": len(selected),
         "candidate_count": len(selected),
@@ -2343,7 +2343,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     # A closed BTC market window invalidates every candidate, even if an older
     # handoff document still contains a previously selected list.
     btc_gate = document.get("btc_gate") or {}
-    selected_snapshot = list(document.get("selected_top_10") or document.get("selected_top_20") or [])
+    selected_snapshot = list(document.get("selected_top_10") or [])
     active_snapshot = document.get("active_candidates")
     def _identity(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
         return [
@@ -2505,7 +2505,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         latest_handoff_for_delivery = latest_handoff_for_delivery if isinstance(latest_handoff_for_delivery, dict) else {}
         latest_gate_for_delivery = latest_handoff_for_delivery.get("btc_gate") or {}
         latest_candidates_for_delivery = (
-            list(latest_handoff_for_delivery.get("selected_top_10") or latest_handoff_for_delivery.get("selected_top_20") or [])
+            list(latest_handoff_for_delivery.get("selected_top_10") or [])
             if latest_gate_for_delivery.get("active") is True else []
         )
         if latest_gate_for_delivery.get("active") is True:
@@ -2642,7 +2642,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     # Engine 2 plans the exact canonical Engine 2 selected_top_10 snapshot that
     # the Telegram "لیست ۱۰ ارز" button displays; no local re-ranking or rebuild.
     ranked = {
-        "selected_top_10": candidates, "selected_top_20": candidates,
+        "selected_top_10": candidates,
         "generated_at": document.get("generated_at"),
         "selected_count": len(candidates),
         "candidate_set_hash": document.get("candidate_set_hash"),
@@ -2834,7 +2834,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             latest_handoff_for_issuance = latest_handoff_for_issuance if isinstance(latest_handoff_for_issuance, dict) else {}
             latest_gate_for_issuance = latest_handoff_for_issuance.get("btc_gate") or {}
             latest_candidates_for_issuance = (
-                list(latest_handoff_for_issuance.get("selected_top_10") or latest_handoff_for_issuance.get("selected_top_20") or [])
+                list(latest_handoff_for_issuance.get("selected_top_10") or [])
                 if latest_gate_for_issuance.get("active") is True else []
             )
         if (
