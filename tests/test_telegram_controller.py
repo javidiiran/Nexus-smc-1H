@@ -135,7 +135,7 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.GITHUB_TOKEN", ""):
             rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["current_assets", "market_report", "show_top20", "engine2_filter_report", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"])
+                         ["current_assets", "market_report", "show_top10", "engine2_filter_report", "entry_points", "full_scan", "signal_archive", "clear_signal_archive", "market_window_status"])
         self.assertIn("پنجره بسته", rows[-1][0]["text"])
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.clear_final_signal_archive")
@@ -392,10 +392,10 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
     @patch("telegram_controller.send_top20_candidates")
-    def test_top20_button_reads_cached_engine2_output_without_scanning_or_wait_message(
+    def test_top10_button_reads_cached_engine2_output_without_scanning_or_wait_message(
         self, latest, scan, tg
     ):
-        update = {"callback_query": {"id": "q-top", "data": "show_top20",
+        update = {"callback_query": {"id": "q-top", "data": "show_top10",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
@@ -459,9 +459,6 @@ class TelegramControllerTests(unittest.TestCase):
         document = {"generated_at": stamp, "source_engine1_fresh": True, "source_engine1_generated_at": stamp}
         self.assertEqual(_load_matching_engine1_context(document), context)
 
-    @patch("telegram_controller.send_asset_chart_photos")
-    @patch("telegram_controller.send_report")
-    @patch("telegram_controller.github_get")
     @patch("telegram_controller.send_report")
     @patch("telegram_controller.github_read_json")
     def test_engine2_filter_report_shows_each_gate_and_zero_candidate_reason(self, read_json, send):
@@ -474,6 +471,7 @@ class TelegramControllerTests(unittest.TestCase):
                     "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": 2,
                     "asset_hourly_rsi_signal_misaligned_or_unknown": 1,
                     "asset_4h_trend_missing_or_misaligned": 1,
+                    "asset_daily_trend_not_aligned_or_extended": 1,
                     "asset_1h_price_not_in_pullback_zone": 1,
                 },
                 "opportunity_quality_passed_count": 0,
@@ -482,13 +480,13 @@ class TelegramControllerTests(unittest.TestCase):
             "per_asset": [
                 {"symbol": "PF_A", "asset_gate": {"rsi_1h": True,
                  "fatigue_1h": True, "smc_break_15m_aligned": True,
-                 "trend_4h_aligned": True, "pullback_1h": True}},
+                 "trend_4h_aligned": True, "daily_trend_aligned": True, "pullback_1h": True}},
                 {"symbol": "PF_B", "asset_gate": {"rsi_1h": False,
                  "fatigue_1h": True, "smc_break_15m_aligned": True,
-                 "trend_4h_aligned": False, "pullback_1h": False}},
+                 "trend_4h_aligned": False, "daily_trend_aligned": False, "pullback_1h": False}},
                 {"symbol": "PF_C", "asset_gate": {"rsi_1h": True,
                  "fatigue_1h": False, "smc_break_15m_aligned": False,
-                 "trend_4h_aligned": True, "pullback_1h": False}},
+                 "trend_4h_aligned": True, "daily_trend_aligned": True, "pullback_1h": False}},
             ],
         }
         send_engine2_filter_report()
@@ -498,8 +496,9 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("غیرمسدود بودن خستگی یک‌ساعته: عبور 2 | رد 1", report)
         self.assertIn("هم‌جهتی آخرین شکست SMC پانزده‌دقیقه‌ای: عبور 2 | رد 1", report)
         self.assertIn("روند تأییدشده چهار‌ساعته در جهت مجاز: عبور 2 | رد 1", report)
+        self.assertIn("روند روزانه سالم و هم‌جهت با بازار: عبور 2 | رد 1", report)
         self.assertIn("قرارداشتن قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50: عبور 1 | رد 2", report)
-        self.assertIn("عبور از هر پنج شرط انتخاب: 1", report)
+        self.assertIn("عبور از هر شش شرط انتخاب: 1", report)
         self.assertIn("تعداد نهایی فهرست پس از ماندگاری نامزدها: 0", report)
         self.assertIn("ممکن است یک ارز در چند مورد شمرده شود", report)
         read_json.assert_called_once_with("data/engine2_filter_report.json")
@@ -517,7 +516,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("اسکن ارزها انجام نشده", report)
         self.assertIn("RSI یک‌ساعته BTC با خط سیگنال هم‌جهت نیست", report)
 
-    def test_top20_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send, charts):
+    def test_top10_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send, charts):
         import base64
         import json
         candidates = [
@@ -526,7 +525,7 @@ class TelegramControllerTests(unittest.TestCase):
              "hourly": {"return_1h_pct": 1.25}, "daily_return_24h_pct": 4.5,
              "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"}}
-            for i in range(20)
+            for i in range(10)
         ]
         stamp = datetime.now(timezone.utc).isoformat()
         engine1 = {"generated_at": stamp,
@@ -556,7 +555,7 @@ class TelegramControllerTests(unittest.TestCase):
                                 "rsi_1h": {"status": "ok", "value": 62.0, "signal": 55.0, "allowed": True},
                                 "direction_window": active_window},
                    "generated_at": stamp, "source_engine1_generated_at": stamp,
-                   "source_engine1_fresh": True, "selected_count": 20,
+                   "source_engine1_fresh": True, "selected_count": 10,
                    "selected_top_20": candidates, "active_candidates": candidates}
         github_get.side_effect = [
             {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
@@ -565,10 +564,10 @@ class TelegramControllerTests(unittest.TestCase):
         ]
         send_top20_candidates()
         report = send.call_args.args[0]
-        self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 20)
+        self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 10)
         self.assertNotIn("PF_OPPOSITEUSD", report)
         self.assertIn("🟢 PF_COIN0USD | امتیاز: 100.0 | خستگی ۱H: نامشخص | رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
-        self.assertEqual(report.count("امتیاز:"), 20)
+        self.assertEqual(report.count("امتیاز:"), 10)
         self.assertIn("🟢🔴🟡🟢🟢🔴", report)
         self.assertIn("رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
         self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند", report)
@@ -598,7 +597,7 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
     @patch("telegram_controller.send_entry_points_report")
-    def test_entry_points_button_reads_cached_engine3_output_without_scanning_or_wait_message(
+    def test_entry_points_button_reads_cached_engine2_signal_output_without_scanning_or_wait_message(
         self, latest, scan, tg
     ):
         update = {"callback_query": {"id": "q-entry", "data": "entry_points",
@@ -613,7 +612,7 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.send_report")
     @patch("main.build_entry_report", return_value="ENTRY REPORT")
     @patch("telegram_controller.github_get")
-    def test_manual_entry_report_uses_the_latest_engine3_snapshot_without_recomputing(
+    def test_manual_entry_report_uses_the_latest_engine2_signal_snapshot_without_recomputing(
         self, github_get, build_report, send, charts
     ):
         import base64
@@ -634,7 +633,7 @@ class TelegramControllerTests(unittest.TestCase):
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": stamp, "source_engine2_generated_at": stamp,
             "source_engine1_generated_at": stamp,
-            "candidate_count": 20, "setup_ready_count": 0,
+            "candidate_count": 10, "setup_ready_count": 0,
             "waiting_confirmation_count": 20, "btc_gate": {
                 "active": True, "direction": "bullish",
                 "direction_window": {
@@ -674,15 +673,15 @@ class TelegramControllerTests(unittest.TestCase):
         ]
         send_entry_points_report()
         result = build_report.call_args.args[0]
-        self.assertEqual(len(result["plans"]), 20)
+        self.assertEqual(len(result["plans"]), 10)
         self.assertEqual(result["plans"][0]["symbol"], "PF_COIN0USD")
-        self.assertEqual(result["planned_level_count"], 20)
-        self.assertEqual(result["structural_target_count"], 20)
-        self.assertEqual(result["fully_planned_count"], 20)
+        self.assertEqual(result["planned_level_count"], 10)
+        self.assertEqual(result["structural_target_count"], 10)
+        self.assertEqual(result["fully_planned_count"], 10)
         self.assertEqual(build_report.call_args.kwargs["market_context"]["btc"]["daily_trend"]["direction"], "bullish")
-        self.assertIn("همان خروجی ۲۰تایی موتور دوم", send.call_args.args[0])
+        self.assertIn("همان خروجی ۱۰تایی موتور دوم", send.call_args.args[0])
         self.assertIn("منبع موتور اول/دوم قدیمی است", send.call_args.args[0])
-        self.assertIn("موتور سوم هنوز آخرین handoff موتور دوم را پردازش نکرده است", send.call_args.args[0])
+        self.assertIn("موتور دوم هنوز آخرین handoff فهرست را پردازش نکرده است", send.call_args.args[0])
         self.assertIn("موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است", send.call_args.args[0])
         self.assertEqual(github_get.call_count, 3)
         report_callbacks = [row[0]["callback_data"] for row in send.call_args.kwargs["reply_markup"]["inline_keyboard"]]
@@ -693,7 +692,7 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
-    def test_signal_archive_callback_sends_engine3_signal_history(self, manual, tg):
+    def test_signal_archive_callback_sends_engine2_signal_signal_history(self, manual, tg):
         update = {"callback_query": {"id": "q-manual", "data": "signal_archive",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
