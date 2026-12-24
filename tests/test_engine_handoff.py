@@ -12,7 +12,9 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", event_id="evt-1"):
     return {
         "symbol": symbol, "source_key": symbol, "direction": direction, "score": 5.0,
         "eligible": True, "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
-        "discovery_setup": {"timeframe": "1h", "zone": {
+        "discovery_setup": {"timeframe": "1h", "continuation_structure": {
+            "qualified": True, "timeframe": "1h", "direction": direction,
+        }, "zone": {
             "qualified": True, "timeframe": "1h",
             "location": "1h_support" if direction == "bullish" else "1h_resistance",
             "zone_low": 99.5, "zone_high": 100.5, "atr": 1.0,
@@ -117,13 +119,13 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["resolved_blocks"], {})
         self.assertEqual(document["btc_gate"]["timeframe"], "30m")
 
-    def test_runner_hands_off_up_to_ten_candidates(self):
+    def test_runner_hands_off_up_to_twenty_candidates(self):
         items = [candidate(f"PF_{i:02d}", "bullish", f"evt-{i}") for i in range(25)]
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": items, "eligible_count": 25, "universe_count": 25}
         document = self._run_engine2(raw)
-        self.assertEqual(len(document["active_candidates"]), 10)
-        self.assertEqual(document["selected_count"], 10)
+        self.assertEqual(len(document["active_candidates"]), 20)
+        self.assertEqual(document["selected_count"], 20)
 
     def test_candidate_id_is_stable_for_the_same_sqzmom_event(self):
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
