@@ -13,8 +13,8 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", event_id="evt-1"):
         "symbol": symbol, "direction": direction, "score": 5.0,
         "eligible": True, "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
         "swing_setup": {
-            "qualified": True, "timeframe": "1h",
-            "location": "1h_support" if direction == "bullish" else "1h_resistance",
+            "qualified": True, "timeframe": "15m",
+            "location": "15m_support" if direction == "bullish" else "15m_resistance",
             "allowed_price_box_low": 99.5, "allowed_price_box_high": 100.5,
             "current_price": 100.1, "atr": 1.0,
             "level_position": {"eligible": True, "state": "inside_box"},
@@ -40,8 +40,15 @@ class EngineHandoffTests(unittest.TestCase):
                 symbol: {
                     "symbol": symbol, "data_status": "ok", "last_price": 100.1,
                     "daily_trend": {"return_24h_pct": item.get("daily_return_24h_pct", 1.0)},
-                    "timeframes": {"1h": {"momentum_pct": {"6bar": item.get("change_6h_pct", 0.5)}}},
+                    "timeframes": {"1h": {"status": "ok", "direction": "bullish",
+                                              "momentum_pct": {"6bar": item.get("change_6h_pct", 0.5)}}},
                     "discovery_1h_candles": candle_rows,
+                    "discovery_15m_candles": [
+                        {"time": now_ms - 89 * 15 * 60_000 + i * 15 * 60_000,
+                         "open": 100.0, "high": 100.2, "low": 99.8,
+                         "close": 100.1, "volume": 1000.0}
+                        for i in range(90)
+                    ],
                 }
                 for symbol, item in symbols.items()
             },
@@ -65,6 +72,7 @@ class EngineHandoffTests(unittest.TestCase):
                  for i in range(90)
              ]), \
              patch.object(runner, "_hourly_candles_fresh", return_value=True), \
+             patch.object(runner, "_hourly_trend_direction", return_value="bullish"), \
              patch.object(runner, "_rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch.object(runner.TrendIntelligenceEngine, "_btc_gate",
                           return_value=raw_result["btc_gate"]), \
@@ -76,7 +84,7 @@ class EngineHandoffTests(unittest.TestCase):
             runner.run_engine2_cycle("token", "owner/repo")
         return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
 
-    def test_runner_passes_candidates_selected_by_1h_level_boxes(self):
+    def test_runner_passes_candidates_selected_by_15m_level_boxes(self):
         item = candidate()
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": [item], "eligible_count": 1, "universe_count": 1}
