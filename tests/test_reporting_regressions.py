@@ -4,18 +4,22 @@ from main import build_entry_report, build_market_context_header, build_market_s
 
 
 class ReportingRegressionTests(unittest.TestCase):
-    def test_legacy_daily_and_six_hour_priority_badges_are_not_rendered(self):
-        line = format_asset_summary({
+    def test_daily_gainer_top10_uses_purple_dot_next_to_direction_only(self):
+        marked = format_asset_summary({
             "symbol": "PF_TESTUSD", "direction": "bearish",
-            "daily_mover_top10_aligned": True,
-            "six_hour_mover_top10_aligned": True,
-            "daily_return_24h_pct": -1.0,
+            "daily_gainer_top_10": True, "daily_return_24h_pct": 12.0,
             "hourly": {"return_1h_pct": -0.5},
             "technical_rating": {"ratings": {}},
         })
-        self.assertIn("🔴 PF_TESTUSD", line)
-        self.assertNotIn("🟡", line)
-        self.assertNotIn("🟣", line)
+        unmarked = format_asset_summary({
+            "symbol": "PF_OTHERUSD", "direction": "bullish",
+            "daily_gainer_top_10": False, "daily_return_24h_pct": 1.0,
+            "hourly": {"return_1h_pct": 0.5},
+            "technical_rating": {"ratings": {}},
+        })
+        self.assertIn("🔴🟣 PF_TESTUSD", marked)
+        self.assertIn("🟢 PF_OTHERUSD", unmarked)
+        self.assertNotIn("🟣", unmarked)
 
     def test_entry_report_distinguishes_smc_permission_from_model_b_trend(self):
         report = build_entry_report({
