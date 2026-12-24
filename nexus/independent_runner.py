@@ -1236,7 +1236,7 @@ def _merge_level_box_candidate_retention(
         expiry = expiry_ms(old)
         if expiry <= now_ms:
             continue
-        source_key = str(item.get("source_key") or symbol)
+        source_key = str(old.get("source_key") or symbol)
         current_asset = (engine1_context.get("assets") or {}).get(source_key) or {}
         current_price = _number(current_asset.get("last_price")) or _number(current_asset.get("last_closed_price"))
         current_pullback = _hourly_pullback_setup(current_asset, direction, current_price)
