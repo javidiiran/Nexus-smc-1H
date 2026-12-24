@@ -1355,38 +1355,7 @@ def _set_engine2_workflow_output(has_candidates: bool) -> None:
 
 
 def _ensure_engine3_monitor(token: str, repository: str) -> bool:
-    """Start Engine 3 promptly when Engine 2 has a non-empty, permitted list."""
-    if not token or not repository:
-        return False
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    try:
-        response = requests.get(
-            f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine3.yml/runs",
-            headers=headers, params={"branch": "main", "per_page": 20}, timeout=30,
-        )
-        response.raise_for_status()
-        active = [
-            run for run in response.json().get("workflow_runs", [])
-            if run.get("head_branch") == "main"
-            and run.get("status") in ("queued", "pending", "in_progress")
-        ]
-        if active:
-            return True
-        dispatched = requests.post(
-            f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine3.yml/dispatches",
-            headers=headers, json={"ref": "main"}, timeout=30,
-        )
-        dispatched.raise_for_status()
-        if dispatched.status_code == 204:
-            print("engine2: dispatched Engine 3 for the newly available non-empty list.", flush=True)
-            return True
-        print(f"engine2: Engine 3 dispatch returned HTTP {dispatched.status_code}.", flush=True)
-    except requests.RequestException as exc:
-        print(f"engine2: could not ensure Engine 3 monitor: {type(exc).__name__}: {exc}", flush=True)
+    """Deprecated compatibility shim; Engine 2 now runs signal checks itself."""
     return False
 
 
