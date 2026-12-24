@@ -141,7 +141,7 @@ class HourlySupportResistanceBoxTests(unittest.TestCase):
         extended = asset("PF_EXTENDED", price=103.0)
         zone = _hourly_swing_zone(extended, "bullish")
         self.assertFalse(zone["qualified"])
-        self.assertIn("price", zone.get("reason", "") + "price")
+        self.assertTrue(zone.get("reason"))
 
     def test_hourly_box_helper_fails_closed_when_hourly_candles_are_stale(self):
         stale = asset("PF_STALE", price=100.0)
