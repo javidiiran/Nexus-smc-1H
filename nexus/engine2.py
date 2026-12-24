@@ -1514,7 +1514,7 @@ class TrendIntelligenceEngine:
                     "allowed": asset_rsi_ok, "timeframe": "1h",
                 },
                 "asset_1h_trend": {"status": "ok" if trend_1h in ("bullish", "bearish") else "unknown",
-                                   "direction": trend_1h, "allowed": trend_1h_ok, "informational_only": False,
+                                   "direction": trend_1h, "allowed": trend_1h_ok, "informational_only": True,
                                    "timeframe": "1h"},
                 "asset_4h_trend": {
                     "direction": (((asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
@@ -1525,7 +1525,7 @@ class TrendIntelligenceEngine:
                 "asset_15m_sqzmom_trigger": {"status": "ok" if sqzmom_ok else "not_qualified",
                                            "event": sqzmom_trigger, "allowed": sqzmom_ok,
                                            "timeframe": "15m", "lookback_closed_candles": 5,
-                                           "informational_only": True},
+                                           "informational_only": False},
                 "asset_latest_smc_breaks": {
                     "15m": {"status": smc_15m_latest.get("status"),
                             "direction": smc_15m_latest_direction or None,
@@ -1627,7 +1627,7 @@ class TrendIntelligenceEngine:
         )[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["selection_priority"] = "12h_forward_opportunity_score_descending"
+            item["selection_priority"] = "directional_adx_er_1d_6h_1h_then_12h_forward_opportunity"
 
         rejection_counts = {
             reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
@@ -1664,7 +1664,7 @@ class TrendIntelligenceEngine:
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
                 "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
                                   "minimum_potential_reward_risk": 1.0,
-                                  "description": "Require intact confirmed 1H swing target with at least 15% of estimated 12h range and >=1R structural reward/risk."},
+                                  "role": "ranking_diagnostic_only_not_an_admission_gate"},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
                 "note": "BTC market permission is unchanged. Asset admission requires the 1H pullback/base/initial continuation pattern and the aligned 15m SQZMOM trigger. ADX/ER across 1D, 6H and 1H rank candidates only and never reject them; each selected candidate has a 60-minute signal window.",
             },
@@ -1680,7 +1680,7 @@ class TrendIntelligenceEngine:
                 "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_resistance" and x.get("eligible")),
                 "trend_4h_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("trend_4h_aligned")),
                 "daily_trend_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("daily_trend_aligned")),
-                "trend_1h_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("trend_1h_aligned")),
+                "trend_1h_aligned_count": sum(1 for x in evaluations if (x.get("asset_1h_trend") or {}).get("allowed")),
                 "support_resistance_box_1h_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("support_resistance_box_1h")),
                 "trend_and_daily_top_10_count": sum(1 for x in eligible if x.get("trend_and_daily_top_10_priority")),
                 "selection_cap": MAX_CANDIDATES,
