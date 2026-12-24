@@ -61,7 +61,7 @@ from nexus.independent_runner import (
 
 
 class SignalChartLevelRangeTests(unittest.TestCase):
-    def test_sell_signal_carries_original_one_hour_resistance_box_to_chart(self):
+    def test_sell_signal_carries_original_15m_resistance_box_to_chart(self):
         event = {
             "symbol": "PF_TESTUSD", "direction": "bearish",
             "swing_setup": {
@@ -73,7 +73,7 @@ class SignalChartLevelRangeTests(unittest.TestCase):
             "low": 101.25, "high": 103.75, "direction": "SELL",
         })
 
-    def test_buy_signal_carries_original_one_hour_support_box_to_chart(self):
+    def test_buy_signal_carries_original_15m_support_box_to_chart(self):
         event = {
             "symbol": "PF_TESTUSD", "direction": "bullish",
             "swing_setup": {
@@ -1514,7 +1514,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_does_not_invalidate_candidate_only_for_leaving_1h_swing_box(
+    def test_engine3_does_not_invalidate_candidate_only_for_leaving_15m_swing_box(
         self, send, save, planner_class, prices
     ):
         now = datetime.now(timezone.utc).isoformat()
@@ -1637,7 +1637,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(saved_status[0]["candidate_count"], 0)
         self.assertEqual(saved_status[0]["plans"], [])
 
-    def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
+    def test_live_15m_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"direction": "bullish", "swing_setup": {
             "qualified": True, "timeframe": "15m", "location": "15m_support",
             "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
