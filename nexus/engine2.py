@@ -1444,7 +1444,7 @@ class TrendIntelligenceEngine:
                 "candidate_retention": "Retain only while BTC window, healthy daily trend, 1H pullback/base structure, 1H RSI and 1H fatigue remain valid; every candidate has a fixed 60-minute signal-search window.",
                 "ranking_priority": ["healthy_daily_trend", "1h_pullback_base_and_initial_continuation", "weighted_daily_adx_er_descending", "continuation_opportunity_score", "remaining_structural_room", "liquidity"],
                 "score_type": "uncalibrated_continuation_opportunity_proxy_not_a_calibrated_probability",
-                "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
+                "score_weights": {"trend_quality": 59, "continuation_opportunity": 42, "daily_adx_er_weight": 30},
                 "quality_floor": {"minimum_structural_room_pct": 0.0,
                                   "minimum_potential_reward_risk": 1.0,
                                   "role": "ranking_diagnostic_only_not_an_admission_gate"},
