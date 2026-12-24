@@ -166,7 +166,7 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
                 self.now_ms + 59 * 60 * 1000,
             )
             expired = _merge_level_box_candidate_retention(
-                [], [candidate], {"assets": {}}, "bullish",
+                [self.candidate(event_id="pivot-1")], [candidate], {"assets": {}}, "bullish",
                 self.now_ms + 61 * 60 * 1000,
             )
         self.assertEqual(len(retained), 1)
