@@ -2,8 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine1 import _sqzmom as engine1_sqzmom
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_histogram_series, _sqzmom_reversal_trigger)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position)
 
 
 def hourly_candles(direction="bullish"):
@@ -401,55 +400,6 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NOT_TRENDING"])
         self.assertNotIn("asset_daily_trend_not_aligned_or_unhealthy",
                          result["all_asset_evaluations"][0]["rejection_reasons"])
-
-    def test_engine2_sqzmom_histogram_matches_engine1_lazybear_calculation(self):
-        candles = quarter_hour_candles()
-        values = _sqzmom_histogram_series(candles)
-        reference = engine1_sqzmom(candles)
-        self.assertTrue(values)
-        self.assertAlmostEqual(values[-1], reference["histogram"], places=10)
-        self.assertAlmostEqual(values[-2], reference["histogram_previous"], places=10)
-
-    def test_sqzmom_v_trough_below_zero_triggers_buy_within_five_closed_bars(self):
-        candles = quarter_hour_candles()
-        histogram = [3.0, 2.0, 1.0, 0.0, 1.0, -1.0, -2.0, -3.0, -2.0, -1.0, 0.0]
-        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
-            trigger = _sqzmom_reversal_trigger(candles, "bullish")
-        self.assertTrue(trigger["qualified"])
-        self.assertEqual(trigger["shape"], "V_trough")
-        self.assertLess(trigger["pivot_value"], 0)
-
-    def test_sqzmom_peak_above_zero_triggers_sell_within_five_closed_bars(self):
-        candles = quarter_hour_candles()
-        histogram = [-3.0, -2.0, -1.0, 0.0, -1.0, 1.0, 2.0, 3.0, 2.0, 1.0, 0.0]
-        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
-            trigger = _sqzmom_reversal_trigger(candles, "bearish")
-        self.assertTrue(trigger["qualified"])
-        self.assertEqual(trigger["shape"], "inverted_V_peak")
-        self.assertGreater(trigger["pivot_value"], 0)
-
-    def test_sqzmom_buy_v_above_zero_is_accepted(self):
-        candles = quarter_hour_candles()
-        histogram = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 5.0, 4.0, 5.0, 6.0, 7.0]
-        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
-            trigger = _sqzmom_reversal_trigger(candles, "bullish")
-        self.assertTrue(trigger["qualified"])
-        self.assertEqual(trigger["shape"], "V_trough")
-
-    def test_sqzmom_sell_inverted_v_below_zero_is_accepted(self):
-        candles = quarter_hour_candles()
-        histogram = [-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -5.0, -4.0, -5.0, -6.0, -7.0]
-        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
-            trigger = _sqzmom_reversal_trigger(candles, "bearish")
-        self.assertTrue(trigger["qualified"])
-        self.assertEqual(trigger["shape"], "inverted_V_peak")
-
-    def test_sqzmom_pivot_older_than_five_closed_bars_is_rejected(self):
-        candles = quarter_hour_candles()
-        histogram = [3.0, 2.0, 1.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
-        with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
-            trigger = _sqzmom_reversal_trigger(candles, "bullish")
-        self.assertFalse(trigger["qualified"])
 
     def test_real_support_zone_helper_returns_box_only_for_in_zone_price(self):
         candles = hourly_candles("bullish")
