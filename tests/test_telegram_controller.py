@@ -581,7 +581,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", report)
         self.assertNotIn("5m=صعودی", report)
         coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN9USD" in line)
-        self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
+        self.assertTrue(coin_line.index("🟢 PF_COIN9USD") < coin_line.index("Technical Rating ALL"))
         self.assertIn("\n", report)
         report_controls = send.call_args.kwargs["reply_markup"]["inline_keyboard"]
         report_callbacks = [row[0]["callback_data"] for row in report_controls]
