@@ -24,6 +24,44 @@ def hourly_candles(direction="bullish"):
     return rows
 
 
+
+def reversal_hourly_candles(direction="bullish"):
+    """One sharp, single-touch 1H V / inverted-V pivot with a fast reaction."""
+    rows = []
+    start_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - 89 * 3600000
+    for i in range(90):
+        if direction == "bullish":
+            row = {"open": 100.25, "high": 100.5, "low": 100.0, "close": 100.25}
+        else:
+            row = {"open": 99.75, "high": 100.0, "low": 99.5, "close": 99.75}
+        if i == 84 and direction == "bullish":
+            row = {"open": 99.8, "high": 100.0, "low": 99.5, "close": 99.7}
+        elif i == 84 and direction == "bearish":
+            row = {"open": 100.2, "high": 100.5, "low": 100.0, "close": 100.3}
+        elif direction == "bullish" and i in (85, 86, 87, 88, 89):
+            rows_after = {
+                85: {"open": 99.8, "high": 100.0, "low": 99.75, "close": 99.9},
+                86: {"open": 99.9, "high": 100.4, "low": 99.85, "close": 100.3},
+                87: {"open": 100.2, "high": 100.5, "low": 100.0, "close": 100.4},
+                88: {"open": 100.0, "high": 100.3, "low": 99.9, "close": 100.1},
+                89: {"open": 100.0, "high": 100.2, "low": 99.9, "close": 100.15},
+            }
+            row = rows_after[i]
+        elif direction == "bearish" and i in (85, 86, 87, 88, 89):
+            rows_after = {
+                85: {"open": 100.2, "high": 100.25, "low": 100.0, "close": 100.1},
+                86: {"open": 100.1, "high": 100.15, "low": 99.6, "close": 99.7},
+                87: {"open": 99.8, "high": 100.0, "low": 99.5, "close": 99.6},
+                88: {"open": 100.0, "high": 100.1, "low": 99.7, "close": 99.9},
+                89: {"open": 100.0, "high": 100.1, "low": 99.8, "close": 99.85},
+            }
+            row = rows_after[i]
+        rows.append({
+            "time": start_ms + i * 3600000, **row, "volume": 1000.0,
+        })
+    return rows
+
+
 def quarter_hour_candles(direction="bullish"):
     rows = hourly_candles(direction)
     start_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - 89 * 15 * 60_000
@@ -119,10 +157,11 @@ def valid_zone(direction="bullish"):
 
 
 class HourlySupportResistanceBoxTests(unittest.TestCase):
-    def test_hourly_box_helper_finds_buy_support_and_sell_resistance(self):
+    def test_hourly_box_helper_finds_single_fast_v_and_inverted_v_reversals(self):
         buy_asset = asset("PF_BUY", price=99.8)
+        buy_asset["discovery_1h_candles"] = reversal_hourly_candles("bullish")
         sell_asset = asset("PF_SELL", price=100.2)
-        sell_asset["discovery_1h_candles"] = hourly_candles("bearish")
+        sell_asset["discovery_1h_candles"] = reversal_hourly_candles("bearish")
         sell_asset["daily_trend"]["direction"] = "bearish"
         sell_asset["timeframes"]["1h"]["direction"] = "bearish"
         sell_asset["timeframes"]["4h"]["direction"] = "bearish"
@@ -134,14 +173,21 @@ class HourlySupportResistanceBoxTests(unittest.TestCase):
         self.assertEqual(buy_zone["location"], "1h_support")
         self.assertEqual(sell_zone["timeframe"], "1h")
         self.assertEqual(sell_zone["location"], "1h_resistance")
+        self.assertEqual(buy_zone["touch_count"], 1)
+        self.assertEqual(sell_zone["touch_count"], 1)
+        self.assertEqual(buy_zone["pivot_shape"], "fast_v_reversal")
+        self.assertEqual(sell_zone["pivot_shape"], "fast_inverted_v_reversal")
+        self.assertLessEqual(buy_zone["reversal_speed_bars"], 3)
+        self.assertLessEqual(sell_zone["reversal_speed_bars"], 3)
         self.assertTrue(buy_zone["level_position"]["eligible"])
         self.assertTrue(sell_zone["level_position"]["eligible"])
 
     def test_hourly_box_helper_rejects_price_outside_the_original_zone(self):
         extended = asset("PF_EXTENDED", price=103.0)
+        extended["discovery_1h_candles"] = reversal_hourly_candles("bullish")
         zone = _hourly_swing_zone(extended, "bullish")
         self.assertFalse(zone["qualified"])
-        self.assertTrue(zone.get("reason"))
+        self.assertEqual(zone.get("reason"), "price_outside_allowed_level_box")
 
     def test_hourly_box_helper_fails_closed_when_hourly_candles_are_stale(self):
         stale = asset("PF_STALE", price=100.0)
