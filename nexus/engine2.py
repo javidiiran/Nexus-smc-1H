@@ -14,7 +14,7 @@ from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v8"
+SCHEMA_VERSION = "nexus.engine2.smc-selection.v9"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 FIFTEEN_MINUTES_MS = 15 * 60_000
@@ -538,7 +538,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 def _quarter_hour_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     """Discover valid 15m support/resistance boxes; price must currently be inside the box."""
     if direction not in ("bullish", "bearish"):
-        return {"qualified": False, "reason": "btc_15m_direction_unavailable"}
+        return {"qualified": False, "reason": "direction_unavailable"}
     candles = _quarter_hour_candles(asset)
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     if len(candles) < 80 or price is None or price <= 0:
