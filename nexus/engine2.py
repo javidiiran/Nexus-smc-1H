@@ -1293,7 +1293,8 @@ class TrendIntelligenceEngine:
                 "pullback_setup": pullback_setup,
                 "asset_15m_sqzmom_trigger": {"status": "ok" if sqzmom_ok else "not_qualified",
                                            "event": sqzmom_trigger, "allowed": sqzmom_ok,
-                                           "timeframe": "15m", "lookback_closed_candles": 5},
+                                           "timeframe": "15m", "lookback_closed_candles": 5,
+                                           "informational_only": True},
                 "asset_latest_smc_breaks": {
                     "15m": {"status": smc_15m_latest.get("status"),
                             "direction": smc_15m_latest_direction or None,
