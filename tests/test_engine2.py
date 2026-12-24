@@ -256,6 +256,14 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIn("asset_1h_price_not_in_pullback_zone",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
+    def test_asset_still_above_ema20_is_not_treated_as_a_pullback_bottom(self):
+        data = context("bullish", {"PF_NOT_PULLING_BACK": asset("PF_NOT_PULLING_BACK")})
+        data["assets"]["PF_NOT_PULLING_BACK"]["last_price"] = 100.5
+        result = self._run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_1h_price_not_in_pullback_zone",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
+
     def test_asset_without_aligned_4h_trend_is_not_selected(self):
         data = context("bullish", {"PF_NO_4H_TREND": asset("PF_NO_4H_TREND")})
         data["assets"]["PF_NO_4H_TREND"]["timeframes"]["4h"]["direction"] = "bearish"
