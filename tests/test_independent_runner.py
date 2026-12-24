@@ -243,6 +243,36 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
         retained = self.merge([candidate], [], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
         self.assertEqual(len(retained), 1)
 
+    def test_hourly_rsi_misalignment_removes_candidate_during_live_revalidation(self):
+        candidate = self.candidate()
+        candidate["asset_1h_rsi"]["allowed"] = False
+        selected = self.merge(
+            [candidate], [candidate],
+            self.engine1_context([(candidate["symbol"], 100.0, 1.0)]),
+        )
+        self.assertEqual(selected, [])
+
+    def test_hourly_fatigue_exhaustion_removes_candidate_during_live_revalidation(self):
+        candidate = self.candidate()
+        candidate["asset_1h_fatigue_allowed"] = False
+        candidate["asset_1h_fatigue_guard"] = {
+            "status": "blocked", "blocked": True,
+        }
+        selected = self.merge(
+            [candidate], [candidate],
+            self.engine1_context([(candidate["symbol"], 100.0, 1.0)]),
+        )
+        self.assertEqual(selected, [])
+
+    def test_missing_adx_er_score_does_not_block_structurally_valid_candidate(self):
+        candidate = self.candidate()
+        candidate["opportunity"]["adx_er_priority_score"] = 0.0
+        selected = self.merge(
+            [candidate], [],
+            self.engine1_context([(candidate["symbol"], 100.0, 1.0)]),
+        )
+        self.assertEqual([x["symbol"] for x in selected], [candidate["symbol"]])
+
     def test_same_sqzmom_event_does_not_change_candidate_identity_or_selected_at(self):
         candidate = self.candidate()
         fresh = self.candidate(event_id="pivot-1", zone_low=98.0, zone_high=102.0)
