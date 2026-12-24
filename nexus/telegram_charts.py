@@ -196,6 +196,65 @@ def _recent_smc_breakouts(
     return events[:max(1, int(limit))]
 
 
+def _draw_smc_breakout_boxes(
+    image: Image.Image, events: list[dict[str, Any]], chart_x_for_time: Any,
+    price_to_y: Any, pmin: float, pmax: float,
+    x0: int, x1: int, y0: int, y1: int, step: float,
+) -> tuple[Image.Image, int]:
+    """Draw every recent BTC 30m SMC box, edge-clipping boxes outside the visible price scale."""
+    drawn = 0
+    for number, event in enumerate(events, start=1):
+        low, high = float(event["low"]), float(event["high"])
+        if high < pmin:
+            top_box, bottom_box = y1 - 14, y1 - 2
+        elif low > pmax:
+            top_box, bottom_box = y0 + 2, y0 + 14
+        else:
+            top_box = max(y0, min(y1, price_to_y(high)))
+            bottom_box = max(y0, min(y1, price_to_y(low)))
+            if bottom_box - top_box < 8:
+                center = (top_box + bottom_box) // 2
+                top_box = max(y0, center - 4)
+                bottom_box = min(y1, top_box + 8)
+                top_box = max(y0, bottom_box - 8)
+
+        bullish = str(event.get("direction") or "").upper() == "BUY"
+        color = GREEN if bullish else RED
+        left = max(x0, min(x1, chart_x_for_time(int(event["creation_time"]))))
+        breakout_x = max(x0, min(x1, chart_x_for_time(int(event["candle_time"]))))
+        if breakout_x < left:
+            left, breakout_x = breakout_x, left
+        right_edge = min(x1, max(left + 4, int(left + SMC_BOX_CANDLES * step)))
+        box_layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        box_draw = ImageDraw.Draw(box_layer)
+        box_draw.rectangle(
+            (left, top_box, right_edge, bottom_box),
+            fill=(*color, 34), outline=(*color, 245), width=4,
+        )
+        image = Image.alpha_composite(image.convert("RGBA"), box_layer).convert("RGB")
+        draw = ImageDraw.Draw(image)
+        label_y = max(y0, min(y1 - 16, top_box + 2))
+        draw.text((left + 5, label_y), f"{number} {'BUY' if bullish else 'SELL'}",
+                  font=_font(12), fill=color)
+        drawn += 1
+    return image, drawn
+
+
+def _draw_wavetrend_two_lines(
+    draw: ImageDraw.ImageDraw, wt1: list[float], wt2: list[float],
+    x0: int, x1: int, y0: int, y1: int, low: float, high: float,
+) -> None:
+    """Draw exactly two continuous, thick WaveTrend lines: WT1 green and WT2 red."""
+    def points(values: list[float]) -> list[tuple[int, int]]:
+        return [
+            (int(x0 + i * (x1 - x0) / max(len(values) - 1, 1)),
+             int(y1 - (value - low) / max(high - low, 1e-9) * (y1 - y0)))
+            for i, value in enumerate(values)
+        ]
+    draw.line(points(wt1), fill=GREEN, width=5)
+    draw.line(points(wt2), fill=RED, width=5)
+
+
 def _valid(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result = []
     for candle in candles if isinstance(candles, list) else []:
@@ -251,7 +310,7 @@ def _tradingview_chart_png(
     candles: list[dict[str, Any]], symbol: str,
     width: int = 1110, height: int = 187,
 ) -> bytes:
-    """Render the last 48 closed 1H candles with TradingView; fall back locally if CDN fails."""
+    """Render exactly the last 20 closed 1H candles with TradingView; fall back locally if CDN fails."""
     sample = _valid(candles)[-TRADINGVIEW_VISIBLE_CANDLES:]
     bars = []
     previous_time = None
@@ -329,16 +388,20 @@ def render_asset_chart(
     candles_30m: list[dict[str, Any]], candles_15m: list[dict[str, Any]],
     level_range: dict[str, Any] | None = None,
     btc_candles_1h: list[dict[str, Any]] | None = None,
+    btc_candles_30m: list[dict[str, Any]] | None = None,
 ) -> bytes:
     """Render Nexus panels with 120-bar TradingView 1H charts for BTC and the asset."""
     h1, m30, m15 = _chart_candle_windows(candles_1h, candles_30m, candles_15m)
     h1_all = _valid(candles_1h)
     h1_calc = h1_all[-300:]  # Calculation history; only the last 120 bars are drawn.
-    m30_all = _valid(candles_30m)[-240:]  # Keep enough history to detect the latest five SMC breaks.
+    m30_all = _valid(candles_30m)[-240:]
     is_btc = str(symbol).upper() == BTC_SYMBOL
     btc_h1_all = h1_all if is_btc else _valid(btc_candles_1h or [])
+    btc_m30_all = m30_all if is_btc else _valid(btc_candles_30m or [])[-240:]
     if not is_btc and len(btc_h1_all) < 20:
         raise ValueError("کندل یک‌ساعته کافی برای نمودار TradingView بیت‌کوین موجود نیست")
+    if len(btc_m30_all) < 202:
+        raise ValueError("برای نمایش پنج باکس آخر شکست SMC بیت‌کوین، حداقل 202 کندل بسته‌شده 30M لازم است")
     if len(h1) < 20 or len(m30) < 15 or len(m15) < 15:
         raise ValueError(f"کندل کافی برای نمودار {symbol} موجود نیست")
     image = Image.new("RGB", (WIDTH, HEIGHT), BG)
@@ -440,7 +503,7 @@ def render_asset_chart(
     # Draw up to the five newest confirmed 30m SMC first-close breakouts.
     # This is chart annotation only; it does not affect scanning or signals.
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    breakouts = _recent_smc_breakouts(m30_all, now_ms, limit=5)
+    breakouts = _recent_smc_breakouts(btc_m30_all, now_ms, limit=5)
     h1_times = []
     for candle in h1:
         stamp = _num(candle, "time")
@@ -462,36 +525,13 @@ def render_asset_chart(
             index = min(valid_times, key=lambda pair: abs(pair[1] - stamp))[0]
         return int(x0 + (index + 0.5) * step)
 
-    visible_breakouts = [
-        event for event in breakouts
-        if event["high"] >= pmin and event["low"] <= pmax
-        and pmin <= event["close"] <= pmax
-    ]
-    for number, event in enumerate(visible_breakouts, start=1):
-        bullish = event["direction"] == "BUY"
-        color = GREEN if bullish else RED
-        left = max(x0, min(x1, chart_x_for_time(event["creation_time"])))
-        right = max(x0, min(x1, chart_x_for_time(event["candle_time"])))
-        if right < left:
-            left, right = right, left
-        top_box = py(min(event["high"], pmax))
-        bottom_box = py(max(event["low"], pmin))
-        # SMC zones have a fixed 10-visible-candle horizontal length;
-        # their vertical height remains the exact high/low price range.
-        right_edge = min(x1, max(left + 4, int(left + SMC_BOX_CANDLES * step)))
-        # Render the actual SMC order-block zone directly over price candles:
-        # a fully closed rectangle, colored by the confirmed breakout side.
-        # No text label or detached marker substitutes for the price box.
-        box_layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-        box_draw = ImageDraw.Draw(box_layer)
-        box_draw.rectangle(
-            (left, top_box, right_edge, bottom_box),
-            fill=(*color, 34),
-            outline=(*color, 245),
-            width=4,
-        )
-        image = Image.alpha_composite(image.convert("RGBA"), box_layer).convert("RGB")
-        draw = ImageDraw.Draw(image)
+    # Keep all five BTC 30m SMC boxes visible on every asset chart. Boxes outside
+    # the current price scale are clipped to the nearest chart edge, not discarded.
+    image, smc_boxes_drawn = _draw_smc_breakout_boxes(
+        image, breakouts, chart_x_for_time, py, pmin, pmax,
+        x0, x1, y0, y1, step,
+    )
+    draw = ImageDraw.Draw(image)
     last = float(_num(h1[-1], "close"))
     draw.text((x0, 575), f"Last 1H close: {last:.8g}   |   candles: {len(h1)}", font=small_font, fill=MUTED)
 
@@ -604,8 +644,8 @@ def render_asset_chart(
         draw.rounded_rectangle((28, top - 12, WIDTH - 24, bottom + 12), radius=16, fill=PANEL)
         draw.text((48, top - 4), title, font=label_font, fill=TEXT)
 
-        # The final two Trend View charts each carry the original WT_X
-        # oscillator underneath: WT1 direction-colored, WT2 orange, no histogram.
+        # The final two Trend View charts each carry WT_X below the price chart:
+        # exactly two continuous green/red lines, no histogram.
         chart_height = 112
         chart_bytes = _tradingview_chart_png(
             candles_for_chart, chart_symbol, width=1110, height=chart_height,
@@ -633,19 +673,9 @@ def render_asset_chart(
             yy = wy(level)
             if osc_top <= yy <= osc_bottom:
                 draw.line((osc_left, yy, osc_right, yy), fill=color, width=1)
-        def wx(index: int) -> int:
-            return int(osc_left + index * (osc_right - osc_left) / max(len(wt1) - 1, 1))
-        direction = 0
-        for i in range(1, len(wt1)):
-            if wt1[i] > wt1[i - 1]:
-                direction = 1
-            elif wt1[i] < wt1[i - 1]:
-                direction = -1
-            line_color = GREEN if direction > 0 else RED if direction < 0 else MUTED
-            draw.line((wx(i - 1), wy(wt1[i - 1]), wx(i), wy(wt1[i])),
-                      fill=line_color, width=3)
-        draw.line([(wx(i), wy(value)) for i, value in enumerate(wt2)],
-                  fill=(255, 139, 0), width=3)
+        _draw_wavetrend_two_lines(
+            draw, wt1, wt2, osc_left, osc_right, osc_top, osc_bottom, lo, hi,
+        )
 
     # TradingView chart panels use the last 20 closed 1H candles only.
     # Indicator and SMC calculations above retain their independent full windows.
@@ -681,11 +711,13 @@ def fetch_asset_chart(
     m30 = _closed_candles(client.get_candles(symbol, "30m", 480), 1800, now_ms)
     m15 = _closed_candles(client.get_candles(symbol, "15m", 120), 900, now_ms)
     btc_h1 = None
+    btc_m30 = m30
     if str(symbol).upper() != BTC_SYMBOL:
         btc_h1 = _closed_candles(client.get_candles(BTC_SYMBOL, "1h", 480), 3600, now_ms)
+        btc_m30 = _closed_candles(client.get_candles(BTC_SYMBOL, "30m", 480), 1800, now_ms)
     return render_asset_chart(
         symbol, h1, m30, m15, level_range=level_range,
-        btc_candles_1h=btc_h1,
+        btc_candles_1h=btc_h1, btc_candles_30m=btc_m30,
     )
 
 
