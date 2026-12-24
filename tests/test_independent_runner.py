@@ -1395,8 +1395,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         message = _signal_message(event)
         self.assertIn("🟢 PF_TESTUSD | خستگی ۱H: 42/100 (احتیاط/خارج از فهرست) | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", message)
-        self.assertNotIn("امتیاز:", message)
         self.assertNotIn("81.5/100", message)
+        self.assertIn("امتیاز: 42/100", message)
         self.assertIn("🟢🟡🔴", message)
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
@@ -2186,9 +2186,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(delivered, 1)
         self.assertEqual(events, [])
         self.assertFalse(send.call_args.kwargs["include_menu"])
-        save.assert_called_once()
-        self.assertEqual(save.call_args.args[0], runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH)
-        self.assertTrue(save.call_args.kwargs["compress"])
+        self.assertGreaterEqual(save.call_count, 2)
+        self.assertEqual(save.call_args_list[0].args[0], runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH)
+        self.assertEqual(save.call_args_list[0].args[1]["events"][0]["delivery_status"], "sending")
+        self.assertTrue(all(call.kwargs["compress"] for call in save.call_args_list))
 
 
     def test_signal_gate_uses_5m_filter_not_entry_zone_touch(self):
