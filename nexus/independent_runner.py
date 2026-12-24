@@ -1510,7 +1510,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     })
 
     filter_report = {
-        "generated_at": now, "engine": "engine2_1h_box_persistent_top10_selection",
+        "generated_at": now, "engine": "engine2_1h_pullback_continuation_top20_selection",
         "btc_gate": gate, "universe_count": raw_result.get("universe_count", 0),
         "eligible_count": raw_result.get("eligible_count", len(selected)),
         "selected_count": len(selected),
@@ -1535,7 +1535,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
-        "engine": "engine2_btc_permission_1h_box_persistent_top10_and_integrated_signal_monitor",
+        "engine": "engine2_btc_permission_1h_pullback_continuation_top20_and_integrated_signal_monitor",
         "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
