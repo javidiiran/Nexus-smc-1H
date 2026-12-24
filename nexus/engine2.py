@@ -404,7 +404,7 @@ def _hourly_swing_zone(
         reversal_strength = min(approach_atr, reaction_atr)
         strength_score = 35.0 * _clamp(reversal_strength / 1.8)
         reaction_score = 25.0 * _clamp(reaction_atr / 2.2)
-        speed_score = 20.0 * _clamp((4.0 - reaction_bars) / 3.0)
+        speed_score = (20.0 * _clamp((7.0 - reaction_bars) / 6.0) if reaction_bars is not None\n                       else 10.0 * _clamp(reaction_atr / 1.5))
         freshness_score = 20.0 * _clamp(1.0 - age / 96.0)
         structural_score = min(100.0, strength_score + reaction_score + speed_score + freshness_score)
         score = min(100.0, structural_score + float(position.get("proximity_score") or 0.0))
@@ -430,7 +430,7 @@ def _hourly_swing_zone(
             "zone_score": round(score, 2),
             "selection_score": round(score + 5.0 * _clamp(1.0 - age / 96.0), 3),
             "price_position": position.get("state"), "level_position": position,
-            "price_box_rule": "single_confirmed_rejection_pivot_with_fast_close_follow_through",
+            "price_box_rule": "multi_candle_support_resistance_reaction_area",
             "reason": position.get("reason"),
         })
     if not candidates:
