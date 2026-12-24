@@ -920,6 +920,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "exit-from-engine2_signal", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
             "eligible": True, "swing_setup": dict(old_box),
+            "asset_1h_rsi": {"status": "ok", "allowed": True, "value": 65.0, "signal": 50.0},
+            "asset_1h_fatigue_guard": {"status": "healthy", "blocked": False},
+            "asset_1h_fatigue_allowed": True,
             "discovery_setup": {"timeframe": "1h", "continuation_structure": {
                 "qualified": True, "timeframe": "1h", "direction": "bullish",
             }, "zone": {
@@ -998,6 +1001,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         evaluation = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
             "eligible": True, "score": 90.0, "swing_setup": new_box,
+            "asset_1h_rsi": {"status": "ok", "allowed": True, "value": 65.0, "signal": 50.0},
+            "asset_1h_fatigue_guard": {"status": "healthy", "blocked": False},
+            "asset_1h_fatigue_allowed": True,
             "discovery_setup": {"timeframe": "1h", "continuation_structure": {
                 "qualified": True, "timeframe": "1h", "direction": "bullish",
             }, "zone": {
