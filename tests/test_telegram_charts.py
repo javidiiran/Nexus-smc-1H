@@ -72,7 +72,7 @@ class TelegramChartTests(unittest.TestCase):
         with patch("nexus.telegram_charts._tradingview_chart_png", side_effect=fake_tradingview_chart_png) as tradingview:
             image_bytes = render_asset_chart(
                 "PF_XBTUSD", candles(60, 65000.0),
-                candles(40, 65000.0, 1800), candles(40, 65000.0, 900),
+                candles(480, 65000.0, 1800), candles(40, 65000.0, 900),
             )
         self.assertEqual(tradingview.call_count, 1)
         self.assertEqual(tradingview.call_args.args[1], "PF_XBTUSD")
