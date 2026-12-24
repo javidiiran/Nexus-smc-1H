@@ -469,7 +469,7 @@ class TelegramControllerTests(unittest.TestCase):
             },
             "per_asset": [
                 {"symbol": "PF_A", "asset_gate": {"sqzmom_reversal_15m": True, "rsi_1h": True,
-                 "fatigue_1h": True, "smc_breaks_15m_30m_aligned": True}},
+                 "fatigue_1h": True, "smc_break_15m_aligned": True}},
                 {"symbol": "PF_B", "asset_gate": {"sqzmom_reversal_15m": False, "rsi_1h": False,
                  "fatigue_1h": True, "smc_breaks_15m_30m_aligned": True}},
                 {"symbol": "PF_C", "asset_gate": {"sqzmom_reversal_15m": False, "rsi_1h": True,
