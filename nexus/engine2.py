@@ -1217,7 +1217,7 @@ class TrendIntelligenceEngine:
                                   "minimum_potential_reward_risk": 1.0,
                                   "description": "Require intact confirmed 1H swing target with at least 15% of estimated 12h range and >=1R structural reward/risk."},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "BTC 30m permission is unchanged. Initial admission requires the 15m support/resistance box, direction-aligned 15m SMC breakout, aligned asset 1H trend, 1H RSI and 1H fatigue. Daily/6h mover quotas and past-return ranking are unchanged. The 12h score remains an uncalibrated opportunity ranking. No fixed expiry is applied; persistence follows the original 15m box and live 1H confirmation gates.",
+                "note": "BTC permission requires aligned latest 15m and 30m SMC breaks plus the existing 1H RSI and fatigue controls. Initial admission requires the 15m support/resistance box, aligned asset 1H trend, fresh 15m SMC trigger, and aligned latest asset 15m/30m SMC breaks; existing asset 1H RSI and fatigue controls remain mandatory. Daily/6h mover quotas and past-return ranking are unchanged. The 12h score remains an uncalibrated opportunity ranking. No fixed expiry is applied; persistence follows the original 15m box, aligned latest asset 15m/30m SMC breaks, and live 1H confirmation gates.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
