@@ -1248,6 +1248,8 @@ def _merge_level_box_candidate_retention(
         price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
         zone = ((old.get("discovery_setup") or {}).get("zone")
                 or old.get("swing_setup") or {})
+        if str(zone.get("timeframe") or "").lower() != "1h":
+            return None
         zone_low = _number(zone.get("zone_low", zone.get("allowed_price_box_low")))
         zone_high = _number(zone.get("zone_high", zone.get("allowed_price_box_high")))
         atr = _e2_atr(candles, 14)
@@ -1337,6 +1339,19 @@ def _merge_level_box_candidate_retention(
             continue
         symbol = str(fresh.get("symbol") or "").upper()
         if not symbol or str(fresh.get("direction") or "").lower() != direction:
+            continue
+        fresh_zone = (fresh.get("discovery_setup") or {}).get("zone") or {}
+        if fresh_zone.get("qualified") is not True or str(fresh_zone.get("timeframe") or "").lower() != "1h":
+            continue
+        fresh_low = _number(fresh_zone.get("zone_low"))
+        fresh_high = _number(fresh_zone.get("zone_high"))
+        fresh_price = (_number(fresh.get("last_price"))
+                       or _number((fresh.get("swing_setup") or {}).get("current_price"))
+                       or _number(fresh_zone.get("price")))
+        fresh_position = fresh_zone.get("level_position") or {}
+        if (fresh_low is None or fresh_high is None or fresh_price is None
+                or fresh_high <= fresh_low or not fresh_low <= fresh_price <= fresh_high
+                or fresh_position.get("eligible") is False):
             continue
         prior = pool.get(symbol)
         item = dict(fresh)
