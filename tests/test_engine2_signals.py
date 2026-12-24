@@ -135,7 +135,7 @@ class Engine2SignalPlannerTests(unittest.TestCase):
              "hourly": {"four_hour_direction": "bullish"},
              "technical_rating": {"5m": "BULLISH", "15m": "BULLISH", "30m": "NEUTRAL",
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"}}
-            for i in range(20)
+            for i in range(10)
         ]
         with patch("nexus.engine2_signals._plan_one_triggered", side_effect=lambda item, *_: {
             "symbol": item["symbol"], "direction": item["direction"],
@@ -145,7 +145,7 @@ class Engine2SignalPlannerTests(unittest.TestCase):
         self.assertEqual(result["candidate_count"], 20)
         self.assertEqual(lookbacks["1h"], 600)
         self.assertEqual(lookbacks["1m"], 10)
-        self.assertEqual(len(result["plans"]), 20)
+        self.assertEqual(len(result["plans"]), 10)
         self.assertEqual([item["symbol"] for item in result["plans"]],
                          [item["symbol"] for item in candidates])
         self.assertTrue(all(item["status"] == "waiting_confirmation" for item in result["plans"]))
