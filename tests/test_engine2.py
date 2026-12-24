@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from nexus.engine1 import _sqzmom as engine1_sqzmom
-from nexus.engine2 import (TrendIntelligenceEngine, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_histogram_series, _sqzmom_reversal_trigger)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_histogram_series, _sqzmom_reversal_trigger)
 
 
 def hourly_candles(direction="bullish"):
@@ -110,13 +110,47 @@ def context(direction="bullish", assets=None):
 
 def valid_zone(direction="bullish"):
     return {
-        "qualified": True, "timeframe": "15m",
-        "location": "15m_support" if direction == "bullish" else "15m_resistance",
+        "qualified": True, "timeframe": "1h",
+        "location": "1h_support" if direction == "bullish" else "1h_resistance",
         "zone_low": 99.5, "zone_high": 100.5, "atr": 1.0,
         "zone_score": 60.0, "distance_atr": 0.0,
         "level_position": {"eligible": True, "state": "inside_box"},
         "price_position": "inside_box",
     }
+
+
+class HourlySupportResistanceBoxTests(unittest.TestCase):
+    def test_hourly_box_helper_finds_buy_support_and_sell_resistance(self):
+        buy_asset = asset("PF_BUY", price=99.8)
+        sell_asset = asset("PF_SELL", price=100.2)
+        sell_asset["discovery_1h_candles"] = hourly_candles("bearish")
+        sell_asset["daily_trend"]["direction"] = "bearish"
+        sell_asset["timeframes"]["1h"]["direction"] = "bearish"
+        sell_asset["timeframes"]["4h"]["direction"] = "bearish"
+        buy_zone = _hourly_swing_zone(buy_asset, "bullish")
+        sell_zone = _hourly_swing_zone(sell_asset, "bearish")
+        self.assertTrue(buy_zone["qualified"], buy_zone)
+        self.assertTrue(sell_zone["qualified"], sell_zone)
+        self.assertEqual(buy_zone["timeframe"], "1h")
+        self.assertEqual(buy_zone["location"], "1h_support")
+        self.assertEqual(sell_zone["timeframe"], "1h")
+        self.assertEqual(sell_zone["location"], "1h_resistance")
+        self.assertTrue(buy_zone["level_position"]["eligible"])
+        self.assertTrue(sell_zone["level_position"]["eligible"])
+
+    def test_hourly_box_helper_rejects_price_outside_the_original_zone(self):
+        extended = asset("PF_EXTENDED", price=103.0)
+        zone = _hourly_swing_zone(extended, "bullish")
+        self.assertFalse(zone["qualified"])
+        self.assertTrue(zone.get("reason"))
+
+    def test_hourly_box_helper_fails_closed_when_hourly_candles_are_stale(self):
+        stale = asset("PF_STALE", price=100.0)
+        for candle in stale["discovery_1h_candles"]:
+            candle["time"] -= 10 * 60 * 60 * 1000
+        zone = _hourly_swing_zone(stale, "bullish")
+        self.assertFalse(zone["qualified"])
+        self.assertEqual(zone["reason"], "1h_candles_stale_or_missing")
 
 
 class Engine2LevelSelectionTests(unittest.TestCase):
@@ -125,7 +159,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         fatigue = fatigue or {"status": "healthy", "blocked": False, "score": 0}
         with patch.object(TrendIntelligenceEngine, "_btc_gate",
                           return_value={"active": True, "direction": direction}), \
-             patch("nexus.engine2._quarter_hour_swing_zone",
+             patch("nexus.engine2._hourly_swing_zone",
                    return_value=zone or valid_zone(direction)), \
              patch("nexus.engine2._sqzmom_reversal_trigger", return_value={
                  "qualified": True, "direction": direction, "timeframe": "15m",
@@ -188,11 +222,12 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(result["selection_diagnostics"]["opportunity_quality_passed_count"], 0)
         self.assertEqual(result["selection_diagnostics"]["opportunity_quality_rejected_count"], 1)
 
-    def test_asset_is_selected_with_direction_aligned_15m_smc_trigger(self):
+    def test_asset_is_selected_inside_directional_1h_support_box(self):
         result = self._run(context("bullish", {"PF_BUY": asset("PF_BUY")}))
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_BUY"])
         self.assertTrue(result["selected_top_20"][0]["asset_gate"]["passed"])
-        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "15m")
+        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "1h")
+        self.assertTrue(result["selected_top_20"][0]["asset_gate"]["support_resistance_box_1h"])
 
     def test_support_resistance_zone_does_not_change_opportunity_score(self):
         sample = asset("PF_ZONEUSD")
@@ -205,21 +240,21 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(outside["score"], inside["score"])
         self.assertNotIn("1h_box_reaction", outside["components"])
 
-    def test_support_resistance_box_is_not_an_asset_admission_gate(self):
+    def test_support_resistance_box_is_a_mandatory_asset_admission_gate(self):
         zone = valid_zone("bullish")
         zone["qualified"] = False
         zone["reason"] = "price_below_bullish_support"
         result = self._run(context("bullish", {"PF_OUT": asset("PF_OUT")}), zone=zone)
-        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_OUT"])
-        self.assertTrue(result["selected_top_20"][0]["asset_gate"]["passed"])
-        self.assertNotIn("price_below_bullish_support",
-                         result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertFalse(result["all_asset_evaluations"][0]["asset_gate"]["passed"])
+        self.assertIn("asset_price_outside_1h_support_resistance_box",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_sell_selection_uses_resistance_box_not_support_box(self):
         result = self._run(context("bearish", {"PF_SELL": asset("PF_SELL")}),
                            zone=valid_zone("bearish"), rsi=(40.0, 50.0))
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_SELL"])
-        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["location"], "15m_resistance")
+        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["location"], "1h_resistance")
 
     def test_legacy_15m_trigger_is_not_a_fifth_asset_admission_gate(self):
         data = context("bullish", {"PF_NO_LEGACY_TRIGGER": asset("PF_NO_LEGACY_TRIGGER")})
@@ -230,17 +265,19 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_LEGACY_TRIGGER"])
         gate = result["selected_top_20"][0]["asset_gate"]
         self.assertEqual(set(gate), {
-            "rsi_1h", "fatigue_1h", "smc_break_15m_aligned",
-            "trend_4h_aligned", "daily_trend_aligned", "pullback_1h", "passed",
+            "rsi_1h", "fatigue_1h", "trend_1h_aligned",
+            "trend_4h_aligned", "daily_trend_aligned",
+            "support_resistance_box_1h", "passed",
         })
 
-    def test_asset_1h_trend_is_informational_not_a_fifth_admission_gate(self):
+    def test_asset_1h_trend_must_align_with_the_permitted_direction(self):
         data = context("bullish", {"PF_WRONG_TREND": asset("PF_WRONG_TREND")})
         data["assets"]["PF_WRONG_TREND"]["timeframes"]["1h"]["direction"] = "bearish"
         result = self._run(data)
-        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_WRONG_TREND"])
-        self.assertTrue(result["selected_top_20"][0]["asset_1h_trend"]["informational_only"])
-        self.assertNotIn("trend_1h", result["selected_top_20"][0]["asset_gate"])
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertFalse(result["all_asset_evaluations"][0]["asset_gate"]["trend_1h_aligned"])
+        self.assertIn("asset_1h_trend_missing_or_misaligned",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_stale_15m_sqzmom_candles_do_not_block_asset_selection(self):
         data = context("bullish", {"PF_STALE_15M": asset("PF_STALE_15M")})
@@ -252,21 +289,24 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                          result["all_asset_evaluations"][0]["rejection_reasons"])
         self.assertTrue(result["all_asset_evaluations"][0]["asset_15m_sqzmom_trigger"]["informational_only"])
 
-    def test_asset_outside_1h_ema_pullback_zone_is_not_selected(self):
-        data = context("bullish", {"PF_EXTENDED": asset("PF_EXTENDED")})
-        data["assets"]["PF_EXTENDED"]["last_price"] = 104.0
-        result = self._run(data)
+    def test_asset_outside_1h_support_box_is_not_selected(self):
+        zone = valid_zone("bullish")
+        zone["qualified"] = False
+        zone["reason"] = "price_outside_1h_support_resistance_box"
+        result = self._run(
+            context("bullish", {"PF_EXTENDED": asset("PF_EXTENDED")}), zone=zone,
+        )
         self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_1h_price_not_in_pullback_zone",
+        self.assertIn("asset_price_outside_1h_support_resistance_box",
                       result["all_asset_evaluations"][0]["rejection_reasons"])
 
-    def test_asset_still_above_ema20_is_not_treated_as_a_pullback_bottom(self):
-        data = context("bullish", {"PF_NOT_PULLING_BACK": asset("PF_NOT_PULLING_BACK")})
-        data["assets"]["PF_NOT_PULLING_BACK"]["last_price"] = 100.5
+    def test_15m_asset_smc_break_is_not_an_admission_gate(self):
+        data = context("bullish", {"PF_NO_SMC": asset("PF_NO_SMC")})
+        data["assets"]["PF_NO_SMC"]["smc_15m_latest_breakout"] = {
+            "status": "no_recent_breakout", "event": None,
+        }
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_1h_price_not_in_pullback_zone",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_SMC"])
 
     def test_asset_without_aligned_4h_trend_is_not_selected(self):
         data = context("bullish", {"PF_NO_4H_TREND": asset("PF_NO_4H_TREND")})
@@ -309,10 +349,12 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 10)
         self.assertEqual([x["symbol"] for x in selected[:10]],
-                         [f"PF_A{i:02d}" for i in range(9, -1, -1)])
-        self.assertTrue(all(x["daily_top_10_priority"] for x in selected))
+                         [f"PF_A{i:02d}" for i in range(24, 14, -1)])
+        self.assertFalse(any(x["daily_top_10_priority"] for x in selected))
         self.assertTrue(all(x["asset_gate"]["daily_trend_aligned"] for x in selected))
         self.assertTrue(all(x.get("change_6h_pct") is not None for x in selected))
+        self.assertTrue(all(x["selection_priority"] == "12h_forward_opportunity_score_descending"
+                            for x in selected))
 
     def test_market_aligned_trend_leader_in_directional_daily_top10_gets_first_priority(self):
         for direction, rsi, daily_return, trend_score in (
@@ -339,7 +381,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             self.assertTrue(selected[0]["asset_gate"]["daily_trend_aligned"])
             self.assertEqual(
                 selected[0]["selection_priority"],
-                "market_aligned_trend_and_directional_daily_top_10",
+                "12h_forward_opportunity_score_descending",
             )
 
     def test_range_or_late_daily_trends_are_rejected_from_the_shortlist(self):
@@ -486,17 +528,18 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         data["assets"]["PF_MISALIGNED_30M"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
         result = self._run(data)
         evaluation = result["all_asset_evaluations"][0]
-        self.assertTrue(evaluation["asset_gate"]["smc_break_15m_aligned"])
+        self.assertTrue(evaluation["asset_gate"]["support_resistance_box_1h"])
+        self.assertNotIn("smc_break_15m_aligned", evaluation["asset_gate"])
         self.assertNotIn("asset_latest_15m_smc_break_missing_or_misaligned",
                          evaluation["rejection_reasons"])
 
-    def test_candidate_requires_latest_15m_breakout_aligned_even_if_recent_trigger_passes(self):
+    def test_candidate_does_not_require_latest_15m_asset_breakout(self):
         data = context("bullish", {"PF_MISALIGNED_15M": asset("PF_MISALIGNED_15M")})
         data["assets"]["PF_MISALIGNED_15M"]["smc_15m_latest_breakout"]["event"]["direction"] = "bearish"
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_latest_15m_smc_break_missing_or_misaligned",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_MISALIGNED_15M"])
+        self.assertNotIn("asset_latest_15m_smc_break_missing_or_misaligned",
+                         result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_closed_btc_window_always_returns_empty_list(self):
         data = context("bullish", {"PF_BUY": asset("PF_BUY")})

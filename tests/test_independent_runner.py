@@ -138,137 +138,148 @@ class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
         self.assertAlmostEqual(result["PF_TESTUSD"]["until_ts"], existing_until.timestamp())
 
 
-class SQZMOMOneHourPersistenceTests(unittest.TestCase):
+class OneHourBoxPersistentCandidateTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime.now(timezone.utc)
         self.now_ms = int(self.now.timestamp() * 1000)
 
+    def engine1_context(self, symbols_prices):
+        assets = {}
+        for symbol, price, daily_return in symbols_prices:
+            candles = []
+            start = self.now_ms - 99 * 60 * 60 * 1000
+            for index in range(100):
+                close = 99.5 + index * 0.004
+                candles.append({
+                    "time": start + index * 60 * 60 * 1000,
+                    "open": close - 0.01, "high": close + 0.5,
+                    "low": close - 0.5, "close": close, "volume": 1000.0,
+                })
+            assets[symbol] = {
+                "symbol": symbol, "last_price": price, "last_closed_price": price,
+                "daily_trend": {
+                    "return_24h_pct": daily_return, "direction": "bullish",
+                    "trend_stage": "persistent", "range_like": False,
+                    "late_or_extended": False,
+                },
+                "timeframes": {
+                    "1h": {"status": "ok", "direction": "bullish",
+                           "momentum_pct": {"6bar": 0.6}},
+                    "4h": {"status": "ok", "direction": "bullish",
+                           "trend_score": 70.0, "trend_stage": "strong_trend"},
+                },
+                "discovery_1h_candles": candles,
+                "derivatives": {"quote_volume_24h": 1_000_000.0},
+            }
+        return {"generated_at": self.now.isoformat(), "assets": assets}
+
     def candidate(self, symbol="PF_KEEPUSD", event_id="pivot-1", score=10.0,
-                  selected_at=None, expiry=None):
+                  selected_at=None, zone_low=99.0, zone_high=101.0, daily=1.0):
         selected_at = selected_at or self.now.isoformat()
+        zone = {
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "zone_low": zone_low, "zone_high": zone_high, "atr": 1.0,
+            "price": 100.0, "level_position": {"eligible": True, "state": "inside_box_range"},
+        }
         return {
-            "symbol": symbol, "source_key": symbol, "direction": "bullish",
-            "eligible": True, "score": score, "daily_return_24h_pct": 1.0,
-            "opportunity": {"score": score, "forward_opportunity_score": score,
-                            "components": {"structural_room": 1.0}},
-            "discovery_setup": {"trigger_15m": {
+            "candidate_id": f"id-{symbol}", "symbol": symbol, "source_key": symbol,
+            "direction": "bullish", "eligible": True, "score": score,
+            "daily_return_24h_pct": daily, "change_6h_pct": 0.6,
+            "opportunity": {
+                "score": score, "forward_opportunity_score": score,
+                "trend_quality_score": score / 2,
+                "components": {"structural_room": 1.0},
+            },
+            "discovery_setup": {"zone": zone, "trigger_15m": {
                 "qualified": True, "direction": "bullish", "event_id": event_id,
                 "pivot_candle_time": self.now_ms,
             }},
+            "swing_setup": {
+                "qualified": True, "timeframe": "1h",
+                "allowed_price_box_low": zone_low, "allowed_price_box_high": zone_high,
+            },
             "selected_at": selected_at,
-            "selection_expires_at_ms": expiry if expiry is not None else self.now_ms + 60 * 60 * 1000,
-            "selection_policy_version": "sqzmom15_v1",
-            "asset_gate": {"sqzmom_reversal_15m": True},
+            "selection_expires_at_ms": self.now_ms - 1,
+            "selection_policy_version": "legacy",
+            "asset_gate": {"rsi_1h": True, "fatigue_1h": True},
         }
 
-    def engine1_context(self, symbol, price=100.0):
-        return {"assets": {symbol: {
-            "symbol": symbol, "last_price": price,
-            "timeframes": {
-                "1h": {"ema": {"ema20": 100.0, "ema50": 98.0}, "atr14": 1.0},
-                "4h": {
-                    "status": "ok", "direction": "bullish",
-                    "trend_score": 70.0, "trend_stage": "strong_trend",
-                },
-            },
-        }}}
+    def merge(self, fresh, previous, context, now_ms=None):
+        with patch.object(runner, "_rsi_signal_pair", return_value=(65.0, 50.0)), \
+             patch.object(runner, "evaluate_hourly_fatigue",
+                          return_value={"status": "healthy", "blocked": False, "score": 5}), \
+             patch.object(runner, "_nexus_12h_opportunity_score", side_effect=lambda asset, direction, zone, *_: {
+                 "score": 10.0, "forward_opportunity_score": 8.0,
+                 "trend_quality_score": 2.0, "quality_passed": True,
+             }):
+            return _merge_level_box_candidate_retention(
+                fresh, previous, context, "bullish", now_ms or self.now_ms,
+            )
 
-    def test_candidate_expires_after_one_hour_even_if_level_box_still_contains_price(self):
-        candidate = self.candidate(expiry=self.now_ms + 60 * 60 * 1000)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            retained = _merge_level_box_candidate_retention(
-                [], [candidate], self.engine1_context(candidate["symbol"]), "bullish",
-                self.now_ms + 59 * 60 * 1000,
-            )
-            expired = _merge_level_box_candidate_retention(
-                [self.candidate(event_id="pivot-1")], [candidate], self.engine1_context(candidate["symbol"]), "bullish",
-                self.now_ms + 61 * 60 * 1000,
-            )
+    def test_candidate_persists_beyond_one_hour_while_original_box_and_conditions_hold(self):
+        selected_at = (self.now - timedelta(hours=4)).isoformat()
+        candidate = self.candidate(selected_at=selected_at)
+        retained = self.merge([], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
         self.assertEqual(len(retained), 1)
-        self.assertEqual(expired, [])
+        self.assertEqual(retained[0]["selected_at"], selected_at)
+        self.assertNotIn("selection_expires_at_ms", retained[0])
+        self.assertIn("no_time_expiry", retained[0]["retention_policy"])
 
     def test_previous_candidate_is_retained_without_sqzmom_metadata(self):
         legacy = self.candidate()
         legacy.pop("selection_policy_version", None)
         legacy.pop("asset_gate", None)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            retained = _merge_level_box_candidate_retention(
-                [], [legacy], self.engine1_context(legacy["symbol"]), "bullish", self.now_ms + 5 * 60 * 1000,
-            )
+        legacy["discovery_setup"].pop("trigger_15m", None)
+        retained = self.merge([], [legacy], self.engine1_context([(legacy["symbol"], 100.0, 1.0)]))
         self.assertEqual(len(retained), 1)
 
-    def test_support_resistance_box_is_not_required_for_one_hour_retention(self):
+    def test_original_1h_support_resistance_box_is_mandatory_for_retention(self):
         candidate = self.candidate()
+        candidate["discovery_setup"].pop("zone")
         candidate.pop("swing_setup", None)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            retained = _merge_level_box_candidate_retention(
-                [], [candidate], self.engine1_context(candidate["symbol"]), "bullish", self.now_ms + 10 * 60 * 1000,
-            )
-        self.assertEqual(len(retained), 1)
-        self.assertNotIn("swing_setup", retained[0])
-
-    def test_same_sqzmom_event_does_not_restart_the_one_hour_clock(self):
-        candidate = self.candidate()
-        later_ms = self.now_ms + 20 * 60 * 1000
-        fresh = self.candidate(event_id="pivot-1")
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [fresh], [candidate], self.engine1_context(candidate["symbol"]), "bullish", later_ms,
-            )
-        self.assertEqual(len(selected), 1)
-        self.assertEqual(selected[0]["selected_at"], candidate["selected_at"])
-        self.assertEqual(selected[0]["selection_expires_at_ms"], candidate["selection_expires_at_ms"])
-        self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
-
-    def test_new_sqzmom_event_does_not_reselect_or_restart_one_hour(self):
-        old = self.candidate(event_id="pivot-old")
-        fresh = self.candidate(event_id="pivot-new")
-        later_ms = self.now_ms + 20 * 60 * 1000
-        with patch.object(runner, "utc_now", return_value=self.now + timedelta(minutes=20)):
-            selected = _merge_level_box_candidate_retention(
-                [fresh], [old], self.engine1_context(old["symbol"]), "bullish", later_ms,
-            )
-        self.assertEqual(len(selected), 1)
-        self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
-        self.assertEqual(selected[0]["selection_expires_at_ms"], old["selection_expires_at_ms"])
-        self.assertEqual(selected[0]["selected_at"], old["selected_at"])
-
-    def test_retained_candidate_is_removed_after_leaving_the_1h_pullback_zone(self):
-        old = self.candidate()
-        context = self.engine1_context(old["symbol"], price=101.0)
-        with patch.object(runner, "utc_now", return_value=self.now):
-            retained = _merge_level_box_candidate_retention(
-                [], [old], context, "bullish", self.now_ms + 10 * 60 * 1000,
-            )
+        retained = self.merge([], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]))
         self.assertEqual(retained, [])
 
-    def test_daily_directional_top_ten_precedes_opportunity_score(self):
-        daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0)
-        high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0)
-        assets = {"PF_DAILY": {
-            "symbol": "PF_DAILY",
-            "daily_trend": {
-                "return_24h_pct": 30.0, "direction": "bullish",
-                "trend_stage": "persistent", "range_like": False,
-                "late_or_extended": False,
-            },
-            "timeframes": {"4h": {
-                "status": "ok", "direction": "bullish",
-                "trend_score": 70.0, "trend_stage": "strong_trend",
-            }},
-        }}
-        for index in range(10):
-            symbol = f"PF_MID{index}"
-            assets[symbol] = {"symbol": symbol, "daily_trend": {"return_24h_pct": 20.0-index}}
-        assets["PF_SCORE"] = {"symbol": "PF_SCORE", "daily_trend": {"return_24h_pct": -50.0}}
-        with patch.object(runner, "utc_now", return_value=self.now):
-            selected = _merge_level_box_candidate_retention(
-                [high_score, daily], [], {"assets": assets}, "bullish", self.now_ms,
-            )
-        self.assertEqual(selected[0]["symbol"], "PF_DAILY")
-        self.assertTrue(selected[0]["daily_top_10_priority"])
-        self.assertTrue(selected[0]["trend_and_daily_top_10_priority"])
-        self.assertFalse(selected[1]["daily_top_10_priority"])
+    def test_same_sqzmom_event_does_not_change_candidate_identity_or_selected_at(self):
+        candidate = self.candidate()
+        fresh = self.candidate(event_id="pivot-1", zone_low=98.0, zone_high=102.0)
+        selected = self.merge(
+            [fresh], [candidate], self.engine1_context([(candidate["symbol"], 100.0, 1.0)]),
+            self.now_ms + 20 * 60 * 1000,
+        )
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["candidate_id"], candidate["candidate_id"])
+        self.assertEqual(selected[0]["selected_at"], candidate["selected_at"])
+        self.assertEqual(selected[0]["discovery_setup"]["zone"]["zone_low"], 99.0)
+        self.assertEqual(selected[0]["selection_origin"], "persistent_incumbent")
+
+    def test_new_sqzmom_event_does_not_restart_candidate_or_replace_original_box(self):
+        old = self.candidate(event_id="pivot-old")
+        fresh = self.candidate(event_id="pivot-new", zone_low=98.0, zone_high=102.0)
+        selected = self.merge(
+            [fresh], [old], self.engine1_context([(old["symbol"], 100.0, 1.0)]),
+            self.now_ms + 20 * 60 * 1000,
+        )
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["candidate_id"], old["candidate_id"])
+        self.assertEqual(selected[0]["selected_at"], old["selected_at"])
+        self.assertEqual(selected[0]["discovery_setup"]["zone"]["zone_high"], 101.0)
+
+    def test_retained_candidate_is_removed_after_leaving_the_original_1h_box(self):
+        old = self.candidate()
+        retained = self.merge([], [old], self.engine1_context([(old["symbol"], 102.0, 1.0)]))
+        self.assertEqual(retained, [])
+
+    def test_daily_top_ten_marker_does_not_override_forward_opportunity_ranking(self):
+        daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0, daily=1.0)
+        high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0, daily=-5.0)
+        rows = [(daily["symbol"], 100.0, 1.0), (high_score["symbol"], 100.0, -5.0)]
+        rows.extend((f"PF_MID{i}", 100.0, float(10 - i)) for i in range(9))
+        selected = self.merge([daily, high_score], [], self.engine1_context(rows))
+        self.assertEqual(selected[0]["symbol"], "PF_SCORE")
+        self.assertTrue(next(x for x in selected if x["symbol"] == "PF_DAILY")["daily_top_10_priority"])
+
+
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
@@ -431,11 +442,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("btc_direction_signal_window", state)
 
     def test_engine2_signal_status_writer_skips_clock_and_price_only_changes(self):
-        old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
-        old_published_at = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
+        old_signature = runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE
+        old_published_at = runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT
         try:
-            runner._LAST_ENGINE3_STATUS_SIGNATURE = None
-            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+            runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE = None
+            runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = 0.0
             status = {
                 "checked_at": "t1", "candidate_count": 1,
                 "source_engine2_generated_at": "engine2-1",
@@ -461,14 +472,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 self.assertTrue(runner._save_engine2_signal_status_if_due(
                     actionable_change, "token", "owner/repo", "status"
                 ))
-                runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+                runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = 0.0
                 self.assertTrue(runner._save_engine2_signal_status_if_due(
                     actionable_change, "token", "owner/repo", "status"
                 ))
                 self.assertEqual(save.call_count, 3)
         finally:
-            runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
-            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published_at
+            runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE = old_signature
+            runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = old_published_at
 
     def test_engine2_signal_state_writer_skips_updated_at_only_changes(self):
         previous = {
@@ -887,16 +898,23 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "qualified": True, "timeframe": "15m", "location": "15m_support",
-            "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0,
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+            "current_price": 100.0,
+            "level_position": {"eligible": True, "state": "inside_box_range"},
         }
         candidate = {
             "candidate_id": "exit-from-engine2_signal", "source_key": "PF_EXITUSD",
             "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
             "eligible": True, "swing_setup": dict(old_box),
-            "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:new-event"}},
+            "discovery_setup": {"timeframe": "1h", "zone": {
+                "qualified": True, "timeframe": "1h", "location": "1h_support",
+                "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0, "price": 100.0,
+                "level_position": {"eligible": True, "state": "inside_box_range"},
+            }, "trigger_15m": {"event_id": "sqzmom15:new-event"}},
         }
         context = {
             "generated_at": now.isoformat(),
@@ -919,7 +937,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
         engine_class.return_value.run.return_value = raw_result
         previous_candidate = dict(candidate)
-        previous_candidate["discovery_setup"] = {"trigger_15m": {"event_id": "sqzmom15:old-event"}}
+        previous_candidate["discovery_setup"] = {"timeframe": "1h", "zone": {
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0, "price": 100.0,
+            "level_position": {"eligible": True, "state": "inside_box_range"},
+        }, "trigger_15m": {"event_id": "sqzmom15:old-event"}}
         previous = {"btc_hourly_direction": "bullish", "active_candidates": [previous_candidate],
                     "resolved_blocks": {}}
         engine2_signal_state = {"resolved_candidates": {
@@ -951,17 +973,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "qualified": True, "timeframe": "15m", "location": "15m_support",
-            "pivot_timeframe": "engine2_signal", "price_box_atr_timeframe": "15m",
+            "qualified": True, "timeframe": "1h", "location": "1h_support",
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0,
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+            "current_price": 100.0,
+            "level_position": {"eligible": True, "state": "inside_box_range"},
             "pivot_price": 100.0, "pivot_age_bars": 7,
         }
         new_box = dict(old_box, pivot_age_bars=2)
         evaluation = {
             "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
             "eligible": True, "score": 90.0, "swing_setup": new_box,
-            "discovery_setup": {"trigger_15m": {"event_id": "sqzmom15:new-pivot"}},
+            "discovery_setup": {"timeframe": "1h", "zone": {
+                "qualified": True, "timeframe": "1h", "location": "1h_support",
+                "zone_low": 99.0, "zone_high": 101.0, "atr": 1.0, "price": 100.0,
+                "level_position": {"eligible": True, "state": "inside_box_range"},
+            }, "trigger_15m": {"event_id": "sqzmom15:new-pivot"}},
         }
         context = {
             "generated_at": now.isoformat(),
@@ -1470,10 +1499,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_setup_confirmed": False, "swing_setup": {"price_box_atr_timeframe": "15m", "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0, "atr": 1.0, "level_position": {"state": "overextended", "moving_toward_signal": False}}, "entry": 100.0, "stop_loss": 98.0,
             "targets": {"tp1": 105.0},
         }]}
-        old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
-        old_published = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
-        runner._LAST_ENGINE3_STATUS_SIGNATURE = None
-        runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+        old_signature = runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE
+        old_published = runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT
+        runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE = None
+        runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = 0.0
         try:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": now, "source_engine1_generated_at": now,
@@ -1486,8 +1515,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ]):
                 run_engine2_signal_cycle("token", "owner/repo")
         finally:
-            runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
-            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published
+            runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE = old_signature
+            runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = old_published
         state_docs = [call.args[1] for call in save.call_args_list
                       if call.args[0] == "data/engine3_state.json"]
         status_docs = [call.args[1] for call in save.call_args_list
@@ -1861,7 +1890,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_not_called()
         self.assertEqual(pending["delivery_status"], "pending")
         self.assertTrue(any(call.args[0] == "data/engine3_signal_archive.json" for call in save.call_args_list))
-        self.assertFalse(any(call.args[0] == runner.ENGINE3_PENDING_DELIVERY_PATH for call in save.call_args_list))
+        self.assertFalse(any(call.args[0] == runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH for call in save.call_args_list))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -1964,7 +1993,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         archive_writes = [kwargs for path, kwargs in save_options if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archive_writes), 1)
         self.assertTrue(all(kwargs.get("compress") is True for kwargs in archive_writes))
-        self.assertTrue(any(path == runner.ENGINE3_PENDING_DELIVERY_PATH for path, _ in snapshots))
+        self.assertTrue(any(path == runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH for path, _ in snapshots))
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
@@ -2051,7 +2080,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(events, [])
         self.assertFalse(send.call_args.kwargs["include_menu"])
         save.assert_called_once()
-        self.assertEqual(save.call_args.args[0], runner.ENGINE3_PENDING_DELIVERY_PATH)
+        self.assertEqual(save.call_args.args[0], runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH)
         self.assertTrue(save.call_args.kwargs["compress"])
 
 
@@ -2347,7 +2376,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(all(event[f"price_after_{hours}h_status"] == "pending"
                             for hours in (6, 12, 24)))
         save.assert_called_once()
-        self.assertEqual(save.call_args.args[0], runner.ENGINE3_ARCHIVE_PATH)
+        self.assertEqual(save.call_args.args[0], runner.ENGINE2_SIGNAL_ARCHIVE_PATH)
         self.assertEqual(save.call_args.args[1]["events"][0], event)
 
     def test_signal_report_formats_asset_and_btc_hourly_rsi(self):
@@ -2380,6 +2409,7 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "source_engine1_fresh": True,
             "btc_gate": {"active": False, "direction": None,
                          "rejection_reasons": ["btc_30m_smc_breakout_missing"]},
+            "selected_top_10": [{"symbol": "PF_STALEUSD"}],
             "selected_top_20": [{"symbol": "PF_STALEUSD"}],
             "active_candidates": [{"symbol": "PF_STALEUSD"}],
         }
@@ -2391,23 +2421,19 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
         market.assert_not_called()
         closed = save.call_args.args[1]
-        self.assertEqual(closed["selected_top_20"], [])
+        self.assertEqual(closed["selected_top_10"], [])
         self.assertEqual(closed["active_candidates"], [])
         self.assertFalse(closed["btc_gate"]["active"])
         refresh.assert_called_once_with(closed, "token", "owner/repo")
         output.assert_called_once_with(False)
 
-    def test_live_monitor_expires_candidate_after_one_hour_without_box_checks(self):
+    def test_live_monitor_keeps_candidate_past_old_one_hour_expiry_when_box_is_valid(self):
         now = datetime.now(timezone.utc)
         now_ms = int(now.timestamp() * 1000)
         candidate = {
-            "candidate_id": "expired-sqzmom",
-            "symbol": "PF_EXPIREDUSD",
-            "direction": "bullish",
-            "selected_at": (now - timedelta(hours=1, seconds=1)).isoformat(),
+            "candidate_id": "persistent-box", "symbol": "PF_LIVEUSD",
+            "direction": "bullish", "selected_at": (now - timedelta(hours=5)).isoformat(),
             "selection_expires_at_ms": now_ms - 1000,
-            "selection_policy_version": "sqzmom15_v1",
-            "asset_gate": {"sqzmom_reversal_15m": True},
         }
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
@@ -2415,158 +2441,100 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
             "source_engine1_generated_at": now.isoformat(),
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_20": [candidate],
+            "selected_top_10": [candidate], "selected_top_20": [candidate],
             "active_candidates": [candidate],
-            "filter_report_summary": {"selected_count": 1, "ranked_candidate_count": 1},
         }
-        live = {"allowed": True, "btc_direction": "bullish"}
-        with patch.object(runner, "load_json", return_value=(document, None)), \
-             patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
+        context = {"generated_at": now.isoformat(), "assets": {}}
+        with patch.object(runner, "load_json", side_effect=[(document, None), (context, None)]), \
+             patch.object(runner, "engine1_snapshot_is_fresh", return_value=True), \
              patch.object(runner, "KrakenPublicClient"), \
-             patch.object(runner, "_btc_final_signal_gate", return_value=live), \
+             patch.object(runner, "_btc_final_signal_gate",
+                          return_value={"allowed": True, "btc_direction": "bullish"}), \
+             patch.object(runner, "_merge_level_box_candidate_retention", return_value=[candidate]) as merge, \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
-             patch.object(runner, "_set_engine2_workflow_output") as output, \
-             patch.object(runner, "_ensure_engine2_signal_monitor") as ensure:
+             patch.object(runner, "_set_engine2_workflow_output") as output:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
-        updated = save.call_args.args[1]
-        refresh.assert_called_once_with(updated, "token", "owner/repo")
-        self.assertEqual(updated["selected_top_20"], [])
-        self.assertEqual(updated["active_candidates"], [])
-        self.assertEqual(updated["selected_count"], 0)
-        self.assertEqual(updated["live_asset_revalidation"]["expired_count"], 1)
-        self.assertEqual(updated["live_asset_revalidation"]["policy"], "fixed_one_hour_from_selection; no support_resistance_box_revalidation")
-        output.assert_called_once_with(False)
-        ensure.assert_not_called()
+        merge.assert_called_once()
+        save.assert_not_called()
+        refresh.assert_called_once()
+        output.assert_called_once_with(True)
 
-    def test_live_monitor_keeps_unexpired_candidate_without_sqzmom_metadata(self):
+    def test_live_monitor_removes_candidate_when_original_box_revalidation_fails(self):
         now = datetime.now(timezone.utc)
-        now_ms = int(now.timestamp() * 1000)
         candidate = {
-            "candidate_id": "legacy-box",
-            "symbol": "PF_LEGACYUSD", "direction": "bullish",
-            "selected_at": now.isoformat(),
-            "selection_expires_at_ms": now_ms + 30 * 60 * 1000,
-            "asset_gate": {"support_resistance_15m": True},
+            "candidate_id": "left-box", "symbol": "PF_LEFTUSD",
+            "direction": "bullish", "selected_at": now.isoformat(),
         }
         document = {
+            "schema_version": "nexus.engine2.candidates.v3",
             "generated_at": now.isoformat(),
             "source_engine1_generated_at": now.isoformat(),
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_20": [candidate], "active_candidates": [candidate],
+            "selected_top_10": [candidate], "selected_top_20": [candidate],
+            "active_candidates": [candidate],
         }
-        with patch.object(runner, "load_json", return_value=(document, None)), \
+        context = {"generated_at": now.isoformat(), "assets": {}}
+        with patch.object(runner, "load_json", side_effect=[(document, None), (context, None)]), \
+             patch.object(runner, "engine1_snapshot_is_fresh", return_value=True), \
              patch.object(runner, "KrakenPublicClient"), \
              patch.object(runner, "_btc_final_signal_gate",
                           return_value={"allowed": True, "btc_direction": "bullish"}), \
+             patch.object(runner, "_merge_level_box_candidate_retention", return_value=[]) as merge, \
              patch.object(runner, "save_json") as save, \
              patch.object(runner, "_refresh_telegram_market_window_button"), \
              patch.object(runner, "_set_engine2_workflow_output") as output:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
+        merge.assert_called_once()
         updated = save.call_args.args[1]
-        self.assertEqual([x["symbol"] for x in updated["selected_top_20"]], ["PF_LEGACYUSD"])
-        self.assertEqual(updated["live_asset_revalidation"]["expired_count"], 0)
-        output.assert_called_once_with(True)
+        self.assertEqual(updated["selected_top_10"], [])
+        self.assertEqual(updated["live_asset_revalidation"]["removed_symbols"], ["PF_LEFTUSD"])
+        output.assert_called_once_with(False)
 
-    def test_live_monitor_keeps_selected_candidate_for_one_hour_without_asset_box_revalidation(self):
-        now = datetime.now(timezone.utc)
-        now_ms = int(now.timestamp() * 1000)
-        candidate = {
-            "candidate_id": "sqzmom-candidate",
-            "symbol": "PF_LIVEUSD", "direction": "bullish",
-            "selected_at": now.isoformat(),
-            "selection_expires_at_ms": now_ms + 30 * 60 * 1000,
-            "selection_policy_version": "sqzmom15_v1",
-            "asset_gate": {"sqzmom_reversal_15m": True},
-        }
+    def test_stale_engine1_snapshot_fails_closed_during_box_revalidation(self):
+        now = datetime.now(timezone.utc).isoformat()
+        candidate = {"candidate_id": "old", "symbol": "PF_OLDUSD", "direction": "bullish"}
         document = {
-            "schema_version": "nexus.engine2.candidates.v3",
-            "generated_at": now.isoformat(),
-            "source_engine1_generated_at": (now - timedelta(hours=2)).isoformat(),
-            "source_engine1_fresh": False,
-            "btc_gate": {"active": True, "direction": "bullish"},
-            "selected_top_20": [candidate], "active_candidates": [candidate],
+            "generated_at": now, "btc_gate": {"active": True, "direction": "bullish"},
+            "selected_top_10": [candidate], "selected_top_20": [candidate],
+            "active_candidates": [candidate],
         }
-        market = MagicMock()
-        live = {"allowed": True, "btc_direction": "bullish"}
-        with patch.object(runner, "load_json", return_value=(document, None)), \
-             patch.object(runner, "KrakenPublicClient", return_value=market), \
-             patch.object(runner, "_btc_final_signal_gate", return_value=live), \
-             patch.object(runner, "save_json") as save, \
-             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
-             patch.object(runner, "_set_engine2_workflow_output") as output, \
-             patch.object(runner, "_ensure_engine2_signal_monitor") as ensure:
+        context = {"generated_at": now, "assets": {}}
+        with patch.object(runner, "load_json", side_effect=[(document, None), (context, None)]), \
+             patch.object(runner, "engine1_snapshot_is_fresh", return_value=False), \
+             patch.object(runner, "KrakenPublicClient"), \
+             patch.object(runner, "_btc_final_signal_gate",
+                          return_value={"allowed": True, "btc_direction": "bullish"}), \
+             patch.object(runner, "_close_engine2_handoff") as close, \
+             patch.object(runner, "_set_engine2_workflow_output") as output:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
-        market.get_many_1h.assert_not_called()
-        market.get_many_15m.assert_not_called()
-        market.get_many_30m.assert_not_called()
-        save.assert_not_called()
-        refresh.assert_called_once()
-        output.assert_called_once_with(True)
-        ensure.assert_not_called()
+        close.assert_called_once()
+        output.assert_called_once_with(False)
 
     def test_live_btc_gate_closure_clears_list_and_refreshes_gray_button(self):
         now = datetime.now(timezone.utc).isoformat()
         document = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "generated_at": now,
-            "source_engine1_generated_at": now,
+            "generated_at": now, "source_engine1_generated_at": now,
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
+            "selected_top_10": [{"symbol": "PF_OLDUSD"}],
             "selected_top_20": [{"symbol": "PF_OLDUSD"}],
             "active_candidates": [{"symbol": "PF_OLDUSD"}],
         }
-        live = {
-            "allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
-            "btc_direction": "bullish",
-        }
+        live = {"allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
+                "btc_direction": "bullish"}
         with patch.object(runner, "load_json", return_value=(document, None)), \
-             patch.object(runner, "engine2_handoff_is_fresh", return_value=True), \
              patch.object(runner, "KrakenPublicClient"), \
              patch.object(runner, "_btc_final_signal_gate", return_value=live), \
-             patch.object(runner, "save_json") as save, \
-             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
+             patch.object(runner, "_close_engine2_handoff") as close, \
              patch.object(runner, "_set_engine2_workflow_output") as output:
             runner.run_engine2_live_gate_cycle("token", "owner/repo")
-        closed = save.call_args.args[1]
-        self.assertFalse(closed["btc_gate"]["active"])
-        self.assertFalse(closed["source_engine1_fresh"])
-        self.assertEqual(closed["selected_top_20"], [])
-        self.assertEqual(closed["active_candidates"], [])
-        self.assertEqual(closed["btc_gate"]["rejection_reasons"], [live["reason"]])
-        refresh.assert_called_once_with(closed, "token", "owner/repo")
+        close.assert_called_once()
         output.assert_called_once_with(False)
 
-    def test_one_hour_persistence_is_not_cut_short_by_engine1_snapshot_age(self):
-        now = datetime.now(timezone.utc)
-        now_ms = int(now.timestamp() * 1000)
-        candidate = {
-            "symbol": "PF_OLDUSD", "direction": "bearish",
-            "selected_at": now.isoformat(),
-            "selection_expires_at_ms": now_ms + 20 * 60 * 1000,
-            "selection_policy_version": "sqzmom15_v1",
-            "asset_gate": {"sqzmom_reversal_15m": True},
-        }
-        document = {
-            "schema_version": "nexus.engine2.candidates.v3",
-            "generated_at": now.isoformat(),
-            "source_engine1_generated_at": (now - timedelta(hours=2)).isoformat(),
-            "source_engine1_fresh": False,
-            "btc_gate": {"active": True, "direction": "bearish"},
-            "selected_top_20": [candidate], "active_candidates": [candidate],
-        }
-        with patch.object(runner, "load_json", return_value=(document, None)), \
-             patch.object(runner, "KrakenPublicClient"), \
-             patch.object(runner, "_btc_final_signal_gate",
-                          return_value={"allowed": True, "btc_direction": "bearish"}), \
-             patch.object(runner, "save_json") as save, \
-             patch.object(runner, "_refresh_telegram_market_window_button") as refresh, \
-             patch.object(runner, "_set_engine2_workflow_output") as output:
-            runner.run_engine2_live_gate_cycle("token", "owner/repo")
-        save.assert_not_called()
-        refresh.assert_called_once()
-        output.assert_called_once_with(True)
+
 
 
 class Engine2MarketWindowPublicationTests(unittest.TestCase):

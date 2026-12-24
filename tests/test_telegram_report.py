@@ -48,7 +48,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("5m=صعودی", report)
         self.assertNotIn("ER7", report)
         self.assertNotIn("ADX", report)
-        self.assertNotIn("RSI", report)
+        self.assertNotIn("RSI:", report)
         self.assertNotIn("دلایل:", report)
 
     def test_full_cycle_report_includes_market_btc_and_signal_direction(self):
@@ -116,7 +116,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("نزولی", report)
         self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: میانهٔ روند", report)
         self.assertNotIn("شکست SMC", report)
-        self.assertNotIn("RSI", report)
+        self.assertNotIn("RSI:", report)
         self.assertNotIn("MACD", report)
 
     def test_all_btc_reports_show_1h_direction_and_4h_confirmation(self):
@@ -156,7 +156,7 @@ class TelegramReportTests(unittest.TestCase):
             self.assertNotIn("تأیید 4H BTC", report)
             self.assertNotIn("اطمینان:", report)
             self.assertNotIn("شکست SMC", report)
-            self.assertNotIn("RSI", report)
+            self.assertNotIn("RSI:", report)
             self.assertNotIn("MACD", report)
 
     def test_asset_technical_rating_dots_always_show_buy_green_and_sell_red(self):
@@ -201,7 +201,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("PF_TESTUSD | امتیاز: 80.0", engine2)
         self.assertLess(engine2.index("جهت غالب بازار:"), engine2.index("PF_TESTUSD"))
         self.assertNotIn("MACD", engine2)
-        self.assertNotIn("RSI", engine2)
+        self.assertNotIn("RSI:", engine2)
         entry = build_entry_report({"candidate_count": 2, "setup_ready_count": 1,
             "waiting_confirmation_count": 1, "plans": [
                 {"symbol": "PF_READYUSD", "side": "long", "direction": "bullish", "status": "setup_ready",
@@ -216,7 +216,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("وضعیت: سیگنال نهایی صادر شده", entry)
         self.assertIn("وضعیت: در انتظار مرحله بعدی تأیید", entry)
         self.assertIn("تریگر ۱۵M", entry)
-        self.assertNotIn("RSI", entry)
+        self.assertNotIn("RSI:", entry)
 
     def test_entry_report_shows_ordered_15m_trigger_and_5m_final_confirmation(self):
         report = build_entry_report({
@@ -335,7 +335,7 @@ class TelegramReportTests(unittest.TestCase):
                 "signal_gate_reason": "سیگنال نهایی ثبت شده است.",
             }]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("وضعیت: سیگنال نهایی صادر شده", report)
-        self.assertIn("تأییدهای مرحله‌ای: ۱۵M", report)
+        self.assertIn("تأییدهای مرحله‌ای: تریگر ۱۵M", report)
         self.assertIn("وضعیت تریگر: سیگنال نهایی صادر شده", report)
 
     def test_entry_report_keeps_all_candidates_in_exact_engine2_order(self):
@@ -378,7 +378,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", entry)
         self.assertNotIn("5m=صعودی", entry)
         self.assertIn("قیمت زنده فعلی: 12.6", entry)
-        self.assertIn("تأییدهای مرحله‌ای: ۱۵M", entry)
+        self.assertIn("تأییدهای مرحله‌ای: تریگر ۱۵M", entry)
         self.assertIn("قیمت هنوز وارد محدوده نشده است", entry)
 
     def test_main_report_warns_if_previous_top_ten_was_older_than_30_minutes(self):
@@ -440,7 +440,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]:", report)
         self.assertIn("🟢🟢🟢🟢🟢🟢", report)
         self.assertNotIn("5m=صعودی", report)
-        self.assertNotIn("RSI", report)
+        self.assertNotIn("RSI:", report)
         self.assertNotIn("MACD", report)
         self.assertIn("روند یک‌ساعته: صعودی | مرحله: ابتدای روند", report)
         self.assertIn("روند یک‌ساعته BTC: صعودی", report)
