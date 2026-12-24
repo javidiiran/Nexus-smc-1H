@@ -50,7 +50,7 @@ SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60}
 INTERVALS = {"engine1": 10 * 60, "engine2": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 15 * 60
-MAX_ACTIVE_CANDIDATES = 20
+MAX_ACTIVE_CANDIDATES = 10
 MAX_SIGNAL_LEVEL_EXTENSION_ATR = 0.75
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -582,9 +582,9 @@ def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> 
     return {"inline_keyboard": [
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
-        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top10"}],
-        [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
-        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
+        [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top10"}],
+        [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۱۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
         [{"text": "🗑 پاک کردن سیگنال‌های نهایی", "callback_data": "clear_signal_archive"}],
         [{"text": f"{icon} {label}", "callback_data": "market_window_status"}],
@@ -1191,7 +1191,7 @@ def _merge_level_box_candidate_retention(
     engine1_context: dict[str, Any], btc_direction: str | None, now_ms: int,
     expired_candidate_keys: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Retain valid 1H pullback candidates; apply 1H/3H deadlines only when the pool is full."""
+    """Retain valid top-10 candidates for a fixed 60-minute signal-search window."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
@@ -1229,16 +1229,8 @@ def _merge_level_box_candidate_retention(
             age_ms = now_ms - int(selected_dt.timestamp() * 1000)
         except (TypeError, ValueError, OverflowError):
             selected_dt, age_ms, selected_at = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc), 0, now_iso
-        daily_top10 = bool(
-            fresh.get("daily_top_10_priority")
-            or (prior or {}).get("daily_top_10_priority")
-        )
-        prior_window_minutes = int((prior or {}).get("signal_search_window_minutes") or 0)
-        search_window_ms = max(180 if daily_top10 else 60, prior_window_minutes) * 60_000
-        # A deadline rotates candidates only when the full top-20 pool exists.
-        if age_ms < -5 * 60_000 or (
-            len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and age_ms >= search_window_ms
-        ):
+        search_window_ms = 60 * 60_000
+        if age_ms < -5 * 60_000 or age_ms >= search_window_ms:
             continue
         item = dict(fresh)
         item["selected_at"] = selected_at
@@ -1251,18 +1243,17 @@ def _merge_level_box_candidate_retention(
         item["selection_expires_at_ms"] = item["signal_search_deadline_ms"]
         item["selection_origin"] = "persistent_incumbent" if prior else "new_selection"
         item["retained"] = bool(prior)
-        item["retention_policy"] = "retain_while_1h_structure_rsi_fatigue_and_btc_window_valid; 1h_or_3h_signal_deadline_rotates_only_when_20_qualified_candidates_exist"
-        item["signal_search_window_minutes"] = search_window_ms // 60_000
-        item["selection_policy_version"] = "1h_pullback_rsi_fatigue_adx_er_top20_1h_3h_v2"
+        item["retention_policy"] = "retain_while_healthy_daily_trend_1h_structure_rsi_fatigue_and_btc_window_valid; fixed_60m_signal_search"
+        item["signal_search_window_minutes"] = 60
+        item["selection_policy_version"] = "healthy_daily_trend_1h_pullback_base_daily_adx_er_top10_60m_v1"
         item["btc_direction"] = direction
-        item["selection_priority"] = "daily_directional_top10_first_then_directional_adx_er_1d_6h_then_12h_forward_opportunity"
+        item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_then_weighted_daily_adx_er_and_continuation_score"
         pool[symbol] = item
     selected = sorted(
         pool.values(),
         key=lambda item: (
-            -int(bool(item.get("daily_top_10_priority"))),
-            -float((item.get("opportunity") or {}).get("adx_er_priority_score") or 0.0),
             -float(item.get("score") or 0.0),
+            -float((item.get("opportunity") or {}).get("adx_er_priority_score") or 0.0),
             -float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
             str(item.get("symbol") or ""),
         ),
@@ -1346,17 +1337,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
             selected_dt = datetime.fromisoformat(str(old.get("selected_at") or "").replace("Z", "+00:00"))
             if selected_dt.tzinfo is None:
                 selected_dt = selected_dt.replace(tzinfo=timezone.utc)
-            fresh_top10 = any(
-                str(item.get("symbol") or "").upper() == symbol
-                and item.get("daily_top_10_priority") is True
-                for item in fresh_candidates
-            )
-            previous_window_minutes = int(old.get("signal_search_window_minutes") or 0)
-            deadline_ms = max(
-                180 if (fresh_top10 or old.get("daily_top_10_priority")) else 60,
-                previous_window_minutes,
-            ) * 60_000
-            if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES and now_ms - int(selected_dt.timestamp() * 1000) >= deadline_ms:
+            if now_ms - int(selected_dt.timestamp() * 1000) >= 60 * 60_000:
                 expired_keys.add(f"{symbol}|{direction}")
         except (TypeError, ValueError, OverflowError):
             pass
@@ -1380,7 +1361,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         "live_asset_revalidation": {
             "status": "ok", "checked": len(current), "retained": len(alive),
             "removed_count": len(removed), "removed_symbols": removed,
-            "policy": "retain_valid_1h_structure_rsi_fatigue; 1h_or_3h deadline rotates only when 20 qualified candidates exist",
+            "policy": "retain_valid_healthy_daily_trend_1h_structure_rsi_fatigue; fixed 60m signal-search deadline",
             "checked_at": updated_at,
         },
         "candidate_set_hash": _candidate_set_hash(alive, gate),
@@ -1483,8 +1464,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     else:
         previous_candidates = []
         previous_expired_keys = set()
-    # Expire a candidate only after its search window when a full replacement pool exists.
-    # A later re-entry is allowed after the 1H structure ceases and reforms.
+    # A candidate gets one fixed 60-minute signal-search window; re-entry is
+    # allowed only after its 1H setup ceases and later reforms.
     fresh_candidates = list(raw_result.get("ranked_eligible_candidates") or raw_result.get("selected_top_20") or [])
     if gate.get("active") is True and gate.get("direction") in ("bullish", "bearish"):
         direction = str(gate.get("direction") or "").lower()
@@ -1496,7 +1477,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             {
                 str(x) for x in previous_expired_keys if str(x).endswith("|" + direction)
             } & {f"{symbol}|{direction}" for symbol in fresh_symbols}
-            if len(fresh_candidates) >= MAX_ACTIVE_CANDIDATES else set()
         )
         for old in previous_candidates:
             symbol = str(old.get("symbol") or "").upper()
@@ -1550,7 +1530,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     })
 
     filter_report = {
-        "generated_at": now, "engine": "engine2_1h_pullback_continuation_top20_selection",
+        "generated_at": now, "engine": "engine2_1h_pullback_continuation_top10_selection",
         "btc_gate": gate, "universe_count": raw_result.get("universe_count", 0),
         "eligible_count": raw_result.get("eligible_count", len(selected)),
         "selected_count": len(selected),
@@ -1576,7 +1556,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
     document = {
         "schema_version": "nexus.engine2.candidates.v3",
-        "engine": "engine2_btc_permission_1h_pullback_continuation_top20_and_integrated_signal_monitor",
+        "engine": "engine2_btc_permission_1h_pullback_continuation_top10_and_integrated_signal_monitor",
         "generated_at": now,
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
@@ -1609,8 +1589,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "continuation_structure_count": sum(1 for x in selected if ((x.get("discovery_setup") or {}).get("continuation_structure") or {}).get("qualified") is True),
             "rsi_1h_gate_count": sum(1 for x in selected if (x.get("asset_1h_rsi") or {}).get("allowed") is True),
             "fatigue_1h_gate_count": sum(1 for x in selected if x.get("asset_1h_fatigue_allowed") is True),
-            "daily_top_10_priority_count": sum(1 for x in selected if x.get("daily_top_10_priority") is True),
-            "adx_er_ranking_timeframes": ["1d", "6h"],
+            "daily_adx_er_ranking_weight": 0.30,
+            "adx_er_ranking_timeframes": ["1d"],
+            "signal_search_window_minutes": 60,
             "ranked_candidate_count": len(selected),
             "selected_quality_passed_count": selected_quality_passed_count,
             "new_quality_passed_count": new_quality_passed_count,
@@ -1618,7 +1599,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC market permission remains unchanged. Asset admission requires a confirmed 1H pullback/base continuation structure (BUY: higher lows after correction; SELL: lower highs after correction), a direction-aligned 15m SQZMOM trigger, non-blocked 1H fatigue, direction-aligned 1H RSI versus its signal line, and the existing daily/4H trend permissions. The 1H support/resistance-box origin is not required. ADX/ER on 1D and 6H are ranking-only with no admission threshold. Among assets that pass every mandatory gate, the top 10 daily movers in the BTC-permitted direction are ranked first; the remaining slots are ranked by directional ADX/ER and forward opportunity. The list is capped at 20, and each candidate has a maximum 60-minute window from first selection; a broken structure, failed gate, closed BTC window, or completed signal removes it from the waiting flow. Engine 2 continuously monitors the list with the ordered 15m MACD trigger and 5m confirmation, final BTC and asset 1H fatigue checks. No standalone Engine 3 process or order execution is used.",
+        "policy": "BTC market-window permission and final signal controls remain unchanged. Candidate selection is replaced: require a healthy daily trend aligned with BTC, a completed 1H pullback/base with initial return toward the main trend, direction-aligned 1H RSI and non-blocked 1H fatigue. Rank the best 10 by continuation opportunity with extra weight on daily ADX/ER only. Remove daily-mover top-10 priority, all 6H ADX/ER ranking, legacy 15M SQZMOM admission and 4H asset-trend selection gates. Every candidate has a fixed 60-minute signal-search window. Entry uses the original 5M formula. No standalone Engine 3 process or order execution is used.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
