@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "175320982098-0e053eb237d2",
+  "sent_at": "2026-12-24T17:53:20.982080+00:00",
+  "source": "independent_runner_signal_asset_buttons",
+  "kind": "text",
+  "text": "📊 نمودارهای مربوط به سیگنال PF_RIVERUSD\nبرای مشاهدهٔ نمودار BTC، XAUT یا ارز سیگنال، دکمهٔ همان ارز را بزنید. هیچ تصویری به‌صورت خودکار ارسال نمی‌شود.",
+  "caption": "",
+  "telegram_message_id": 2037,
+  "telegram_date": 1798134800,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}
