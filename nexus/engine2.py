@@ -15,7 +15,7 @@ from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v9"
+SCHEMA_VERSION = "nexus.engine2.smc-selection.v10"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 FIFTEEN_MINUTES_MS = 15 * 60_000
@@ -108,6 +108,84 @@ def _quarter_hour_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
         contiguous.append(row)
     return list(reversed(contiguous))
 
+
+
+SQZMOM_LENGTH = 20
+SQZMOM_TRIGGER_LOOKBACK_BARS = 5
+
+
+def _sqzmom_histogram_series(candles: list[dict[str, Any]], length: int = SQZMOM_LENGTH) -> list[float]:
+    """LazyBear SQZMOM regression histogram series, matching Engine 1's _sqzmom."""
+    if len(candles) < 2 * length:
+        return []
+    source: list[float] = []
+    closes = [float(row["close"]) for row in candles]
+    for end in range(length - 1, len(candles)):
+        window = candles[end - length + 1:end + 1]
+        highest = max(float(row["high"]) for row in window)
+        lowest = min(float(row["low"]) for row in window)
+        mean_close = sum(float(row["close"]) for row in window) / length
+        source.append(closes[end] - ((highest + lowest) / 2.0 + mean_close) / 2.0)
+    histogram: list[float] = []
+    x_mean = (length - 1) / 2.0
+    denominator = sum((i - x_mean) ** 2 for i in range(length))
+    for end in range(length - 1, len(source)):
+        values = source[end - length + 1:end + 1]
+        y_mean = sum(values) / length
+        slope = sum((i - x_mean) * (values[i] - y_mean) for i in range(length)) / denominator
+        histogram.append(y_mean + slope * (length - 1 - x_mean))
+    return histogram
+
+
+def _sqzmom_reversal_trigger(
+    candles: list[dict[str, Any]], direction: str,
+    lookback_bars: int = SQZMOM_TRIGGER_LOOKBACK_BARS,
+) -> dict[str, Any]:
+    """Confirm a real SQZMOM V below zero (BUY) or peak above zero (SELL)."""
+    empty = {
+        "qualified": False, "direction": direction, "timeframe": "15m",
+        "lookback_closed_candles": lookback_bars, "shape": None,
+        "pivot_value": None, "pivot_candle_time": None, "age_bars": None,
+        "histogram": None, "reason": "no_confirmed_sqzmom_reversal_in_last_five_closed_candles",
+    }
+    if direction not in ("bullish", "bearish") or len(candles) < 2 * SQZMOM_LENGTH:
+        return {**empty, "reason": "insufficient_sqzmom_history_or_direction"}
+    values = _sqzmom_histogram_series(candles)
+    if len(values) < 3:
+        return {**empty, "reason": "insufficient_sqzmom_histogram"}
+    first_candle_index = len(candles) - len(values)
+    first_pivot = max(1, len(candles) - lookback_bars - first_candle_index)
+    last_pivot = len(values) - 2  # one subsequent closed bar confirms the turn
+    pivots = []
+    for i in range(first_pivot, last_pivot + 1):
+        previous, current, following = values[i - 1], values[i], values[i + 1]
+        if direction == "bullish" and current < 0 and previous > current < following:
+            pivots.append((i, "V_trough_below_zero"))
+        elif direction == "bearish" and current > 0 and previous < current > following:
+            pivots.append((i, "inverted_V_peak_above_zero"))
+    if not pivots:
+        return {**empty, "histogram": values[-1],
+                "reason": "no_confirmed_sqzmom_reversal_in_last_five_closed_candles"}
+    pivot_index, shape = pivots[-1]
+    pivot_candle_index = first_candle_index + pivot_index
+    age = len(candles) - 1 - pivot_candle_index
+    current_value = values[-1]
+    turned = current_value > values[pivot_index] if direction == "bullish" else current_value < values[pivot_index]
+    if not turned or age > lookback_bars - 1:
+        return {**empty, "histogram": current_value,
+                "reason": "sqzmom_pivot_not_confirmed_or_outside_five_bar_window"}
+    candle_time = candles[pivot_candle_index].get("time")
+    return {
+        "qualified": True, "direction": direction, "timeframe": "15m",
+        "lookback_closed_candles": lookback_bars, "shape": shape,
+        "pivot_value": round(values[pivot_index], 10),
+        "pivot_candle_time": candle_time, "age_bars": age,
+        "histogram": round(current_value, 10),
+        "histogram_previous": round(values[-2], 10),
+        "event_id": f"sqzmom15:{direction}:{candle_time}",
+        "confirmation": "closed_bar_local_extremum_with_following_closed_bar_reversal",
+        "reason": None,
+    }
 
 def _quarter_hour_candles_fresh(candles: list[dict[str, Any]], now_ms: int) -> bool:
     """Reject missing, future-dated or stale 15m data; allow at most three closed bars of age."""
@@ -1005,10 +1083,18 @@ class TrendIntelligenceEngine:
             hourly_data_fresh = _hourly_candles_fresh(candles_1h, now_ms)
             candles_15m = _quarter_hour_candles(asset)
             fifteen_data_fresh = _quarter_hour_candles_fresh(candles_15m, now_ms)
-            zone = _quarter_hour_swing_zone(asset, direction) if gate_active and fifteen_data_fresh else {
+            # Support/resistance boxes remain optional context only; they never gate admission.
+            zone = _quarter_hour_swing_zone(asset, direction, require_price_inside=False) if gate_active and fifteen_data_fresh else {
                 "qualified": False,
                 "reason": "btc_market_window_closed" if not gate_active else "15m_candles_stale_or_missing",
             }
+            sqzmom_trigger = _sqzmom_reversal_trigger(candles_15m, direction) if gate_active and fifteen_data_fresh else {
+                "qualified": False, "direction": direction, "timeframe": "15m",
+                "lookback_closed_candles": SQZMOM_TRIGGER_LOOKBACK_BARS,
+                "reason": "btc_market_window_closed" if not gate_active else "15m_candles_stale_or_missing",
+            }
+            sqzmom_ok = bool(sqzmom_trigger.get("qualified") is True
+                             and sqzmom_trigger.get("direction") == direction)
             hourly_state = (asset.get("timeframes") or {}).get("1h") or {}
             trend_1h = hourly_state.get("direction")
             trend_1h_ok = bool(
@@ -1055,20 +1141,18 @@ class TrendIntelligenceEngine:
                     asset_rsi < asset_rsi_signal if direction == "bearish" else False
                 )
             )
-            zone_ok = bool(gate_active and zone.get("qualified") is True
-                           and zone.get("level_position", {}).get("eligible") is True)
-            # Exactly four asset-admission gates apply after the BTC window opens.
-            # The legacy 15m trigger and 1H trend remain diagnostic metadata only.
+            # Exactly four asset-admission gates: 15m SQZMOM reversal, 1H RSI,
+            # 1H fatigue, and aligned latest 15m/30m asset SMC breaks.
             is_eligible = bool(
-                zone_ok and asset_rsi_ok and asset_fatigue_ok and smc_dual_timeframe_ok
+                sqzmom_ok and asset_rsi_ok and asset_fatigue_ok and smc_dual_timeframe_ok
             )
 
             rejection_reasons = []
             if not gate_active:
                 rejection_reasons.append("btc_30m_smc_gate_closed")
             else:
-                if not zone_ok:
-                    rejection_reasons.append(zone.get("reason") or "outside_or_missing_15m_support_resistance_box")
+                if not sqzmom_ok:
+                    rejection_reasons.append(sqzmom_trigger.get("reason") or "asset_sqzmom_15m_reversal_missing")
                 if not smc_dual_timeframe_ok:
                     rejection_reasons.append("asset_latest_15m_30m_smc_breaks_missing_or_misaligned")
                 if not asset_rsi_ok:
@@ -1082,7 +1166,7 @@ class TrendIntelligenceEngine:
             six_hour = _number(momentum.get("6bar"))
             price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
             swing_setup = {
-                "qualified": zone_ok, "timeframe": "15m",
+                "qualified": zone.get("qualified") is True, "informational_only": True, "timeframe": "15m",
                 "pivot_timeframe": "engine3", "price_box_atr_timeframe": "15m",
                 "location": zone.get("location"),
                 "allowed_price_box_low": zone.get("zone_low"),
@@ -1097,7 +1181,7 @@ class TrendIntelligenceEngine:
                 "level_position": zone.get("level_position") or {},
                 "price_position": zone.get("price_position"),
                 "max_favorable_extension_atr": 0.0,
-                "price_box_rule": "current_price_must_remain_inside_immutable_15m_support_or_resistance_box",
+                "price_box_rule": "informational_only_not_an_admission_or_retention_gate",
             }
             item = {
                 "symbol": symbol, "source_key": str(key),
@@ -1133,7 +1217,7 @@ class TrendIntelligenceEngine:
                 "asset_1h_fatigue_guard": asset_fatigue,
                 "asset_1h_fatigue_allowed": asset_fatigue_ok,
                 "asset_gate": {
-                    "support_resistance_15m": zone_ok,
+                    "sqzmom_reversal_15m": sqzmom_ok,
                     "rsi_1h": asset_rsi_ok,
                     "fatigue_1h": asset_fatigue_ok,
                     "smc_breaks_15m_30m_aligned": smc_dual_timeframe_ok,
@@ -1211,26 +1295,26 @@ class TrendIntelligenceEngine:
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "15m",
-                "asset_location_rule": "BUY: current price inside a qualified 15m support box; SELL: current price inside a qualified 15m resistance box",
+                "asset_location_rule": "support_resistance_boxes_are_informational_only_and_never_gate_selection",
                 "asset_admission_conditions": [
-                    "live price is inside the original qualified 15m support/resistance box",
+                    "15m SQZMOM forms a confirmed V-shaped trough below zero for BUY or inverted-V peak above zero for SELL within the last five closed 15m candles",
                     "asset 1H RSI(14) and SMA9 signal line align with the permitted direction",
                     "asset 1H directional fatigue is not blocked and data is fresh",
                     "latest valid asset 15m and 30m SMC breakouts both align with the permitted direction",
                 ],
-                "primary_selection_trigger": "all four asset-admission conditions above; no separate legacy 15m trigger or 1H trend gate",
+                "primary_selection_trigger": "five-bar closed-candle 15m SQZMOM reversal plus the three remaining mandatory asset gates; no support/resistance-box gate",
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
                 "asset_smc_alignment_rule": "The latest valid asset 15m and 30m SMC breakouts must both align with the BTC market-window direction.",
-                "candidate_retention": "No fixed time limit. Retain while the BTC window remains open, live price stays inside the original 15m support/resistance box, 1H RSI remains aligned, 1H fatigue remains unblocked, and latest valid asset 15m/30m SMC breaks remain aligned. No separate 1H trend or legacy 15m trigger gate applies.",
-                "ranking_priority": ["uncalibrated_12h_forward_opportunity_score_descending", "forward_opportunity_score", "structural_room", "liquidity"],
+                "candidate_retention": "Retain each admitted candidate for exactly one hour from selection while the BTC market window remains open; a newly confirmed 15m SQZMOM reversal creates a new selection and restarts its one-hour period. Support/resistance boxes are not used.",
+                "ranking_priority": ["daily_top_10_directional_priority", "uncalibrated_12h_forward_opportunity_score_descending", "forward_opportunity_score", "structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
                 "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
                                   "minimum_potential_reward_risk": 1.0,
                                   "description": "Require intact confirmed 1H swing target with at least 15% of estimated 12h range and >=1R structural reward/risk."},
                 "historical_low_range_penalty": "max(relative_to_eligible_universe_median, absolute_below_0.5_percent_hourly_true_range)",
-                "note": "BTC window: exactly four BTC conditions (30m SMC break, aligned 15m SMC break, non-blocking 1H fatigue, aligned 1H RSI). Asset admission after the window opens: exactly four asset conditions (inside original 15m box, aligned asset 1H RSI, non-blocking asset 1H fatigue, latest asset 15m and 30m SMC breaks both aligned). Legacy separate asset 15m trigger and 1H trend checks are informational only, not admission or persistence gates. The 12h score remains an uncalibrated opportunity ranking; persistence has no fixed expiry and follows those same four asset conditions.",
+                "note": "BTC window gates are unchanged. Asset admission requires the confirmed five-bar 15m SQZMOM V/peak reversal, aligned 1H RSI, non-blocking 1H fatigue, and aligned latest 15m/30m SMC breaks. Support/resistance boxes are informational only. Retention is one hour from selection; a new SQZMOM event can reselect immediately. Daily directional top-10 coins receive ranking priority before the unchanged 12h opportunity score.",
             },
             "universe_count": len(assets), "scored_count": sum(1 for x in evaluations if x.get("evaluation_status") == "scored"),
             "eligible_count": len(eligible), "selected_count": len(selected),
