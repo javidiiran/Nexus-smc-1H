@@ -1008,8 +1008,9 @@ def _nexus_12h_opportunity_score(
     h1 = tfs.get("1h") or {}
     adx_er_priority = _directional_adx_er_priority(asset, direction)
     structure = 10.0
-    adx_score = 30.0 * _clamp(adx_er_priority.get("score", 0.0) / 100.0)
-    er_score = 0.0
+    daily_adx_er = adx_er_priority.get("1d") or {}
+    adx_score = 15.0 * _clamp((daily_adx_er.get("adx_score") or 0.0) / 50.0)
+    er_score = 15.0 * _clamp((daily_adx_er.get("er_score") or 0.0) / 50.0)
     daily_return = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
     direction_sign = 1.0 if direction == "bullish" else -1.0
     daily_momentum_score = 8.0 * _clamp((daily_return or 0.0) * direction_sign / 12.0)
@@ -1123,7 +1124,7 @@ def _nexus_12h_opportunity_score(
     total = max(0.0, min(100.0, trend_score + forward_score - low_range_penalty))
     return {
         "score": round(total, 3),
-        "score_type": "uncalibrated_12h_opportunity_score",
+        "score_type": "uncalibrated_continuation_opportunity_score",
         "trend_quality_score": round(trend_score, 3),
         "adx_er_priority_score": adx_er_priority.get("score"),
         "adx_er_priority": adx_er_priority,
@@ -1145,8 +1146,8 @@ def _nexus_12h_opportunity_score(
         "minimum_structural_room_fraction_12h": minimum_structural_room_fraction_12h,
         "minimum_potential_reward_risk": minimum_potential_reward_risk,
         "components": {
-            "daily_trend_base": round(structure, 3), "adx_er_priority_score": round(adx_score, 3),
-            "adx": round(adx_score, 3), "efficiency_ratio": round(er_score, 3),
+            "daily_trend_base": round(structure, 3), "adx_er_priority_score": round(adx_score + er_score, 3),
+            "daily_adx": round(adx_score, 3), "daily_efficiency_ratio": round(er_score, 3),
             "slope_acceleration": round(slope_score, 3),
             "volume_pressure_cmf": round(cmf_score, 3), "daily_directional_momentum": round(daily_momentum_score, 3),
             "macd_pre_cross": round(macd_score, 3),
