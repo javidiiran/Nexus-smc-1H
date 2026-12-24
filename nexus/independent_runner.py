@@ -45,8 +45,8 @@ ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_PENDING_DELIVERY_PATH = "data/engine3_pending_signal_deliveries.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
-SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60, "engine3": 340 * 60}
-INTERVALS = {"engine1": 10 * 60, "engine2": 30, "engine3": 30}
+SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60}
+INTERVALS = {"engine1": 10 * 60, "engine2": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 20
@@ -1466,9 +1466,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         )
     _refresh_telegram_market_window_button(updated, token, repository)
     _set_engine2_workflow_output(bool(alive))
-    if alive:
-        _ensure_engine3_monitor(token, repository)
-    print(json.dumps({
+     print(json.dumps({
         "engine": "engine2", "status": "one_hour_persistence_checked",
         "remaining": len(alive), "expired": expired,
     }, ensure_ascii=False), flush=True)
@@ -1666,9 +1664,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     )
     has_active_candidates = bool(gate.get("active") is True and selected)
     _set_engine2_workflow_output(has_active_candidates)
-    if has_active_candidates:
-        _ensure_engine3_monitor(token, repository)
-    print(json.dumps({
+     print(json.dumps({
         "engine": "engine2",
         "status": "ok" if gate.get("active") is True else "market_window_closed",
         "btc_gate": gate, "market_scan_started": bool(gate.get("active") is True),
@@ -1678,7 +1674,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
 
 def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) -> bool:
-    """Confirm entry only when all three current MACD slope filters pass at the live quote."""
+    """Confirm entry only when the latest closed 5-minute MACD slope passes at the live quote."""
     if str(plan.get("status") or "").lower() in {
         "insufficient_data", "data_fetch_failed", "invalidated", "no_setup",
     }:
@@ -1692,10 +1688,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
             return item.get("sequence_passed") is True
         return item.get("confirmed") is True  # compatibility for direct callers/tests
 
-    technical = all(
-        passed(plan.get(key))
-        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment")
-    )
+    technical = passed(plan.get("5m_alignment"))
     valid_price = (
         isinstance(live_price, (int, float)) and not isinstance(live_price, bool)
         and isfinite(float(live_price)) and float(live_price) > 0
@@ -2391,7 +2384,7 @@ def _engine3_live_market_window(market_client: KrakenPublicClient,
     return live
 
 
-def run_engine3_cycle(token: str, repository: str) -> None:
+def run_engine2_signal_cycle(token: str, repository: str) -> None:
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     document = document if isinstance(document, dict) else {}
     # A closed BTC market window invalidates every candidate, even if an older
@@ -2709,9 +2702,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         str(item.get("candidate_id") or "") for item in candidates
     ]
     result["source_engine2_candidate_set_hash"] = document.get("candidate_set_hash")
-    # MACD confirmation is simultaneous: only the latest two CLOSED
-    # histogram tips in each timeframe are checked on this cycle. No latches.
-    # Candidate lifetime is governed only by Engine 2 list persistence and BTC permission.
+    # The sole entry trigger is the latest two CLOSED 5m MACD histogram tips.
+    # 15m/1m values remain diagnostics only; no latches are used.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
         if not cid or plan.get("status") == "invalidated":
@@ -2723,7 +2715,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         window = candidate_windows.get(cid) or {}
         window.pop("macd_sequence", None)
         window.pop("pending_15m_trigger", None)
-        all_passed = all(x.get("confirmed") is True for x in (trigger15, trigger5, trigger1))
+        all_passed = trigger5.get("confirmed") is True
         for item in (trigger15, trigger5, trigger1):
             item["raw_confirmed"] = bool(item.get("confirmed"))
             item["sequence_passed"] = bool(item.get("confirmed"))
@@ -2731,31 +2723,31 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["1m_macd_alignment"] = trigger1
         plan["1m_trend_alignment"] = trigger1
         plan["macd_sequence"] = {
-            "stage": "complete" if all_passed else "waiting_simultaneous",
-            "policy_version": "macd_latest_two_tips_slope_simultaneous_v3",
-            "simultaneous": True,
-            "15m_passed": bool(trigger15.get("confirmed")),
+            "stage": "complete" if all_passed else "waiting_5m_confirmation",
+            "policy_version": "5m_latest_two_closed_histogram_tips_slope_v1",
+            "simultaneous": False,
             "5m_passed": bool(trigger5.get("confirmed")),
-            "1m_passed": bool(trigger1.get("confirmed")),
+            "15m_informational": bool(trigger15.get("confirmed")),
+            "1m_informational": bool(trigger1.get("confirmed")),
         }
-        plan["macd_sequence_stage"] = "complete" if all_passed else "waiting_simultaneous"
+        plan["macd_sequence_stage"] = "complete" if all_passed else "waiting_5m_confirmation"
         plan["entry_setup_confirmed"] = all_passed
         if all_passed:
             plan.update({
                 "status": "waiting_confirmation",
                 "signal_gate_status": "waiting_for_final_btc_gate",
                 "plan_status": "simultaneous_macd_confirmed_waiting_btc",
-                "reason": "شیب دو نوک آخر هیستوگرام در هر سه تایم‌فریم ۱۵، ۵ و ۱ دقیقه هم‌زمان تأیید شده است؛ کنترل‌های نهایی باقی است.",
+                "reason": "شیب دو نوک آخر هیستوگرام MACD در کندل بسته‌شده ۵ دقیقه تأیید شده است؛ کنترل‌های نهایی باقی است.",
             })
         else:
             missing = [
-                label for label, item in (("۱۵ دقیقه", trigger15), ("۵ دقیقه", trigger5), ("۱ دقیقه", trigger1))
+                label for label, item in (("۵ دقیقه", trigger5),)
                 if item.get("confirmed") is not True
             ]
             plan.update({
                 "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_simultaneous_macd_slope",
-                "reason": "در انتظار تأیید هم‌زمان شیب دو نوک آخر هیستوگرام در: " + "، ".join(missing) + ".",
+                "signal_gate_status": "waiting_for_5m_macd_slope_confirmation",
+                "reason": "در انتظار تأیید شیب دو نوک آخر هیستوگرام ۵ دقیقه." + "، ".join(missing) + ".",
             })
         candidate_windows[cid] = window
 
@@ -2859,7 +2851,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan["reason"] = "در انتظار تأیید هم‌زمان شیب دو نوک آخر هیستوگرام در: " + "، ".join(missing) + "."
             else:
                 plan["signal_gate_status"] = "waiting_for_live_price"
-                plan["reason"] = "هر سه فیلتر MACD هم‌زمان تأیید شده‌اند؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
+                plan["reason"] = "تریگر ۵ دقیقه تأیید شده است؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
             continue
         # After the three simultaneous MACD slope checks, only the asset's
         # fresh 1H fatigue guard remains as an additional final signal control.
@@ -2891,7 +2883,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "status": "blocked_fatigue",
                 "signal_gate_status": "asset_1h_fatigue_guard_blocked_or_unknown",
                 "plan_status": "asset_1h_fatigue_guard_blocked_or_unknown",
-                "reason": "سه فیلتر MACD عبور کرده‌اند، اما خستگی یک‌ساعته همین ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد.",
+                "reason": "تریگر ۵ دقیقه عبور کرده است، اما خستگی یک‌ساعته همین ارز مسدود است یا داده معتبر ندارد؛ سیگنال صادر نشد.",
             })
             continue
         if latest_handoff_for_issuance is None:
@@ -2975,8 +2967,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["stop_loss"] = geometry.get("stop_loss")
         plan["targets"] = geometry.get("targets") or {}
         plan["status"] = "setup_ready"
-        plan["signal_gate_status"] = "three_simultaneous_macd_slope_filters_asset_1h_fatigue_and_btc_30m_smc_permission"
-        plan["plan_status"] = "three_simultaneous_macd_slope_filters_and_btc_30m_smc_permission_plus_fatigue_clear"
+        plan["signal_gate_status"] = "5m_macd_slope_confirmation_asset_1h_fatigue_and_btc_market_permission"
+        plan["plan_status"] = "5m_macd_slope_and_btc_market_permission_plus_fatigue_clear"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         signal_issued_at = utc_now()
@@ -3420,15 +3412,13 @@ def run_once(engine: str, token: str, repository: str) -> None:
         run_engine1_cycle(token, repository)
     elif engine == "engine2":
         run_engine2_cycle(token, repository)
-    elif engine == "engine3":
-        run_engine3_cycle(token, repository)
-    else:
+     else:
         raise ValueError(f"Unsupported engine: {engine}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Independent continuous NEXUS engine runner")
-    parser.add_argument("--engine", choices=("engine1", "engine2", "engine3"), required=True)
+    parser.add_argument("--engine", choices=("engine1", "engine2"), required=True)
     parser.add_argument("--once", action="store_true", help="Run one cycle and exit.")
     args = parser.parse_args()
     token = os.environ.get("GITHUB_TOKEN", "")
@@ -3474,21 +3464,14 @@ def main() -> int:
         try:
             if args.engine == "engine2" and not args.once and not should_run:
                 run_engine2_live_gate_cycle(token, repository)
-            if should_run and args.engine == "engine3" and not args.once:
-                engine2_snapshot, _ = load_json(ENGINE2_PATH, token, repository, default={})
-                engine2_snapshot = engine2_snapshot if isinstance(engine2_snapshot, dict) else {}
-                active_list = engine2_snapshot.get("selected_top_20") or []
-                gate = engine2_snapshot.get("btc_gate") or {}
-                if gate.get("active") is not True or not active_list:
-                    # Engine 3 follows the current non-empty Engine 2 list;
-                    # candidate age does not pause or expire its review.
-                    run_engine3_cycle(token, repository)
-                    print("engine3: stopped; Engine 2 window closed or list empty.", flush=True)
-                    break
             if should_run:
                 run_once(args.engine, token, repository)
                 if args.engine == "engine2" and observed_generation is not None:
                     last_engine2_source_generation = observed_generation
+            # Engine 2 also owns the continuous 5m entry check. Run it on
+            # every 30-second cycle, including cycles without a new Engine 1 snapshot.
+            if args.engine == "engine2" and not args.once:
+                run_engine2_signal_cycle(token, repository)
         except Exception as exc:
             print(
                 f"{args.engine} cycle #{cycle_number} failed: {type(exc).__name__}: {exc}",
