@@ -1,9 +1,9 @@
-"""NEXUS FUTURES Engine 2 — BTC permission, asset admission and trend-leader ranking.
+"""NEXUS FUTURES Engine 2 — BTC permission and 4H-trend / 1H-pullback selection.
 
-BTC permission and the three mandatory asset gates remain unchanged. SQZMOM
-and support/resistance boxes are informational only. Among quality-qualified
-candidates, priority is given to assets in an established market-aligned trend
-that also rank in the top ten daily movers in the permitted direction.
+BTC permission and the three original asset gates remain intact. Candidates
+must also have a directional 4H trend and price within the 1H EMA20/EMA50
+pullback zone. SQZMOM and support/resistance boxes remain informational only.
+Trend-aligned daily directional top-10 movers receive first ranking priority.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v11"
+SCHEMA_VERSION = "nexus.engine2.smc-selection.v12"
 MAX_CANDIDATES = 20
 ONE_HOUR_MS = 3_600_000
 FIFTEEN_MINUTES_MS = 15 * 60_000
@@ -1408,7 +1408,7 @@ class TrendIntelligenceEngine:
         }
         return {
             "schema_version": SCHEMA_VERSION,
-            "engine": "scanner1_btc_four_condition_permission_asset_three_condition_selector",
+            "engine": "scanner1_btc_four_condition_permission_asset_4h_trend_1h_pullback_selector",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": gate,
@@ -1449,6 +1449,9 @@ class TrendIntelligenceEngine:
                 "rejection_counts": rejection_counts,
                 "support_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "15m_support" and x.get("eligible")),
                 "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "15m_resistance" and x.get("eligible")),
+                "trend_4h_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("trend_4h_aligned")),
+                "pullback_1h_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("pullback_1h")),
+                "trend_and_daily_top_10_count": sum(1 for x in eligible if x.get("trend_and_daily_top_10_priority")),
                 "selection_cap": MAX_CANDIDATES,
             },
             "selected_top_20": selected, "all_asset_evaluations": evaluations,
