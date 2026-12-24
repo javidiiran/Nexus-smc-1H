@@ -205,7 +205,7 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
             },
             "selected_at": selected_at,
             "selection_expires_at_ms": self.now_ms - 1,
-            "selection_policy_version": "legacy",
+            "selection_policy_version": runner.SELECTION_POLICY_VERSION,
             "asset_gate": {"daily_trend_healthy": True, "rsi_1h": True, "fatigue_1h": True},
         }
 
@@ -220,6 +220,20 @@ class OneHourBoxPersistentCandidateTests(unittest.TestCase):
             return _merge_level_box_candidate_retention(
                 fresh, previous, context, "bullish", now_ms or self.now_ms,
             )
+
+    def test_legacy_candidate_identity_is_reset_for_the_new_selection_policy(self):
+        old = self.candidate(
+            selected_at=(self.now - timedelta(minutes=45)).isoformat(),
+        )
+        old["selection_policy_version"] = "legacy_top20_3h"
+        fresh = self.candidate(selected_at=old["selected_at"])
+        selected = self.merge(
+            [fresh], [old], self.engine1_context([(old["symbol"], 100.0, 1.0)]),
+        )
+        self.assertEqual(len(selected), 1)
+        self.assertNotEqual(selected[0]["candidate_id"], old["candidate_id"])
+        self.assertEqual(selected[0]["selection_policy_version"], runner.SELECTION_POLICY_VERSION)
+        self.assertEqual(selected[0]["signal_search_window_minutes"], 60)
 
     def test_candidate_expires_after_60_minutes_even_when_pool_is_small(self):
         selected_at = (self.now - timedelta(hours=4)).isoformat()
