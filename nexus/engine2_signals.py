@@ -579,9 +579,8 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     risk_pct = risk / planned_entry * 100.0 if risk is not None and risk > 0 else None
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
-    # Fresh Engine 2 entry chain: strict MACD two-tip slope on
-    # closed candles only. Sequence latching and the two-hour deadline are
-    # enforced by the runner; these functions only detect each timeframe event.
+    # The 5M MACD two-tip slope is the sole entry trigger. 15M and 1M
+    # calculations are retained as diagnostics; no sequence is latched.
     trigger15 = _macd_two_tip_slope_filter(
         m15, direction, "15m", 
     )
@@ -592,8 +591,8 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         m1, direction, "1m", 
     )
 
-    # Evaluate this asset's 1H fatigue only after calculating all three MACD
-    # filters. The runner applies the guard only after the ordered sequence passes.
+    # Calculate 1H fatigue alongside the triggers; the runner rechecks it live
+    # after the 5M trigger passes.
     fatigue = evaluate_hourly_fatigue(h1, direction)
     result["hourly_fatigue_guard"] = fatigue
     result.update({
@@ -1121,12 +1120,12 @@ class EntryTradePlanner:
                 "smc_confirmation": "15M candles are structural planning data only; no 15M SMC/SQZMOM signal trigger gate",
                 "entry_setups": ["5m_MACD_two_tip_slope"],
                 "entry_confluence_minimum": "The current 5M MACD two-tip slope must pass, followed by the asset 1H fatigue guard and BTC market permission; 15M and 1M MACD values are informational only.",
-                "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
+                "entry_extreme_policy": "provisional entry uses the nearest valid 15M structural reference; final signal entry uses live price after the 5M trigger and final market/fatigue checks",
                 "planned_levels_policy": "Every candidate with sufficient closed 1H/15M structural data receives a provisional entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H targets; status remains waiting_confirmation until the 5M-only entry trigger passes.",
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
                 "entry_method": "provisional_15m_structural_entry_then_live_market_entry_after_confirmations",
                 "stop_method": "confirmed_15m_swing_low_or_high_with_0.25_ATR_buffer",
-                "recommended_leverage_policy": "fixed 10x estimate; report stop-distance margin exposure and warnings only; no separate 20% or 30% threshold veto is applied to the three technical confirmations, BTC 30m SMC direction gate, or hourly fatigue guard",
+                "recommended_leverage_policy": "fixed 10x estimate; report stop-distance margin exposure and warnings only; no separate 20% or 30% threshold veto is applied to the 5M trigger, BTC market permission, or hourly fatigue guard",
                 "targets": "first-touch edges of intact 1H supply/demand zones; discard zones after confirmed hourly breakout/breakdown; up to four, no fixed multiple or percentage target",
                 "leverage_assumption": LEVERAGE,
                 "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
