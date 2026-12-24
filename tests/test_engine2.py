@@ -43,6 +43,10 @@ def asset(symbol, daily=1.0, six_hour=0.5, price=100.0):
         "discovery_15m_candles": quarter_hour_candles(),
         "smc_15m_breakout": {"status": "ok", "timeframe": "15m",
                              "event": {"direction": "bullish", "event_id": "asset-15m-break"}},
+        "smc_15m_latest_breakout": {"status": "ok", "timeframe": "15m",
+                                    "event": {"direction": "bullish", "event_id": "asset-latest-15m"}},
+        "smc_30m_latest_breakout": {"status": "ok", "timeframe": "30m",
+                                    "event": {"direction": "bullish", "event_id": "asset-latest-30m"}},
     }
 
 
@@ -55,6 +59,12 @@ def context(direction="bullish", assets=None):
         row["smc_15m_breakout"] = {
             "status": "ok", "event": {"direction": direction, "event_id": "test-15m-break"}
         }
+        row["smc_15m_latest_breakout"] = {
+            "status": "ok", "event": {"direction": direction, "event_id": "test-latest-15m"}
+        }
+        row["smc_30m_latest_breakout"] = {
+            "status": "ok", "event": {"direction": direction, "event_id": "test-latest-30m"}
+        }
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "btc": {
@@ -63,6 +73,10 @@ def context(direction="bullish", assets=None):
                 "color": "green" if direction == "bullish" else "red",
                 "event": {"direction": direction, "color": "green" if direction == "bullish" else "red",
                           "event_id": "btc-latest", "candle_time": candles[-1]["time"]},
+            },
+            "smc_15m_latest_breakout": {
+                "status": "ok", "timeframe": "15m",
+                "event": {"direction": direction, "event_id": "btc-latest-15m"},
             },
             "discovery_1h_candles": candles,
         },
@@ -280,7 +294,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(sell["state"], "counter_correction")
         self.assertEqual(sell["reason"], "directional_departure_already_correcting")
 
-    def test_btc_three_condition_gate_is_unchanged(self):
+    def test_btc_four_condition_gate_requires_aligned_latest_15m_and_30m_breaks(self):
         data = context("bullish")
         with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch("nexus.engine2.evaluate_hourly_fatigue",
@@ -288,6 +302,15 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             gate = TrendIntelligenceEngine._btc_gate(data)
         self.assertTrue(gate["active"])
         self.assertEqual(gate["direction"], "bullish")
+        data["btc"]["smc_15m_latest_breakout"]["event"]["direction"] = "bearish"
+        with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \\
+             patch("nexus.engine2.evaluate_hourly_fatigue",
+                   return_value={"status": "healthy", "blocked": False}):
+            misaligned_15m = TrendIntelligenceEngine._btc_gate(data)
+        self.assertFalse(misaligned_15m["active"])
+        self.assertIn("btc_15m_smc_breakout_missing_or_misaligned_with_30m",
+                      misaligned_15m["rejection_reasons"])
+        data["btc"]["smc_15m_latest_breakout"]["event"]["direction"] = "bullish"
         data["btc"]["smc_30m_latest_breakout"]["color"] = "red"
         data["btc"]["smc_30m_latest_breakout"]["event"]["color"] = "red"
         with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \
@@ -295,6 +318,22 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                    return_value={"status": "healthy", "blocked": False}):
             closed = TrendIntelligenceEngine._btc_gate(data)
         self.assertFalse(closed["active"])
+
+    def test_candidate_requires_latest_15m_and_30m_breakouts_aligned(self):
+        data = context("bullish", {"PF_MISALIGNED_30M": asset("PF_MISALIGNED_30M")})
+        data["assets"]["PF_MISALIGNED_30M"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
+        result = self._run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_latest_15m_30m_smc_breaks_missing_or_misaligned",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
+
+    def test_candidate_requires_latest_15m_breakout_aligned_even_if_recent_trigger_passes(self):
+        data = context("bullish", {"PF_MISALIGNED_15M": asset("PF_MISALIGNED_15M")})
+        data["assets"]["PF_MISALIGNED_15M"]["smc_15m_latest_breakout"]["event"]["direction"] = "bearish"
+        result = self._run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_latest_15m_30m_smc_breaks_missing_or_misaligned",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_closed_btc_window_always_returns_empty_list(self):
         data = context("bullish", {"PF_BUY": asset("PF_BUY")})
