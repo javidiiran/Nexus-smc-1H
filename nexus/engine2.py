@@ -1,8 +1,8 @@
 """NEXUS FUTURES Engine 2 — aligned BTC 15m/30m permission and 15m S/R + trigger selection.
 
-The BTC three-condition window is unchanged. Asset admission uses a 15m
-support/resistance box and confirmed 15m SMC trigger, with 1H trend, RSI and
-fatigue confirmation retained.
+The BTC window requires aligned latest 15m/30m SMC breaks, non-blocking 1H
+fatigue and aligned 1H RSI. Asset admission requires the 15m box, 1H trend,
+fresh 15m trigger and aligned latest 15m/30m SMC breaks; 1H RSI/fatigue guards remain.
 """
 from __future__ import annotations
 
@@ -1192,14 +1192,14 @@ class TrendIntelligenceEngine:
         }
         return {
             "schema_version": SCHEMA_VERSION,
-            "engine": "scanner1_btc_30m_permission_15m_box_trigger_1h_confirmation_selector",
+            "engine": "scanner1_btc_15m_30m_permission_15m_box_trigger_1h_confirmation_selector",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": gate,
             "btc_timing_alarm": {"role": "disabled", "blocks_coin_scanning": False},
             "market_direction_gate": {
                 "active": gate_active, "dominant_direction": direction if gate_active else None,
-                "timeframe": "30m", "source": "latest BTC SMC breakout",
+                "timeframe": "15m+30m", "source": "latest aligned BTC 15m/30m SMC breakouts",
                 "policy": "BTC permission requires four simultaneous checks: latest BTC 30m SMC breakout, latest BTC 15m SMC breakout aligned with 30m, non-blocking directional BTC 1H fatigue, and direction-aligned BTC 1H RSI/SMA9. Engine 2 scans only while all four pass.",
             },
             "selection_policy": {
@@ -1209,7 +1209,8 @@ class TrendIntelligenceEngine:
                 "trend_confirmation": "asset 1H trend direction must align with the BTC-permitted direction",
                 "asset_hourly_rsi_rule": "BUY: RSI(14) above SMA9 signal; SELL: RSI(14) below SMA9 signal",
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
-                "candidate_retention": "No fixed time limit. Retain while BTC window/direction remains valid, live price stays inside the candidate's original permitted 15m support/resistance box, and the 1H trend/RSI/fatigue gates remain aligned; the 15m SMC trigger is required for initial admission.",
+                "asset_smc_alignment_rule": "The latest valid asset 15m and 30m SMC breakouts must both align with the BTC market-window direction.",
+                "candidate_retention": "No fixed time limit. Retain while BTC window/direction remains valid, live price stays inside the candidate's original permitted 15m support/resistance box, latest valid asset 15m/30m SMC breaks remain aligned, and 1H trend/RSI/fatigue gates remain aligned; the fresh 15m SMC trigger is required for initial admission.",
                 "ranking_priority": ["uncalibrated_12h_forward_opportunity_score_descending", "forward_opportunity_score", "structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
