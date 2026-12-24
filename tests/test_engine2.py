@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from nexus.engine1 import _sqzmom as engine1_sqzmom
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_histogram_series, _sqzmom_reversal_trigger)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_histogram_series, _sqzmom_reversal_trigger)
 
 
 def hourly_candles(direction="bullish"):
@@ -315,10 +315,12 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         selected = result["selected_top_20"]
         self.assertEqual(len(selected), 10)
         self.assertEqual([x["symbol"] for x in selected[:10]],
-                         [f"PF_A{i:02d}" for i in range(9, -1, -1)])
-        self.assertTrue(all(x["daily_top_10_priority"] for x in selected))
+                         [f"PF_A{i:02d}" for i in range(24, 14, -1)])
+        self.assertFalse(any(x["daily_top_10_priority"] for x in selected))
         self.assertTrue(all(x["asset_gate"]["daily_trend_aligned"] for x in selected))
         self.assertTrue(all(x.get("change_6h_pct") is not None for x in selected))
+        self.assertTrue(all(x["selection_priority"] == "12h_forward_opportunity_score_descending"
+                            for x in selected))
 
     def test_market_aligned_trend_leader_in_directional_daily_top10_gets_first_priority(self):
         for direction, rsi, daily_return, trend_score in (
@@ -345,7 +347,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             self.assertTrue(selected[0]["asset_gate"]["daily_trend_aligned"])
             self.assertEqual(
                 selected[0]["selection_priority"],
-                "market_aligned_trend_and_directional_daily_top_10",
+                "12h_forward_opportunity_score_descending",
             )
 
     def test_range_or_late_daily_trends_are_rejected_from_the_shortlist(self):
@@ -492,17 +494,18 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         data["assets"]["PF_MISALIGNED_30M"]["smc_30m_latest_breakout"]["event"]["direction"] = "bearish"
         result = self._run(data)
         evaluation = result["all_asset_evaluations"][0]
-        self.assertTrue(evaluation["asset_gate"]["smc_break_15m_aligned"])
+        self.assertTrue(evaluation["asset_gate"]["support_resistance_box_1h"])
+        self.assertNotIn("smc_break_15m_aligned", evaluation["asset_gate"])
         self.assertNotIn("asset_latest_15m_smc_break_missing_or_misaligned",
                          evaluation["rejection_reasons"])
 
-    def test_candidate_requires_latest_15m_breakout_aligned_even_if_recent_trigger_passes(self):
+    def test_candidate_does_not_require_latest_15m_asset_breakout(self):
         data = context("bullish", {"PF_MISALIGNED_15M": asset("PF_MISALIGNED_15M")})
         data["assets"]["PF_MISALIGNED_15M"]["smc_15m_latest_breakout"]["event"]["direction"] = "bearish"
         result = self._run(data)
-        self.assertEqual(result["selected_top_20"], [])
-        self.assertIn("asset_latest_15m_smc_break_missing_or_misaligned",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_MISALIGNED_15M"])
+        self.assertNotIn("asset_latest_15m_smc_break_missing_or_misaligned",
+                         result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_closed_btc_window_always_returns_empty_list(self):
         data = context("bullish", {"PF_BUY": asset("PF_BUY")})

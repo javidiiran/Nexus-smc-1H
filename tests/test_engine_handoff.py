@@ -12,13 +12,17 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", event_id="evt-1"):
     return {
         "symbol": symbol, "source_key": symbol, "direction": direction, "score": 5.0,
         "eligible": True, "daily_return_24h_pct": 1.0, "change_6h_pct": 0.5,
-        "discovery_setup": {"trigger_15m": {
+        "discovery_setup": {"timeframe": "1h", "zone": {
+            "qualified": True, "timeframe": "1h",
+            "location": "1h_support" if direction == "bullish" else "1h_resistance",
+            "zone_low": 99.5, "zone_high": 100.5, "atr": 1.0,
+        }, "trigger_15m": {
             "qualified": True, "direction": direction, "event_id": f"sqzmom15:{event_id}",
             "pivot_candle_time": FIXED_EVENT_TIME_MS,
         }},
         "swing_setup": {
-            "qualified": True, "timeframe": "15m",
-            "location": "15m_support" if direction == "bullish" else "15m_resistance",
+            "qualified": True, "timeframe": "1h",
+            "location": "1h_support" if direction == "bullish" else "1h_resistance",
             "allowed_price_box_low": 99.5, "allowed_price_box_high": 100.5,
             "current_price": 100.1, "atr": 1.0,
             "level_position": {"eligible": True, "state": "inside_box"},
@@ -43,9 +47,15 @@ class EngineHandoffTests(unittest.TestCase):
             "assets": {
                 symbol: {
                     "symbol": symbol, "data_status": "ok", "last_price": 100.1,
-                    "daily_trend": {"return_24h_pct": item.get("daily_return_24h_pct", 1.0)},
-                    "timeframes": {"1h": {"status": "ok", "direction": "bullish",
-                                              "momentum_pct": {"6bar": item.get("change_6h_pct", 0.5)}}},
+                    "daily_trend": {"return_24h_pct": item.get("daily_return_24h_pct", 1.0),
+                                    "direction": "bullish", "trend_stage": "persistent",
+                                    "range_like": False, "late_or_extended": False},
+                    "timeframes": {
+                        "1h": {"status": "ok", "direction": "bullish",
+                               "momentum_pct": {"6bar": item.get("change_6h_pct", 0.5)}},
+                        "4h": {"status": "ok", "direction": "bullish",
+                               "trend_score": 70.0, "trend_stage": "strong_trend"},
+                    },
                     "discovery_1h_candles": candle_rows,
                     "discovery_15m_candles": [
                         {"time": now_ms - 89 * 15 * 60_000 + i * 15 * 60_000,
@@ -72,7 +82,7 @@ class EngineHandoffTests(unittest.TestCase):
                 return context, None
             if path == runner.ENGINE2_PATH:
                 return previous, None
-            if path == runner.ENGINE3_STATE_PATH:
+            if path == runner.ENGINE2_SIGNAL_STATE_PATH:
                 return {"resolved_candidates": {}, "candidate_windows": {}}, None
             return default, None
         with patch.object(runner, "load_json", side_effect=fake_load), \
@@ -92,7 +102,7 @@ class EngineHandoffTests(unittest.TestCase):
              patch.object(runner, "_btc_final_signal_gate", return_value={
                  "allowed": True, "btc_direction": "bullish",
              }), \
-             patch.object(runner, "_ensure_engine3_monitor", return_value=True):
+             patch.object(runner, "_ensure_engine2_signal_monitor", return_value=True):
             runner.run_engine2_cycle("token", "owner/repo")
         return next(args[1] for args in saved if args[0] == runner.ENGINE2_PATH)
 
@@ -107,19 +117,19 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["resolved_blocks"], {})
         self.assertEqual(document["btc_gate"]["timeframe"], "30m")
 
-    def test_runner_hands_off_up_to_twenty_sqzmom_candidates(self):
+    def test_runner_hands_off_up_to_ten_candidates(self):
         items = [candidate(f"PF_{i:02d}", "bullish", f"evt-{i}") for i in range(25)]
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": items, "eligible_count": 25, "universe_count": 25}
         document = self._run_engine2(raw)
-        self.assertEqual(len(document["active_candidates"]), 20)
-        self.assertEqual(document["selected_count"], 20)
+        self.assertEqual(len(document["active_candidates"]), 10)
+        self.assertEqual(document["selected_count"], 10)
 
     def test_candidate_id_is_stable_for_the_same_sqzmom_event(self):
         raw = {"btc_gate": {"active": True, "direction": "bullish", "timeframe": "30m"},
                "selected_top_20": [candidate()], "eligible_count": 1, "universe_count": 1}
         first = self._run_engine2(raw)
-        second = self._run_engine2(raw)
+        second = self._run_engine2(raw, previous=first)
         self.assertEqual(first["active_candidates"][0]["candidate_id"],
                          second["active_candidates"][0]["candidate_id"])
 

@@ -746,7 +746,7 @@ def send_engine2_filter_report() -> None:
 
 
 def send_top10_candidates() -> None:
-    """Render the single twenty-candidate Engine 2 ranking."""
+    """Render the canonical ten-candidate Engine 2 ranking."""
     document = github_read_json("data/engine2_candidates.json")
     gate = document.get("btc_gate") or {}
     engine1_context = _load_matching_engine1_context(document)
@@ -780,7 +780,7 @@ def send_top10_candidates() -> None:
     source_candidates = document.get("selected_top_10") or document.get("selected_top_20") or []
     # Do not re-rank, filter, or reconstruct this list in Telegram:
     # its order and membership must be byte-for-byte the canonical Engine 2 handoff.
-    candidates = list(source_candidates)
+    candidates = list(source_candidates)[:10]
     selected_identity = [
         (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
          str(item.get("direction") or ""))
@@ -1427,7 +1427,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست بازانتخاب کامل فهرست ۱۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، شکست معتبر SMC نیم‌ساعته و سایر شروط پنجره زنده BTC را کنترل می‌کند. هر ارز باید RSI یک‌ساعته و خستگی یک‌ساعته هم‌جهت/مجاز، شکست SMC پانزده‌دقیقه‌ای هم‌جهت، روند چهار‌ساعته هم‌جهت و قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 داشته باشد. ارزهای دارای روند روزانه و چهار‌ساعته تأییدشده که در ده ارز برتر روزانه در جهت مجاز بازار هستند، اولویت بالاتری می‌گیرند. موتور دوم فهرست ده‌تایی را به‌روز می‌کند و هر ۳۰ ثانیه ابتدا تریگر MACD پانزده‌دقیقه و سپس تأیید نهایی MACD پنج‌دقیقه را بررسی می‌کند؛ با عبور هر دو مرحله و عبور از کنترل‌های نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. پردازشگر جداگانه‌ای وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
+                "text": "🔄 درخواست بازانتخاب کامل فهرست ۱۰ ارز به موتور دوم ارسال شد. موتور دوم فقط از snapshot تازهٔ موتور اول استفاده می‌کند و پیش از اسکن، مجوز زندهٔ BTC را بررسی می‌کند. هر ارز باید روند روزانه، ۴ساعته و ۱ساعته هم‌جهت، RSI و خستگی ۱ساعته معتبر و قیمت داخل باکس حمایت/مقاومت ۱ساعته داشته باشد؛ شکست SMC اختصاصی ۱۵دقیقه‌ای ارز شرط ورود به فهرست نیست. رتبه‌بندی با امتیاز فرصت ادامهٔ حرکت ۱۲ساعته، رشد روزانه و ۶ساعته، فضای ساختاری و میزان کشیدگی انجام می‌شود؛ ۱۰ برتر رشد روزانه فقط نشان بنفش می‌گیرند و اولویت رتبه نیستند. موتور دوم فهرست ۱۰تایی را نگه می‌دارد تا قیمت از باکس اصلی ۱ساعته خارج شود یا یکی از شروط لازم نقض شود. پایش ورود هر ۳۰ ثانیه ابتدا تریگر MACD پانزده‌دقیقه و سپس تأیید نهایی MACD پنج‌دقیقه را بررسی می‌کند؛ با عبور هر دو مرحله و کنترل نهایی BTC، خستگی ارز، حد ضرر و هدف ساختاری، سیگنال را مستقیم صادر می‌کند. پردازشگر جداگانه‌ای وجود ندارد و هیچ سفارشی اجرا نمی‌شود.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":

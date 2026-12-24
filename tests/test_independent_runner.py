@@ -442,11 +442,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("btc_direction_signal_window", state)
 
     def test_engine2_signal_status_writer_skips_clock_and_price_only_changes(self):
-        old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
-        old_published_at = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
+        old_signature = runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE
+        old_published_at = runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT
         try:
-            runner._LAST_ENGINE3_STATUS_SIGNATURE = None
-            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+            runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE = None
+            runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = 0.0
             status = {
                 "checked_at": "t1", "candidate_count": 1,
                 "source_engine2_generated_at": "engine2-1",
@@ -472,14 +472,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 self.assertTrue(runner._save_engine2_signal_status_if_due(
                     actionable_change, "token", "owner/repo", "status"
                 ))
-                runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+                runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = 0.0
                 self.assertTrue(runner._save_engine2_signal_status_if_due(
                     actionable_change, "token", "owner/repo", "status"
                 ))
                 self.assertEqual(save.call_count, 3)
         finally:
-            runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
-            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published_at
+            runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE = old_signature
+            runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = old_published_at
 
     def test_engine2_signal_state_writer_skips_updated_at_only_changes(self):
         previous = {
@@ -1481,10 +1481,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_setup_confirmed": False, "swing_setup": {"price_box_atr_timeframe": "15m", "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0, "atr": 1.0, "level_position": {"state": "overextended", "moving_toward_signal": False}}, "entry": 100.0, "stop_loss": 98.0,
             "targets": {"tp1": 105.0},
         }]}
-        old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
-        old_published = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
-        runner._LAST_ENGINE3_STATUS_SIGNATURE = None
-        runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+        old_signature = runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE
+        old_published = runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT
+        runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE = None
+        runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = 0.0
         try:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": now, "source_engine1_generated_at": now,
@@ -1497,8 +1497,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ]):
                 run_engine2_signal_cycle("token", "owner/repo")
         finally:
-            runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
-            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published
+            runner._LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE = old_signature
+            runner._LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = old_published
         state_docs = [call.args[1] for call in save.call_args_list
                       if call.args[0] == "data/engine3_state.json"]
         status_docs = [call.args[1] for call in save.call_args_list
@@ -1872,7 +1872,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_not_called()
         self.assertEqual(pending["delivery_status"], "pending")
         self.assertTrue(any(call.args[0] == "data/engine3_signal_archive.json" for call in save.call_args_list))
-        self.assertFalse(any(call.args[0] == runner.ENGINE3_PENDING_DELIVERY_PATH for call in save.call_args_list))
+        self.assertFalse(any(call.args[0] == runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH for call in save.call_args_list))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -1975,7 +1975,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         archive_writes = [kwargs for path, kwargs in save_options if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archive_writes), 1)
         self.assertTrue(all(kwargs.get("compress") is True for kwargs in archive_writes))
-        self.assertTrue(any(path == runner.ENGINE3_PENDING_DELIVERY_PATH for path, _ in snapshots))
+        self.assertTrue(any(path == runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH for path, _ in snapshots))
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
@@ -2062,7 +2062,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(events, [])
         self.assertFalse(send.call_args.kwargs["include_menu"])
         save.assert_called_once()
-        self.assertEqual(save.call_args.args[0], runner.ENGINE3_PENDING_DELIVERY_PATH)
+        self.assertEqual(save.call_args.args[0], runner.ENGINE2_SIGNAL_PENDING_DELIVERY_PATH)
         self.assertTrue(save.call_args.kwargs["compress"])
 
 
@@ -2358,7 +2358,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(all(event[f"price_after_{hours}h_status"] == "pending"
                             for hours in (6, 12, 24)))
         save.assert_called_once()
-        self.assertEqual(save.call_args.args[0], runner.ENGINE3_ARCHIVE_PATH)
+        self.assertEqual(save.call_args.args[0], runner.ENGINE2_SIGNAL_ARCHIVE_PATH)
         self.assertEqual(save.call_args.args[1]["events"][0], event)
 
     def test_signal_report_formats_asset_and_btc_hourly_rsi(self):
