@@ -1577,7 +1577,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC permission remains unchanged. Each asset must pass aligned daily/4H/1H trend, 1H RSI/SMA9, non-blocking 1H fatigue, and price inside its original 1H support/resistance correction-base box. Asset 15m SMC is diagnostic only. Candidates remain in the canonical list without a time expiry while the original 1H box and required conditions remain valid; exit from the box or failure of a required condition removes the candidate. Daily and six-hour directional returns contribute to the 12h forward-opportunity ranking; the positive daily top ten receive a purple display marker but no ranking override. Engine 2 itself continuously monitors the list and issues signals after the ordered 15m MACD trigger and final 5m MACD confirmation, with live BTC and 1H fatigue rechecks. No standalone Engine 3 process or order execution is used.",
+        "policy": "BTC market permission remains unchanged. Asset admission requires a confirmed 1H pullback/base continuation structure (BUY: higher lows after correction; SELL: lower highs after correction), a direction-aligned 15m SQZMOM trigger, non-blocked 1H fatigue, direction-aligned 1H RSI versus its signal line, and the existing daily/4H trend permissions. The 1H support/resistance-box origin is not required. ADX/ER on 1D and 6H are ranking-only with no admission threshold. Among assets that pass every mandatory gate, the top 10 daily movers in the BTC-permitted direction are ranked first; the remaining slots are ranked by directional ADX/ER and forward opportunity. The list is capped at 20, and each candidate has a maximum 60-minute window from first selection; a broken structure, failed gate, closed BTC window, or completed signal removes it from the waiting flow. Engine 2 continuously monitors the list with the ordered 15m MACD trigger and 5m confirmation, final BTC and asset 1H fatigue checks. No standalone Engine 3 process or order execution is used.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
@@ -2483,7 +2483,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         latest_handoff_for_delivery = latest_handoff_for_delivery if isinstance(latest_handoff_for_delivery, dict) else {}
         latest_gate_for_delivery = latest_handoff_for_delivery.get("btc_gate") or {}
         latest_candidates_for_delivery = (
-            list(latest_handoff_for_delivery.get("selected_top_10") or latest_handoff_for_delivery.get("selected_top_20") or [])
+            list(latest_handoff_for_delivery.get("selected_top_20") or latest_handoff_for_delivery.get("selected_top_10") or [])
             if latest_gate_for_delivery.get("active") is True else []
         )
         if latest_gate_for_delivery.get("active") is True:
@@ -2618,7 +2618,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
 
     planner = EntryTradePlanner()
     # Engine 2 plans the exact canonical Engine 2 selected_top_20 snapshot that
-    # the Telegram "لیست ۱۰ ارز" button displays; no local re-ranking or rebuild.
+    # the Telegram "لیست ۲۰ ارز" button displays; no local re-ranking or rebuild.
     ranked = {
         "selected_top_10": candidates, "selected_top_20": candidates,
         "generated_at": document.get("generated_at"),
@@ -2833,7 +2833,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             latest_handoff_for_issuance = latest_handoff_for_issuance if isinstance(latest_handoff_for_issuance, dict) else {}
             latest_gate_for_issuance = latest_handoff_for_issuance.get("btc_gate") or {}
             latest_candidates_for_issuance = (
-                list(latest_handoff_for_issuance.get("selected_top_10") or latest_handoff_for_issuance.get("selected_top_20") or [])
+                list(latest_handoff_for_issuance.get("selected_top_20") or latest_handoff_for_issuance.get("selected_top_10") or [])
                 if latest_gate_for_issuance.get("active") is True else []
             )
         if (
