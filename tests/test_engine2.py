@@ -78,9 +78,15 @@ class Engine2LevelSelectionTests(unittest.TestCase):
     def _run(self, data, zone=None, rsi=(60.0, 50.0), fatigue=None, score_fn=None):
         direction = data["btc"]["smc_30m_latest_breakout"]["direction"]
         fatigue = fatigue or {"status": "healthy", "blocked": False, "score": 0}
+        for row in data.get("assets", {}).values():
+            row.setdefault("timeframes", {}).setdefault("1h", {})["direction"] = direction
+            row["timeframes"]["1h"]["status"] = "ok"
+            row["smc_15m_breakout"] = {
+                "status": "ok", "event": {"direction": direction, "event_id": "test-15m-break"}
+            }
         with patch.object(TrendIntelligenceEngine, "_btc_gate",
                           return_value={"active": True, "direction": direction}), \
-             patch("nexus.engine2._hourly_swing_zone",
+             patch("nexus.engine2._quarter_hour_swing_zone",
                    return_value=zone or valid_zone(direction)), \
              patch("nexus.engine2._rsi_signal_pair", return_value=rsi), \
              patch("nexus.engine2.evaluate_hourly_fatigue", return_value=fatigue), \
