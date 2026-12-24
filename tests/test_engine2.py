@@ -2,7 +2,8 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine1 import _sqzmom as engine1_sqzmom\nfrom nexus.engine2 import (TrendIntelligenceEngine, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_histogram_series, _sqzmom_reversal_trigger)
+from nexus.engine1 import _sqzmom as engine1_sqzmom
+from nexus.engine2 import (TrendIntelligenceEngine, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _nexus_12h_opportunity_score, _classify_level_position, _sqzmom_histogram_series, _sqzmom_reversal_trigger)
 
 
 def hourly_candles(direction="bullish"):
