@@ -260,6 +260,36 @@ def _reconcile_symbol_signal_cooldowns(
             }
     return reconciled
 
+
+def _suppress_pending_signals_during_symbol_cooldown(
+    events: list[dict[str, Any]], cooldowns: dict[str, Any], now_ts: float,
+) -> bool:
+    """Suppress queued events that are not the signal owning an active symbol lock."""
+    changed = False
+    for event in events:
+        if not isinstance(event, dict) or event.get("delivery_status") not in (
+            "pending", "charts_pending",
+        ):
+            continue
+        symbol = str(event.get("symbol") or "").strip().upper()
+        cooldown = (cooldowns or {}).get(symbol) or {}
+        try:
+            until_ts = float(cooldown.get("until_ts", 0))
+        except (TypeError, ValueError, OverflowError):
+            until_ts = 0.0
+        if until_ts <= now_ts:
+            continue
+        locked_signal_id = str(cooldown.get("signal_id") or "")
+        event_signal_id = str(event.get("signal_id") or "")
+        if event_signal_id == locked_signal_id and locked_signal_id:
+            continue
+        event["delivery_status"] = "suppressed_symbol_cooldown"
+        event["delivery_suppressed_reason"] = "another signal already owns this symbol's active one-hour cooldown"
+        event["delivery_suppressed_at"] = utc_now().isoformat()
+        changed = True
+    return changed
+
+
 def _trigger_event_time_ms(trigger: dict[str, Any] | None) -> int | None:
     try:
         item = trigger or {}
@@ -2547,6 +2577,25 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     state = state if isinstance(state, dict) else {}
     previous_state_document = json.loads(json.dumps(state))
 
+    # Rebuild the per-symbol lock before touching the delivery queue. Only the
+    # signal that owns an active lock may continue delivery; other queued events
+    # for that symbol are suppressed and cannot be replayed.
+    resolved = state.get("resolved_candidates") or {}
+    symbol_signal_cooldowns = _reconcile_symbol_signal_cooldowns(
+        dict(state.get("symbol_signal_cooldowns") or {}),
+        [*archive_events, *events, *resolved.values()],
+        utc_now(), cleared_at=archive_cleared_at,
+    )
+    if _suppress_pending_signals_during_symbol_cooldown(
+        events, symbol_signal_cooldowns, utc_now().timestamp(),
+    ):
+        save_json(
+            ENGINE2_SIGNAL_PENDING_DELIVERY_PATH,
+            {"schema_version": "nexus.engine3.pending-deliveries.v1", "events": events},
+            token, repository, "Suppress duplicate queued NEXUS signals during symbol cooldown",
+            compress=True,
+        )
+
     # Do not deliver a previously queued signal after any BTC market-window
     # condition has closed or changed. Recheck live SMC, directional fatigue,
     # and RSI/signal alignment for each queued signal before Telegram delivery.
@@ -2579,12 +2628,6 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     _deliver_pending_signal_events(
         events, token, repository, cleared_at=archive_cleared_at,
         allowed_signal_ids=allowed_pending_ids,
-    )
-    resolved = state.get("resolved_candidates") or {}
-    symbol_signal_cooldowns = _reconcile_symbol_signal_cooldowns(
-        dict(state.get("symbol_signal_cooldowns") or {}),
-        [*archive_events, *events, *resolved.values()],
-        utc_now(), cleared_at=archive_cleared_at,
     )
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
