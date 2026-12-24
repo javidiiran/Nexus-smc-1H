@@ -61,6 +61,7 @@ from nexus.independent_runner import (
     live_entry_confirmed,
     run_engine2_signal_cycle,
     _reconcile_symbol_signal_cooldowns,
+    _suppress_pending_signals_during_symbol_cooldown,
     _signal_chart_level_range,
     supplement_missing_engine1_futures_data,
 )
@@ -136,6 +137,43 @@ class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
         )
         self.assertEqual(result["PF_TESTUSD"]["signal_id"], "later")
         self.assertAlmostEqual(result["PF_TESTUSD"]["until_ts"], existing_until.timestamp())
+
+
+    def test_suppresses_other_pending_signals_for_locked_symbol(self):
+        now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
+        events = [
+            {"symbol": "PF_TESTUSD", "signal_id": "locked", "delivery_status": "pending"},
+            {"symbol": "PF_TESTUSD", "signal_id": "duplicate", "delivery_status": "pending"},
+            {"symbol": "PF_OTHERUSD", "signal_id": "other", "delivery_status": "pending"},
+        ]
+        cooldowns = {
+            "PF_TESTUSD": {
+                "signal_id": "locked",
+                "until_ts": (now + timedelta(minutes=30)).timestamp(),
+            },
+        }
+        changed = _suppress_pending_signals_during_symbol_cooldown(
+            events, cooldowns, now.timestamp(),
+        )
+        self.assertTrue(changed)
+        self.assertEqual(events[0]["delivery_status"], "pending")
+        self.assertEqual(events[1]["delivery_status"], "suppressed_symbol_cooldown")
+        self.assertEqual(events[2]["delivery_status"], "pending")
+
+    def test_expired_symbol_lock_does_not_suppress_pending_signal(self):
+        now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
+        events = [{"symbol": "PF_TESTUSD", "signal_id": "next", "delivery_status": "pending"}]
+        cooldowns = {
+            "PF_TESTUSD": {
+                "signal_id": "previous",
+                "until_ts": (now - timedelta(seconds=1)).timestamp(),
+            },
+        }
+        changed = _suppress_pending_signals_during_symbol_cooldown(
+            events, cooldowns, now.timestamp(),
+        )
+        self.assertFalse(changed)
+        self.assertEqual(events[0]["delivery_status"], "pending")
 
 
 class OneHourBoxPersistentCandidateTests(unittest.TestCase):
