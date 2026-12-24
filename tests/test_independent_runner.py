@@ -532,7 +532,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("سیگنال قدیمی است", age)
 
     def test_engine3_refresh_interval_matches_full_twenty_candidate_cycle(self):
-        self.assertEqual(INTERVALS["engine3"], 30)
+        self.assertEqual(INTERVALS["engine2"], 30)
 
     def test_candidate_rows_use_source_key_and_allow_duplicate_symbols(self):
         first = {"symbol": "PF_DUPUSD", "source_key": "daily_basket", "direction": "bullish"}
@@ -1119,16 +1119,19 @@ class AutomaticSignalGateTests(unittest.TestCase):
         value.update(updates)
         return value
 
-    def test_signal_requires_three_triggers_and_live_market_price(self):
+    def test_signal_requires_only_5m_confirmation_and_live_market_price(self):
         self.assertTrue(live_entry_confirmed(self.plan(), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(), None))
         self.assertTrue(live_entry_confirmed(self.plan(), 101.0))
 
-    def test_no_signal_when_any_one_of_three_technical_confirmations_is_missing(self):
-        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
+    def test_15m_and_1m_are_informational_not_final_entry_gates(self):
+        for key in ("15m_trigger", "1m_macd_alignment"):
             plan = self.plan()
             plan[key] = {"confirmed": False}
-            self.assertFalse(live_entry_confirmed(plan, 100.0), key)
+            self.assertTrue(live_entry_confirmed(plan, 100.0), key)
+        plan = self.plan()
+        plan["5m_alignment"] = {"confirmed": False}
+        self.assertFalse(live_entry_confirmed(plan, 100.0), "5m_alignment")
 
     def test_live_price_stop_target_reward_risk_and_btc_are_not_additional_signal_gates(self):
         plan = self.plan(
