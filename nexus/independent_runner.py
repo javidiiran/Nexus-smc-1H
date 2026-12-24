@@ -25,7 +25,8 @@ from .engine2 import (
     TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh,
     _quarter_hour_candles, _quarter_hour_candles_fresh, _hourly_trend_direction,
     _historical_hourly_range_pct, _nexus_12h_opportunity_score, _number,
-    _is_directional_trend_leader,
+    _is_directional_trend_leader, _four_hour_trend_aligned,
+    _hourly_pullback_setup,
 )
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
@@ -1235,20 +1236,43 @@ def _merge_level_box_candidate_retention(
         expiry = expiry_ms(old)
         if expiry <= now_ms:
             continue
+        source_key = str(item.get("source_key") or symbol)
+        current_asset = (engine1_context.get("assets") or {}).get(source_key) or {}
+        current_price = _number(current_asset.get("last_price")) or _number(current_asset.get("last_closed_price"))
+        current_pullback = _hourly_pullback_setup(current_asset, direction, current_price)
+        if (
+            not _four_hour_trend_aligned(current_asset, direction)
+            or current_pullback.get("qualified") is not True
+        ):
+            continue
         item = dict(old)
         item["selection_expires_at_ms"] = expiry
         item["retained"] = True
         item["selection_origin"] = "persistent_incumbent"
-        source_key = str(item.get("source_key") or symbol)
+        item["pullback_setup"] = current_pullback
+        item["asset_4h_trend"] = {
+            "direction": (((current_asset.get("timeframes") or {}).get("4h") or {}).get("direction")),
+            "trend_score": (((current_asset.get("timeframes") or {}).get("4h") or {}).get("trend_score")),
+            "allowed": True, "timeframe": "4h",
+        }
+        asset_gate = dict(item.get("asset_gate") or {})
+        asset_gate.update({"trend_4h_aligned": True, "pullback_1h": True})
+        item["asset_gate"] = asset_gate
         item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
         item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
-        current_asset = (engine1_context.get("assets") or {}).get(source_key) or {}
         trend_alignment = dict(item.get("trend_leader_alignment") or {})
         trend_alignment["confirmed"] = _is_directional_trend_leader(current_asset, direction)
         trend_alignment["informational_only"] = True
         item["trend_leader_alignment"] = trend_alignment
         item["trend_and_daily_top_10_priority"] = bool(
             item["daily_top_10_priority"] and trend_alignment["confirmed"]
+        )
+        item["selection_priority"] = (
+            "market_aligned_trend_and_directional_daily_top_10"
+            if item["trend_and_daily_top_10_priority"] else
+            "directional_daily_top_10_then_12h_forward_opportunity_score"
+            if item["daily_top_10_priority"] else
+            "12h_forward_opportunity_score"
         )
         pool[symbol] = item
 
@@ -1296,6 +1320,13 @@ def _merge_level_box_candidate_retention(
         item["trend_leader_alignment"] = trend_alignment
         item["trend_and_daily_top_10_priority"] = bool(
             item["daily_top_10_priority"] and trend_alignment["confirmed"]
+        )
+        item["selection_priority"] = (
+            "market_aligned_trend_and_directional_daily_top_10"
+            if item["trend_and_daily_top_10_priority"] else
+            "directional_daily_top_10_then_12h_forward_opportunity_score"
+            if item["daily_top_10_priority"] else
+            "12h_forward_opportunity_score"
         )
         pool[symbol] = item
 
