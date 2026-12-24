@@ -225,7 +225,8 @@ def _reconcile_symbol_signal_cooldowns(
             until_ts = 0.0
         if until_ts > now.timestamp():
             reconciled[symbol] = dict(record)
-    cleared_time = parse_time(cleared_at)
+    # Archive clearing is a display/history operation only. It must never
+    # release a symbol's one-hour signal lock or permit a duplicate signal.
     for event in event_records or []:
         if not isinstance(event, dict):
             continue
@@ -237,9 +238,7 @@ def _reconcile_symbol_signal_cooldowns(
         signal_time = parse_time(
             event.get("signal_at") or (event.get("resolved_at") if from_resolution else None)
         )
-        if not symbol or signal_time is None or (
-            not from_resolution and cleared_time and signal_time <= cleared_time
-        ):
+        if not symbol or signal_time is None:
             continue
         until_ts = signal_time.timestamp() + 60 * 60
         if until_ts <= now.timestamp():
