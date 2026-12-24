@@ -100,6 +100,10 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "rsi_1h_allowed": (gate.get("rsi_1h") or {}).get("allowed"),
             "rsi_1h_value": (gate.get("rsi_1h") or {}).get("value"),
             "rsi_1h_signal": (gate.get("rsi_1h") or {}).get("signal"),
+            "smc_15m_confirmation": {
+                "direction": (gate.get("smc_15m_confirmation") or {}).get("direction"),
+                "aligned_with_30m": (gate.get("smc_15m_confirmation") or {}).get("aligned_with_30m"),
+            },
         },
         "candidate_count": document.get("candidate_count"),
         "setup_ready_count": document.get("setup_ready_count"),
@@ -1187,6 +1191,19 @@ def _merge_level_box_candidate_retention(
         asset = assets_by_symbol.get(symbol)
         if not isinstance(asset, dict) or asset.get("data_status") != "ok":
             return None
+        latest_15m = asset.get("smc_15m_latest_breakout") or {}
+        latest_15m_event = latest_15m.get("event") or {}
+        latest_30m = asset.get("smc_30m_latest_breakout") or {}
+        latest_30m_event = latest_30m.get("event") or {}
+        latest_15m_direction = str(
+            latest_15m.get("direction") or latest_15m_event.get("direction") or ""
+        ).lower()
+        latest_30m_direction = str(
+            latest_30m.get("direction") or latest_30m_event.get("direction") or ""
+        ).lower()
+        if (latest_15m.get("status") != "ok" or latest_30m.get("status") != "ok"
+                or latest_15m_direction != direction or latest_30m_direction != direction):
+            return None
         zone = candidate.get("swing_setup") or {}
         if not isinstance(zone, dict) or zone.get("timeframe") != "15m" or zone.get("qualified") is not True:
             return None
@@ -1252,8 +1269,16 @@ def _merge_level_box_candidate_retention(
         }
         candidate["asset_1h_fatigue_guard"] = fatigue
         candidate["asset_1h_fatigue_allowed"] = True
+        candidate["asset_latest_smc_breaks"] = {
+            "15m": {"status": latest_15m.get("status"), "direction": latest_15m_direction,
+                    "event": latest_15m_event},
+            "30m": {"status": latest_30m.get("status"), "direction": latest_30m_direction,
+                    "event": latest_30m_event},
+            "aligned_with_market_window": True,
+        }
         candidate["asset_gate"] = {
             "support_resistance_15m": True, "smc_trigger_15m": True,
+            "smc_breaks_15m_30m_aligned": True,
             "trend_1h": True, "rsi_1h": True, "fatigue_1h": True,
             "hourly_data_fresh": True, "passed": True,
         }
@@ -1271,7 +1296,7 @@ def _merge_level_box_candidate_retention(
         candidate["last_selected_at"] = utc_now().isoformat()
         candidate["btc_direction"] = direction
         candidate["retention_policy"] = (
-            "while_original_15m_box_contains_live_price_and_asset_1h_trend_rsi_and_fatigue_remain_aligned"
+            "while_original_15m_box_contains_live_price_latest_asset_15m_30m_smc_breaks_align_and_asset_1h_trend_rsi_fatigue_remain_aligned"
         )
         return candidate
 
@@ -1431,28 +1456,45 @@ def _revalidate_level_box_candidates_live(
         live_prices = _load_ticker_prices(client, symbols)
         raw_candles, failed = client.get_many_1h(symbols, lookback_hours=240)
         raw_15m, failed_15m = client.get_many_15m(symbols, lookback_hours=72)
+        raw_30m, failed_30m = client.get_many_30m(symbols, lookback_hours=240)
         failed_symbols = {str(symbol).upper() for symbol in (failed or [])}
         failed_15m_symbols = {str(symbol).upper() for symbol in (failed_15m or [])}
+        failed_30m_symbols = {str(symbol).upper() for symbol in (failed_30m or [])}
+        from .smc_breakout import candles_from_rows, latest_smc_breakout
         live_assets: dict[str, dict[str, Any]] = {}
         stale_or_missing = []
         for candidate in valid_candidates:
             symbol = str(candidate.get("symbol") or "").upper()
             price = live_prices.get(symbol)
-            if symbol in failed_symbols or symbol in failed_15m_symbols or price is None:
+            if (symbol in failed_symbols or symbol in failed_15m_symbols
+                    or symbol in failed_30m_symbols or price is None):
                 stale_or_missing.append(symbol)
                 continue
             candles = _closed_candles(raw_candles.get(symbol, []), 3600, now_ms)
             candles15 = _closed_candles(raw_15m.get(symbol, []), 15 * 60, now_ms)
+            candles30 = _closed_candles(raw_30m.get(symbol, []), 30 * 60, now_ms)
             if (not _hourly_candles_fresh(candles, now_ms)
-                    or not _quarter_hour_candles_fresh(candles15, now_ms)):
+                    or not _quarter_hour_candles_fresh(candles15, now_ms)
+                    or not candles30
+                    or now_ms - int(candles30[-1].get("time") or 0) > 90 * 60 * 1000):
                 stale_or_missing.append(symbol)
                 continue
+            event15 = latest_smc_breakout(candles_from_rows(candles15, 15 * 60, now_ms))
+            event30 = latest_smc_breakout(candles_from_rows(candles30, 30 * 60, now_ms))
             live_assets[symbol] = {
                 "symbol": symbol,
                 "data_status": "ok",
                 "last_price": price,
                 "discovery_1h_candles": candles,
                 "discovery_15m_candles": candles15,
+                "smc_15m_latest_breakout": {
+                    "status": "ok" if event15 else "no_valid_breakout",
+                    "timeframe": "15m", "event": event15,
+                },
+                "smc_30m_latest_breakout": {
+                    "status": "ok" if event30 else "no_valid_breakout",
+                    "timeframe": "30m", "event": event30,
+                },
                 "technical_rating": candidate.get("technical_rating") or {},
                 "daily_trend": {
                     "return_24h_pct": candidate.get("daily_return_24h_pct"),
@@ -2445,7 +2487,7 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Revalidate live BTC 30m SMC, directional 1H fatigue and 1H RSI signal alignment."""
+    """Revalidate aligned live BTC 15m/30m SMC breaks, directional 1H fatigue and RSI."""
     checked_at = utc_now().isoformat()
     direction = str(direction or "").strip().lower()
     if direction not in ("bullish", "bearish"):
@@ -2489,6 +2531,34 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
                 "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
             }
 
+        # A second, independent 15m SMC break must agree with the 30m break.
+        # Missing, stale, or opposite 15m structure fails closed before issuance.
+        raw_15m = client.get_candles(BTC_SYMBOL, "15m", lookback_hours=72)
+        closed_15m = _closed_candles(raw_15m, 15 * 60, now_ms)
+        if len(closed_15m) < 80:
+            return {"allowed": False, "reason": "btc_15m_smc_data_unavailable",
+                    "btc_direction": direction, "latest_smc_breakout": latest_breakout,
+                    "checked_at": checked_at}
+        latest_15m_time = int(closed_15m[-1].get("time") or 0)
+        if now_ms - latest_15m_time > 45 * 60 * 1000:
+            return {"allowed": False, "reason": "btc_15m_smc_data_stale",
+                    "btc_direction": direction, "latest_smc_breakout": latest_breakout,
+                    "checked_at": checked_at}
+        smc_15m_candles = candles_from_rows(closed_15m, 15 * 60, now_ms)
+        latest_15m_breakout = latest_smc_breakout(smc_15m_candles)
+        live_15m_direction = str((latest_15m_breakout or {}).get("direction") or "").strip().lower()
+        if live_15m_direction not in ("bullish", "bearish"):
+            return {"allowed": False, "reason": "btc_15m_smc_breakout_unavailable",
+                    "btc_direction": direction, "latest_smc_breakout": latest_breakout,
+                    "latest_15m_smc_breakout": latest_15m_breakout,
+                    "checked_at": checked_at}
+        if live_15m_direction != direction:
+            return {"allowed": False, "reason": "btc_15m_smc_direction_mismatch",
+                    "btc_direction": direction, "live_15m_direction": live_15m_direction,
+                    "latest_smc_breakout": latest_breakout,
+                    "latest_15m_smc_breakout": latest_15m_breakout,
+                    "checked_at": checked_at}
+
         # Re-read closed BTC 1H candles and re-apply directional fatigue immediately
         # before issuance; missing or stale data fails closed.
         raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
@@ -2529,11 +2599,13 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
                     "checked_at": checked_at}
 
         return {
-            "allowed": True, "reason": "btc_30m_smc_fatigue_and_rsi_confirmed",
+            "allowed": True, "reason": "btc_15m_30m_smc_fatigue_and_rsi_confirmed",
             "btc_direction": direction,
-            "direction_source": "latest_BTC_30m_SMC_breakout",
+            "direction_source": "latest_aligned_BTC_15m_30m_SMC_breakouts",
             "hourly_fatigue_guard": btc_fatigue, "rsi_1h": rsi_state,
-            "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
+            "latest_smc_breakout": latest_breakout,
+            "latest_15m_smc_breakout": latest_15m_breakout,
+            "checked_at": checked_at,
         }
     except Exception as exc:
         return {"allowed": False, "reason": f"btc_final_gate_failed:{type(exc).__name__}", "checked_at": checked_at}
