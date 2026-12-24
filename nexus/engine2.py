@@ -993,19 +993,16 @@ def _hourly_structural_room_and_risk(
     }
 
 
-def _nexus_12h_opportunity_score(
+def _continuation_opportunity_score(
     asset: dict[str, Any], direction: str, zone: dict[str, Any],
     max_quote_volume: float, universe_median_range_pct: float | None,
 ) -> dict[str, Any]:
-    """Rank already-qualified assets by trend quality and forward 12h opportunity.
+    """Rank qualified candidates by healthy-trend strength and remaining continuation opportunity.
 
-    This is an opportunity score, not a calibrated probability. Admission rules
-    remain exclusively in TrendIntelligenceEngine.run.
+    This is an uncalibrated ranking score, not a forecast or a probability.
     """
     candles = _hourly_candles(asset)
     closes = [float(row["close"]) for row in candles if _number(row.get("close")) is not None]
-    tfs = asset.get("timeframes") or {}
-    h1 = tfs.get("1h") or {}
     adx_er_priority = _directional_adx_er_priority(asset, direction)
     structure = 10.0
     daily_adx_er = adx_er_priority.get("1d") or {}
@@ -1015,84 +1012,67 @@ def _nexus_12h_opportunity_score(
     direction_sign = 1.0 if direction == "bullish" else -1.0
     daily_momentum_score = 8.0 * _clamp((daily_return or 0.0) * direction_sign / 12.0)
 
-    # 1H directional slope and acceleration.
     slope_score = 0.0
     if len(closes) >= 13:
-        short_move = (closes[-1] / closes[-4] - 1.0) * (1 if direction == "bullish" else -1)
-        prior_move = (closes[-4] / closes[-7] - 1.0) * (1 if direction == "bullish" else -1)
+        short_move = (closes[-1] / closes[-4] - 1.0) * direction_sign
+        prior_move = (closes[-4] / closes[-7] - 1.0) * direction_sign
         slope_score = 6.0 * _clamp((short_move + max(0.0, short_move - prior_move)) / 0.025)
     cmf = _e2_cmf(candles, 20)
-    cmf_score = 5.0 * _clamp(((cmf or 0.0) * (1 if direction == "bullish" else -1) + 0.15) / 0.30)
+    cmf_score = 5.0 * _clamp(((cmf or 0.0) * direction_sign + 0.15) / 0.30)
 
     macd = _e2_macd(closes) if len(closes) >= 40 else {}
     line, signal = _number(macd.get("line")), _number(macd.get("signal"))
-    atr_pct = _historical_hourly_range_pct(asset, 24)
+    hourly_range_pct = _historical_hourly_range_pct(asset, 24)
     macd_score = 0.0
-    if line is not None and signal is not None and atr_pct and atr_pct > 0:
+    if line is not None and signal is not None and hourly_range_pct and hourly_range_pct > 0:
         gap_pct = abs(line - signal) / max(closes[-1], 1e-12) * 100.0
-        distance_atr = gap_pct / atr_pct
+        distance_range = gap_pct / hourly_range_pct
         hist = _number(macd.get("histogram"))
         hist_prev = _number(macd.get("histogram_previous"))
         slope_ok = (hist is not None and hist_prev is not None and
                     (hist > hist_prev if direction == "bullish" else hist < hist_prev))
         pre_cross = (line < signal if direction == "bullish" else line > signal)
         if pre_cross and slope_ok:
-            macd_score = 12.0 * _clamp(1.0 - distance_atr / 1.5)
-        elif not pre_cross and gap_pct <= atr_pct * 0.25:
+            macd_score = 12.0 * _clamp(1.0 - distance_range / 1.5)
+        elif not pre_cross and gap_pct <= hourly_range_pct * 0.25:
             macd_score = 7.0
 
-    # Support/resistance zones do not gate admission, persistence, or ranking.
     reversal = _hourly_reversal(asset, direction)
-
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
-    target_space_score = 0.0
-    unused_move_score = 0.0
-    risk_reward_score = 0.0
     structural = (
-        _hourly_structural_room_and_risk(candles, direction, price, atr_pct)
+        _hourly_structural_room_and_risk(candles, direction, price, hourly_range_pct)
         if price and price > 0 else
         {"target": None, "stop": None, "room_pct": None, "risk_pct": None, "reward_risk": None}
     )
     room_pct = structural.get("room_pct")
     reward_risk = structural.get("reward_risk")
-    expected_12h_range_pct = max(0.0, (atr_pct or 0.0) * 12.0)
-    if room_pct is not None and expected_12h_range_pct > 0:
-        target_space_score = 10.0 * _clamp(room_pct / expected_12h_range_pct)
+    target_space_score = 0.0
+    risk_reward_score = 0.0
+    unused_move_score = 0.0
+    if room_pct is not None and hourly_range_pct and hourly_range_pct > 0:
+        target_space_score = 10.0 * _clamp(room_pct / max(hourly_range_pct * 3.0, 0.25))
     if reward_risk is not None:
         risk_reward_score = 5.0 * _clamp(reward_risk / 3.0)
-    if price and price > 0 and expected_12h_range_pct > 0 and candles:
-        recent = candles[-24:]
-        if direction == "bullish":
-            directional_origin = min(
-                (_number(row.get("low")) for row in recent if _number(row.get("low")) is not None),
-                default=None,
+    recent = candles[-24:]
+    if price and price > 0 and recent:
+        recent_lows = [_number(row.get("low")) for row in recent]
+        recent_highs = [_number(row.get("high")) for row in recent]
+        valid_lows = [value for value in recent_lows if value is not None]
+        valid_highs = [value for value in recent_highs if value is not None]
+        if valid_lows and valid_highs:
+            low_24h, high_24h = min(valid_lows), max(valid_highs)
+            range_24h_pct = max(0.0, (high_24h - low_24h) / price * 100.0)
+            consumed_move_pct = (
+                max(0.0, (price - low_24h) / price * 100.0)
+                if direction == "bullish" else
+                max(0.0, (high_24h - price) / price * 100.0)
             )
-        else:
-            directional_origin = max(
-                (_number(row.get("high")) for row in recent if _number(row.get("high")) is not None),
-                default=None,
-            )
-        consumed_move_pct = (
-            abs(price - directional_origin) / price * 100.0
-            if directional_origin is not None else None
-        )
-        if consumed_move_pct is not None:
-            remaining_pct = max(0.0, expected_12h_range_pct - consumed_move_pct)
-            unused_move_score = 5.0 * _clamp(
-                remaining_pct / max(expected_12h_range_pct * 0.67, 0.1)
-            )
+            if range_24h_pct > 0:
+                unused_move_score = 5.0 * _clamp(1.0 - consumed_move_pct / range_24h_pct)
 
-    # Reward contracts with room to move over the requested 12h horizon.
-    # The absolute 0.5% hourly-range reference prevents a uniformly quiet
-    # eligible universe from hiding historically narrow assets.
     range_pct = _historical_hourly_range_pct(asset, 168)
-    expected_range_score = 0.0
     low_range_penalty = 0.0
     if range_pct is not None:
-        expected_12h_range_pct = max(0.0, range_pct * 12.0)
-        expected_range_score = 15.0 * _clamp(
-            log1p(expected_12h_range_pct) / log1p(12.0)
-        )
         relative_penalty = (
             8.0 * _clamp((universe_median_range_pct - range_pct) / universe_median_range_pct)
             if universe_median_range_pct and universe_median_range_pct > 0 else 0.0
@@ -1103,16 +1083,16 @@ def _nexus_12h_opportunity_score(
         )
         low_range_penalty = max(relative_penalty, absolute_penalty)
 
-    # A name only enters the ranked shortlist if there is both a meaningful
-    # structural runway and at least 1R to the nearest intact swing target.
-    # This is a conservative structural quality gate, not a probability claim.
-    minimum_structural_room_fraction_12h = 0.15
-    minimum_potential_reward_risk = 1.0
     quality_passed = bool(
-        room_pct is not None and expected_12h_range_pct > 0
-        and room_pct >= expected_12h_range_pct * minimum_structural_room_fraction_12h
-        and reward_risk is not None and reward_risk >= minimum_potential_reward_risk
+        room_pct is not None and room_pct > 0
+        and reward_risk is not None and reward_risk >= 1.0
     )
+    quality_rejection_reasons = []
+    if room_pct is None or room_pct <= 0:
+        quality_rejection_reasons.append("no_intact_structural_target")
+    if reward_risk is None or reward_risk < 1.0:
+        quality_rejection_reasons.append("potential_reward_risk_below_1r")
+
     quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
     liquidity_score = 5.0 * (
         _clamp(log1p(max(0.0, quote_volume)) / log1p(max_quote_volume))
@@ -1120,7 +1100,7 @@ def _nexus_12h_opportunity_score(
     )
     reversal_score = 5.0 * _clamp((reversal.get("confirmation_count") or 0) / 4.0)
     trend_score = structure + adx_score + er_score + slope_score + cmf_score + daily_momentum_score
-    forward_score = macd_score + target_space_score + unused_move_score + risk_reward_score + expected_range_score + liquidity_score + reversal_score
+    forward_score = macd_score + target_space_score + unused_move_score + risk_reward_score + liquidity_score + reversal_score
     total = max(0.0, min(100.0, trend_score + forward_score - low_range_penalty))
     return {
         "score": round(total, 3),
@@ -1132,28 +1112,26 @@ def _nexus_12h_opportunity_score(
         "historical_low_range_penalty": round(low_range_penalty, 3),
         "historical_hourly_range_pct": round(range_pct, 5) if range_pct is not None else None,
         "quality_passed": quality_passed,
-        "quality_rejection_reasons": (
-            [] if quality_passed else
-            (["insufficient_12h_structural_room"] if room_pct is None or expected_12h_range_pct <= 0
-             or room_pct < expected_12h_range_pct * minimum_structural_room_fraction_12h else [])
-            + (["potential_reward_risk_below_1r"] if reward_risk is None or reward_risk < minimum_potential_reward_risk else [])
-        ),
+        "quality_rejection_reasons": quality_rejection_reasons,
         "structural_target_price": round(float(structural["target"]), 10) if structural.get("target") is not None else None,
         "structural_stop_price": round(float(structural["stop"]), 10) if structural.get("stop") is not None else None,
         "structural_room_pct": round(float(room_pct), 5) if room_pct is not None else None,
         "structural_risk_pct": round(float(structural["risk_pct"]), 5) if structural.get("risk_pct") is not None else None,
         "potential_reward_risk": round(float(reward_risk), 4) if reward_risk is not None else None,
-        "minimum_structural_room_fraction_12h": minimum_structural_room_fraction_12h,
-        "minimum_potential_reward_risk": minimum_potential_reward_risk,
+        "minimum_structural_room_pct": 0.0,
+        "minimum_potential_reward_risk": 1.0,
         "components": {
-            "daily_trend_base": round(structure, 3), "adx_er_priority_score": round(adx_score + er_score, 3),
-            "daily_adx": round(adx_score, 3), "daily_efficiency_ratio": round(er_score, 3),
+            "daily_trend_base": round(structure, 3),
+            "daily_adx": round(adx_score, 3),
+            "daily_efficiency_ratio": round(er_score, 3),
             "slope_acceleration": round(slope_score, 3),
-            "volume_pressure_cmf": round(cmf_score, 3), "daily_directional_momentum": round(daily_momentum_score, 3),
+            "volume_pressure_cmf": round(cmf_score, 3),
+            "daily_directional_momentum": round(daily_momentum_score, 3),
             "macd_pre_cross": round(macd_score, 3),
             "structural_room": round(target_space_score, 3),
-            "unused_move": round(unused_move_score, 3), "potential_reward_risk": round(risk_reward_score, 3),
-            "12h_range_capacity": round(expected_range_score, 3), "liquidity": round(liquidity_score, 3),
+            "unused_directional_move": round(unused_move_score, 3),
+            "potential_reward_risk": round(risk_reward_score, 3),
+            "liquidity": round(liquidity_score, 3),
             "turn_confirmation": round(reversal_score, 3),
         },
         "selection_priority": "weighted_daily_adx_er_then_1h_continuation_opportunity_score",
@@ -1405,7 +1383,7 @@ class TrendIntelligenceEngine:
             default=0.0,
         )
         for item in eligible:
-            score = _nexus_12h_opportunity_score(
+            score = _continuation_opportunity_score(
                 asset_by_key.get(item["source_key"], {}), direction,
                 item.get("discovery_setup", {}).get("zone") or {},
                 max_quote_volume, universe_median_range,
