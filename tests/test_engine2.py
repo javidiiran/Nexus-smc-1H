@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _continuation_opportunity_score, _directional_adx_er_priority, _classify_level_position)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _hourly_continuation_structure, _continuation_opportunity_score, _directional_adx_er_priority, _classify_level_position)
 
 
 def hourly_candles(direction="bullish"):
@@ -212,6 +212,52 @@ class HourlySupportResistanceBoxTests(unittest.TestCase):
         zone = _hourly_swing_zone(stale, "bullish")
         self.assertFalse(zone["qualified"])
         self.assertEqual(zone["reason"], "1h_candles_stale_or_missing")
+
+
+class HourlyContinuationStructureTests(unittest.TestCase):
+    def _rounded_base(self, direction):
+        closes = (
+            [100, 101, 102, 101, 100, 99, 98, 97, 96, 95, 94.8, 94.9,
+             94.85, 95.0, 95.1, 95.25, 95.2, 95.45, 95.6, 95.7,
+             95.8, 96.0, 96.1, 96.2, 96.3, 96.4, 96.5, 96.6, 96.7, 96.8,
+             96.9, 97.0, 97.1, 97.2, 97.3, 97.4, 97.5, 97.6, 97.7, 97.8]
+            if direction == "bullish" else
+            [100, 99, 98, 99, 100, 101, 102, 103, 104, 105, 105.2, 105.1,
+             105.15, 105.0, 104.9, 104.75, 104.8, 104.55, 104.4, 104.3,
+             104.2, 104.0, 103.9, 103.8, 103.7, 103.6, 103.5, 103.4, 103.3, 103.2,
+             103.1, 103.0, 102.9, 102.8, 102.7, 102.6, 102.5, 102.4, 102.3, 102.2]
+        )
+        rows = []
+        start = int(datetime.now(timezone.utc).timestamp() * 1000) - len(closes) * 3600000
+        for i, close in enumerate(closes):
+            rows.append({
+                "time": start + i * 3600000,
+                "open": close - 0.08 if direction == "bullish" else close + 0.08,
+                "high": close + 0.20, "low": close - 0.20,
+                "close": close, "volume": 1000.0,
+            })
+        return rows
+
+    def test_accepts_rounded_multi_candle_support_base_without_single_v_pivot(self):
+        result = _hourly_continuation_structure(self._rounded_base("bullish"), "bullish", 1.0)
+        self.assertTrue(result["qualified"], result)
+        self.assertIn(result["stage"], ("early_continuation",))
+
+    def test_accepts_rounded_multi_candle_resistance_base_for_sell(self):
+        result = _hourly_continuation_structure(self._rounded_base("bearish"), "bearish", 1.0)
+        self.assertTrue(result["qualified"], result)
+        self.assertEqual(result["direction"], "bearish")
+
+    def test_rejects_flat_market_without_a_real_pullback(self):
+        rows = []
+        start = int(datetime.now(timezone.utc).timestamp() * 1000) - 39 * 3600000
+        for i in range(40):
+            close = 100.0 + (0.01 if i % 2 else -0.01)
+            rows.append({"time": start + i * 3600000, "open": close,
+                         "high": close + 0.05, "low": close - 0.05,
+                         "close": close, "volume": 1000.0})
+        result = _hourly_continuation_structure(rows, "bullish", 1.0)
+        self.assertFalse(result["qualified"])
 
 
 class Engine2LevelSelectionTests(unittest.TestCase):
