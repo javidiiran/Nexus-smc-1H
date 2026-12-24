@@ -37,8 +37,17 @@ def asset(symbol, daily=1.0, six_hour=0.5, price=100.0):
     return {
         "symbol": symbol, "data_status": "ok",
         "daily_trend": {"return_24h_pct": daily},
-        "timeframes": {"1h": {"status": "ok", "direction": "bullish",
-                              "momentum_pct": {"6bar": six_hour}}},
+        "timeframes": {
+            "1h": {
+                "status": "ok", "direction": "bullish",
+                "momentum_pct": {"6bar": six_hour},
+                "ema": {"ema20": 100.0, "ema50": 98.0}, "atr14": 1.0,
+            },
+            "4h": {
+                "status": "ok", "direction": "bullish",
+                "trend_score": 70.0, "trend_stage": "strong_trend",
+            },
+        },
         "last_price": price,
         "discovery_1h_candles": hourly_candles(),
         "discovery_15m_candles": quarter_hour_candles(),
@@ -57,6 +66,16 @@ def context(direction="bullish", assets=None):
     for row in asset_rows.values():
         row.setdefault("timeframes", {}).setdefault("1h", {})["direction"] = direction
         row["timeframes"]["1h"]["status"] = "ok"
+        row["timeframes"]["1h"]["ema"] = (
+            {"ema20": 100.0, "ema50": 98.0} if direction == "bullish"
+            else {"ema20": 98.0, "ema50": 100.0}
+        )
+        row["timeframes"]["1h"]["atr14"] = 1.0
+        row["timeframes"]["4h"] = {
+            "status": "ok", "direction": direction,
+            "trend_score": 70.0 if direction == "bullish" else -70.0,
+            "trend_stage": "strong_trend",
+        }
         row["smc_15m_breakout"] = {
             "status": "ok", "event": {"direction": direction, "event_id": "test-15m-break"}
         }
@@ -207,7 +226,8 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_NO_LEGACY_TRIGGER"])
         gate = result["selected_top_20"][0]["asset_gate"]
         self.assertEqual(set(gate), {
-            "rsi_1h", "fatigue_1h", "smc_break_15m_aligned", "passed",
+            "rsi_1h", "fatigue_1h", "smc_break_15m_aligned",
+            "trend_4h_aligned", "pullback_1h", "passed",
         })
 
     def test_asset_1h_trend_is_informational_not_a_fifth_admission_gate(self):
@@ -227,6 +247,23 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertNotIn("15m_candles_stale_or_missing",
                          result["all_asset_evaluations"][0]["rejection_reasons"])
         self.assertTrue(result["all_asset_evaluations"][0]["asset_15m_sqzmom_trigger"]["informational_only"])
+
+    def test_asset_outside_1h_ema_pullback_zone_is_not_selected(self):
+        data = context("bullish", {"PF_EXTENDED": asset("PF_EXTENDED")})
+        data["assets"]["PF_EXTENDED"]["last_price"] = 104.0
+        result = self._run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_1h_price_not_in_pullback_zone",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
+
+    def test_asset_without_aligned_4h_trend_is_not_selected(self):
+        data = context("bullish", {"PF_NO_4H_TREND": asset("PF_NO_4H_TREND")})
+        data["assets"]["PF_NO_4H_TREND"]["timeframes"]["4h"]["direction"] = "bearish"
+        data["assets"]["PF_NO_4H_TREND"]["timeframes"]["4h"]["trend_score"] = -70.0
+        result = self._run(data)
+        self.assertEqual(result["selected_top_20"], [])
+        self.assertIn("asset_4h_trend_missing_or_misaligned",
+                      result["all_asset_evaluations"][0]["rejection_reasons"])
 
     def test_asset_rsi_signal_alignment_remains_mandatory(self):
         result = self._run(context("bullish", {"PF_RSI": asset("PF_RSI")}), rsi=(45.0, 55.0))
