@@ -66,8 +66,8 @@ def format_asset_summary(
     """Canonical row: direction, markers, symbol, score, fatigue, daily/hourly change and six TR-ALL dots."""
     direction = item.get("direction")
     circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
-    # Daily/6H mover priority badges were removed with the old quota ranking.
-    priority_badges = ""
+    # Purple marker is informational only: top 10 by positive 24h return across the market.
+    priority_badges = "🟣" if item.get("daily_gainer_top_10") is True else ""
     symbol = item.get("symbol", "نامشخص")
     hourly = item.get("hourly") or {}
     daily = item.get("daily") or {}
