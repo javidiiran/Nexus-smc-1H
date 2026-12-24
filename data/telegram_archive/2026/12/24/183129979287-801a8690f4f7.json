@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "183129979287-801a8690f4f7",
+  "sent_at": "2026-12-24T18:31:29.979271+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_STRKUSD",
+  "telegram_message_id": 2261,
+  "telegram_date": 1798137089,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/183129979287-801a8690f4f7.image.PF_STRKUSD.png"
+}
