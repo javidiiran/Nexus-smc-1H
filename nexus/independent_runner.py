@@ -1529,7 +1529,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         and (item.get("opportunity") or {}).get("quality_passed") is not True
     )
     new_quality_passed_count = sum(
-        1 for item in selected if item.get("selection_origin") == "new_quality_pass"
+        1 for item in selected if item.get("selection_origin") == "new_sqzmom_trigger"
     )
     selection_diagnostics = dict(raw_result.get("selection_diagnostics") or {})
     selection_diagnostics.update({
