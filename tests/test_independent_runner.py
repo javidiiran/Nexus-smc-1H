@@ -476,6 +476,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "event_id": "breakout-1", "direction": "bullish",
                 "candle_time": stamp, "low": 90000, "high": 91000, "close": 91200,
             }},
+            "smc_15m_latest_breakout": {"status": "ok", "event": {
+                "event_id": "breakout-15m", "direction": "bullish",
+            }},
             "technical_rating": {"ratings": {
                 "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                 "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
@@ -487,7 +490,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }}
         report = runner._btc_30m_breakout_notification(context)
         self.assertIn("شکست جدید بیت‌کوین در ۳۰ دقیقه", report)
-        self.assertIn("جهت شکست و جهت مجاز بازار: صعودی / BUY", report)
+        self.assertIn("جهت شکست SMC در ۳۰ دقیقه: صعودی / BUY", report)
+        self.assertIn("تأیید آخرین شکست SMC در ۱۵ دقیقه: هم‌جهت", report)
         self.assertIn("زمان کندل شکست:", report)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]", report)
         self.assertIn("MACD [5m,15m,30m,1h,4h,1d]", report)
