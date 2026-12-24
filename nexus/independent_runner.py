@@ -1303,7 +1303,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
 
     engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(engine1_context, dict) or not engine1_snapshot_is_fresh(engine1_context):
-        reason = "engine1_snapshot_stale_or_missing_during_1h_box_revalidation"
+        reason = "engine1_snapshot_stale_or_missing_during_1h_continuation_revalidation"
         _close_engine2_handoff(document, token, repository, reason, live)
         _set_engine2_workflow_output(False)
         return
@@ -1362,24 +1362,24 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         updated["generated_at"] = updated_at
         updated["source_engine1_generated_at"] = engine1_context.get("generated_at")
         save_json(ENGINE2_PATH, updated, token, repository,
-                  "Revalidate NEXUS Engine 2 candidates against their original 1H boxes")
+                  "Revalidate NEXUS Engine 2 pullback-continuation candidates")
     _refresh_telegram_market_window_button(updated, token, repository)
     _set_engine2_workflow_output(bool(alive))
     print(json.dumps({
-        "engine": "engine2", "status": "1h_box_persistence_checked",
+        "engine": "engine2", "status": "1h_pullback_continuation_revalidated",
         "remaining": len(alive), "removed": removed,
     }, ensure_ascii=False), flush=True)
 
 
 
 def run_engine2_cycle(token: str, repository: str) -> None:
-    """Publish BTC-permitted candidates passing the three non-SQZMOM asset admission gates."""
+    """Publish up to 20 BTC-permitted 1H continuation candidates passing all mandatory asset gates."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
         now = utc_now().isoformat()
         closed = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "engine": "engine2_btc_permission_three_asset_gate_selector",
+            "engine": "engine2_btc_permission_1h_continuation_top20_selector",
             "generated_at": now, "source_engine1_generated_at": None,
             "source_engine1_fresh": False,
             "btc_gate": {
