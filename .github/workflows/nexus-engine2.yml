@@ -22,8 +22,8 @@ permissions:
 
 concurrency:
   group: nexus-engine2-independent
-  # Serialize signal issuance and delivery to avoid overlapping Telegram sends.
-  cancel-in-progress: false
+  # Replace an older long-running monitor when its code is updated.
+  cancel-in-progress: true
 
 jobs:
   engine2:
