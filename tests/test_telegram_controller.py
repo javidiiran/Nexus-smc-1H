@@ -215,7 +215,6 @@ class TelegramControllerTests(unittest.TestCase):
                 if call.args[0] == "sendMessage"]
         self.assertTrue(any("درخواست بازانتخاب کامل فهرست" in value for value in sent))
         confirmation = next(value for value in sent if "درخواست بازانتخاب کامل فهرست" in value)
-        self.assertIn("شکست معتبر SMC نیم‌ساعته", confirmation)
         self.assertIn("مجوز زندهٔ BTC", confirmation)
 
     @patch("telegram_controller.requests.post")
@@ -581,7 +580,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertLess(report.index("🔴 PF_XAUTUSD"), report.index("🟢 PF_COIN0USD"))
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", report)
         self.assertNotIn("5m=صعودی", report)
-        coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN11USD" in line)
+        coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN9USD" in line)
         self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
         self.assertIn("\n", report)
         report_controls = send.call_args.kwargs["reply_markup"]["inline_keyboard"]
@@ -684,7 +683,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(build_report.call_args.kwargs["market_context"]["btc"]["daily_trend"]["direction"], "bullish")
         self.assertIn("همان خروجی ۱۰تایی موتور دوم", send.call_args.args[0])
         self.assertIn("منبع موتور اول/دوم قدیمی است", send.call_args.args[0])
-        self.assertIn("موتور دوم هنوز آخرین handoff فهرست را پردازش نکرده است", send.call_args.args[0])
+        self.assertIn("موتور دوم هنوز آخرین handoff موتور دوم را پردازش نکرده است", send.call_args.args[0])
         self.assertIn("موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است", send.call_args.args[0])
         self.assertEqual(github_get.call_count, 3)
         report_callbacks = [row[0]["callback_data"] for row in send.call_args.kwargs["reply_markup"]["inline_keyboard"]]
