@@ -47,50 +47,6 @@ def _daily_trend_is_healthy(asset: dict[str, Any], direction: str) -> bool:
     )
 
 
-def _is_directional_trend_leader(asset: dict[str, Any], direction: str) -> bool:
-    """Require a confirmed daily + 4H trend in the permitted market direction."""
-    daily = asset.get("daily_trend") or {}
-    frames = asset.get("timeframes") or {}
-    four_hour = frames.get("4h") or {}
-    daily_stage = str(daily.get("trend_stage") or "").lower()
-    four_hour_stage = str(four_hour.get("trend_stage") or "").lower()
-    daily_ok = (
-        str(daily.get("direction") or "").lower() == direction
-        and daily_stage in ("persistent", "developing")
-        and daily.get("range_like") is not True
-        and daily.get("late_or_extended") is not True
-    )
-    four_hour_score = _number(four_hour.get("trend_score"))
-    four_hour_score_ok = (
-        four_hour_score is not None
-        and (four_hour_score >= 35 if direction == "bullish" else four_hour_score <= -35)
-    )
-    four_hour_ok = (
-        str(four_hour.get("status") or "").lower() == "ok"
-        and str(four_hour.get("direction") or "").lower() == direction
-        and four_hour_stage in ("strong_trend", "developing_trend")
-        and four_hour_score_ok
-    )
-    return bool(daily_ok and four_hour_ok)
-
-
-def _four_hour_trend_aligned(asset: dict[str, Any], direction: str) -> bool:
-    """Confirm a directional 4H trend before classifying a 1H pullback."""
-    four_hour = ((asset.get("timeframes") or {}).get("4h") or {})
-    score = _number(four_hour.get("trend_score"))
-    score_ok = score is not None and (
-        score >= 35 if direction == "bullish" else score <= -35
-    )
-    return bool(
-        direction in ("bullish", "bearish")
-        and four_hour.get("status") == "ok"
-        and str(four_hour.get("direction") or "").lower() == direction
-        and str(four_hour.get("trend_stage") or "").lower()
-            in ("strong_trend", "developing_trend")
-        and score_ok
-    )
-
-
 def _hourly_pullback_setup(
     asset: dict[str, Any], direction: str, price: float | None,
 ) -> dict[str, Any]:
@@ -1207,17 +1163,17 @@ def _nexus_12h_opportunity_score(
         "minimum_structural_room_fraction_12h": minimum_structural_room_fraction_12h,
         "minimum_potential_reward_risk": minimum_potential_reward_risk,
         "components": {
-            "4h_structure": round(structure, 3), "adx_er_priority_score": round(adx_score, 3),
+            "daily_trend_base": round(structure, 3), "adx_er_priority_score": round(adx_score, 3),
             "adx": round(adx_score, 3), "efficiency_ratio": round(er_score, 3),
             "slope_acceleration": round(slope_score, 3),
             "volume_pressure_cmf": round(cmf_score, 3), "daily_directional_momentum": round(daily_momentum_score, 3),
-            "six_hour_directional_momentum": round(six_hour_momentum_score, 3), "macd_pre_cross": round(macd_score, 3),
+            "macd_pre_cross": round(macd_score, 3),
             "structural_room": round(target_space_score, 3),
             "unused_move": round(unused_move_score, 3), "potential_reward_risk": round(risk_reward_score, 3),
             "12h_range_capacity": round(expected_range_score, 3), "liquidity": round(liquidity_score, 3),
             "turn_confirmation": round(reversal_score, 3),
         },
-        "selection_priority": "12h_forward_opportunity_score_descending",
+        "selection_priority": "weighted_daily_adx_er_then_1h_continuation_opportunity_score",
     }
 
 
