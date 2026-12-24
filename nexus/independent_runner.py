@@ -1386,7 +1386,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         reason = str(live.get("reason") or "btc_live_direction_changed")
         _close_engine2_handoff(document, token, repository, reason, live)
         _set_engine2_workflow_output(False)
-        print(json.dumps({
+    print(json.dumps({
             "engine": "engine2", "status": "market_window_closed",
             "reason": reason, "market_scan_started": False,
             "asset_revalidation_started": False,
@@ -1619,7 +1619,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC permission remains unchanged. Each asset must pass aligned 1H RSI/SMA9, non-blocking 1H fatigue, latest aligned 15m SMC break, aligned 4H trend, and the 1H EMA20/EMA50 pullback zone. 15m SQZMOM and asset 30m SMC are not selection gates. Candidates persist under the existing one-hour rule. First priority goes to assets that are both confirmed daily trend leaders in the permitted direction and among the directional daily top ten; remaining candidates rank by 12h forward-opportunity score. Final signal issuance is handled by Engine 2 on 5m confirmation only.",
+        "policy": "BTC permission remains unchanged. Each asset must pass aligned 1H RSI/SMA9, non-blocking 1H fatigue, latest aligned 15m SMC break, aligned 4H trend, and the 1H EMA20/EMA50 pullback zone. 15m SQZMOM and asset 30m SMC are not selection gates. Candidates persist under the existing one-hour rule. First priority goes to assets that are both confirmed daily trend leaders in the permitted direction and among the directional daily top ten; remaining candidates rank by 12h forward-opportunity score. Final signal issuance is handled by Engine 2 after the ordered 15m trigger and final 5m confirmation.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
@@ -1637,7 +1637,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     )
     has_active_candidates = bool(gate.get("active") is True and selected)
     _set_engine2_workflow_output(has_active_candidates)
-     print(json.dumps({
+    print(json.dumps({
         "engine": "engine2",
         "status": "ok" if gate.get("active") is True else "market_window_closed",
         "btc_gate": gate, "market_scan_started": bool(gate.get("active") is True),
@@ -2713,8 +2713,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             plan.update({
                 "status": "waiting_confirmation",
                 "signal_gate_status": "waiting_for_final_btc_gate",
-                "plan_status": "simultaneous_macd_confirmed_waiting_btc",
-                "reason": "شیب دو نوک آخر هیستوگرام MACD در کندل بسته‌شده ۵ دقیقه تأیید شده است؛ کنترل‌های نهایی باقی است.",
+                "plan_status": "ordered_15m_5m_macd_confirmed_waiting_btc",
+                "reason": "تریگر ۱۵ دقیقه و تأیید نهایی ۵ دقیقه هر دو در کندل بسته‌شده تأیید شده‌اند؛ کنترل‌های نهایی باقی است.",
             })
         else:
             missing = []
