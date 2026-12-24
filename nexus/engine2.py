@@ -1407,6 +1407,10 @@ class TrendIntelligenceEngine:
                              and sqzmom_trigger.get("direction") == direction)
             hourly_state = (asset.get("timeframes") or {}).get("1h") or {}
             trend_1h = hourly_state.get("direction")
+            trend_1h_ok = bool(
+                gate_active and hourly_state.get("status") == "ok"
+                and str(trend_1h or "").lower() == direction
+            )
             price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
             trend_4h_ok = _four_hour_trend_aligned(asset, direction)
             daily_profile = asset.get("daily_trend") or {}
