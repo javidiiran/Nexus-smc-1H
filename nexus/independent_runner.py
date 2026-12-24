@@ -1519,13 +1519,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         if item.get("selection_origin") == "persistent_incumbent"
         and (item.get("opportunity") or {}).get("quality_passed") is not True
     )
-    new_quality_passed_count = sum(
+    newly_selected_count = sum(
         1 for item in selected if item.get("selection_origin") == "new_selection"
     )
     selection_diagnostics = dict(raw_result.get("selection_diagnostics") or {})
     selection_diagnostics.update({
         "selected_quality_passed_count": selected_quality_passed_count,
-        "new_quality_passed_count": new_quality_passed_count,
+        "newly_selected_count": newly_selected_count,
         "persistent_quality_override_count": persistent_quality_override_count,
     })
 
@@ -1575,8 +1575,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selection_expired_candidate_keys": sorted(expired_keys),
         "selected_count": len(selected),
         "candidate_count": len(selected),
-        "newly_selected_count": new_quality_passed_count,
-        "retained_count": len(selected) - new_quality_passed_count,
+        "newly_selected_count": newly_selected_count,
+        "retained_count": len(selected) - newly_selected_count,
         "persistent_quality_override_count": persistent_quality_override_count,
         "resolved_blocks": {},
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
@@ -1595,7 +1595,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "signal_search_window_minutes": 60,
             "ranked_candidate_count": len(selected),
             "selected_quality_passed_count": selected_quality_passed_count,
-            "new_quality_passed_count": new_quality_passed_count,
+            "newly_selected_count": newly_selected_count,
             "persistent_quality_override_count": persistent_quality_override_count,
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
