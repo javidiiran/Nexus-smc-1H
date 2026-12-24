@@ -391,7 +391,7 @@ def build_entry_report(
     btc_permission = (result.get("btc_gate") or {}).get("direction")
     permission_label = {"bullish": "صعودی", "bearish": "نزولی"}.get(btc_permission, "بسته/نامشخص")
     lines = build_market_context_header(market_context, six_tf, result.get("btc_gate")) + [
-        "🎯 NEXUS FUTURES | موتور سوم: ستاپ معاملاتی همه نامزدها",
+        "🎯 NEXUS FUTURES | موتور دوم: ستاپ معاملاتی همه نامزدها",
         f"زمان محاسبه و به‌روزرسانی ستاپ‌ها (تهران): {result.get('checked_at_tehran') or tehran_timestamp(result.get('checked_at'))}",
     ]
     # Put the per-coin three-stage filter audit at the top of the entry report,
@@ -438,7 +438,7 @@ def build_entry_report(
         )
         lines.insert(0, f"جهت فعلی BTC هنگام صدور سیگنال: {current_btc_direction}")
     if not plans:
-        lines.append("در آخرین snapshot موتور سوم برنامه‌ای برای نمایش وجود ندارد؛ وضعیت مجوز BTC و تازگی handoff موتور دوم را بررسی کنید.")
+        lines.append("در آخرین snapshot موتور دوم برنامه‌ای برای نمایش وجود ندارد؛ وضعیت مجوز BTC و تازگی handoff موتور دوم را بررسی کنید.")
         return "\n".join(lines)
 
     lines.append("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز")
