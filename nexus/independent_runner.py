@@ -49,7 +49,7 @@ SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60}
 INTERVALS = {"engine1": 10 * 60, "engine2": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 15 * 60
-MAX_ACTIVE_CANDIDATES = 10
+MAX_ACTIVE_CANDIDATES = 20
 MAX_SIGNAL_LEVEL_EXTENSION_ATR = 0.75
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -1186,216 +1186,62 @@ def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -
 
 
 def _merge_level_box_candidate_retention(
-    fresh_candidates: list[dict[str, Any]],
-    previous_candidates: list[dict[str, Any]],
-    engine1_context: dict[str, Any],
-    btc_direction: str | None,
-    now_ms: int,
+    fresh_candidates: list[dict[str, Any]], previous_candidates: list[dict[str, Any]],
+    engine1_context: dict[str, Any], btc_direction: str | None, now_ms: int,
 ) -> list[dict[str, Any]]:
-    """Persist candidates while their original 1H box and required conditions remain valid."""
+    """Keep only currently qualified pullback-continuation setups for up to 60 minutes."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
     now_iso = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).isoformat()
-    assets = engine1_context.get("assets") or {}
-    daily_rows, volume_values, range_values = [], [], []
-    for key, asset in assets.items():
-        if not isinstance(asset, dict):
-            continue
-        daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
-        if daily is not None:
-            daily_rows.append((str(key), str(asset.get("symbol") or key).upper(), daily))
-        volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
-        if volume is not None:
-            volume_values.append(volume)
-        range_pct = _historical_hourly_range_pct(asset, 168)
-        if range_pct is not None:
-            range_values.append(range_pct)
-    gainers = sorted((row for row in daily_rows if row[2] > 0),
-                     key=lambda row: row[2], reverse=True)
-    daily_gainer_top_keys = {row[0] for row in gainers[:10]}
-    daily_gainer_top_symbols = {row[1] for row in gainers[:10]}
-    directional_rows = sorted(daily_rows, key=lambda row: row[2], reverse=(direction != "bearish"))
-    daily_top_keys = {row[0] for row in directional_rows[:10]}
-    daily_top_symbols = {row[1] for row in directional_rows[:10]}
-    max_quote_volume = max(volume_values, default=0.0)
-    sorted_ranges = sorted(range_values)
-    median_range = sorted_ranges[len(sorted_ranges) // 2] if sorted_ranges else None
+    previous_by_symbol = {
+        str(item.get("symbol") or "").upper(): item for item in previous_candidates
+        if isinstance(item, dict) and str(item.get("direction") or "").lower() == direction
+    }
     pool: dict[str, dict[str, Any]] = {}
-
-    def revalidate_incumbent(old: dict[str, Any]) -> dict[str, Any] | None:
-        symbol = str(old.get("symbol") or "").upper()
-        source_key = str(old.get("source_key") or symbol)
-        asset = assets.get(source_key) or assets.get(symbol) or {}
-        if not isinstance(asset, dict):
-            return None
-        candles = _hourly_candles(asset)
-        if not _hourly_candles_fresh(candles, now_ms):
-            return None
-        hourly = (asset.get("timeframes") or {}).get("1h") or {}
-        if hourly.get("status") != "ok" or str(hourly.get("direction") or "").lower() != direction:
-            return None
-        if not _four_hour_trend_aligned(asset, direction) or not _is_directional_trend_leader(asset, direction):
-            return None
-        rsi, rsi_signal = _rsi_signal_pair(candles)
-        if rsi is None or rsi_signal is None:
-            return None
-        if not (rsi > rsi_signal if direction == "bullish" else rsi < rsi_signal):
-            return None
-        fatigue = evaluate_hourly_fatigue(candles, direction)
-        if fatigue.get("status") == "unknown" or fatigue.get("blocked"):
-            return None
-        price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
-        zone = ((old.get("discovery_setup") or {}).get("zone")
-                or old.get("swing_setup") or {})
-        expected_location = "1h_support" if direction == "bullish" else "1h_resistance"
-        if (str(zone.get("timeframe") or "").lower() != "1h"
-                or zone.get("location") != expected_location):
-            return None
-        zone_low = _number(zone.get("zone_low", zone.get("allowed_price_box_low")))
-        zone_high = _number(zone.get("zone_high", zone.get("allowed_price_box_high")))
-        atr = _e2_atr(candles, 14)
-        if price is None or zone_low is None or zone_high is None or atr is None or atr <= 0 or zone_high <= zone_low:
-            return None
-        position = _classify_level_position(candles, price, direction, zone_low, zone_high, atr)
-        if position.get("eligible") is not True:
-            return None
-
-        item = dict(old)
-        zone = dict(zone)
-        zone.update({
-            "qualified": True, "timeframe": "1h", "price": price, "atr": atr,
-            "level_position": position, "price_position": position.get("state"),
-            "distance_atr": position.get("distance_atr"),
-            "center_distance_atr": position.get("center_distance_atr"),
-            "signed_center_distance_atr": position.get("signed_center_distance_atr"),
-        })
-        discovery = dict(item.get("discovery_setup") or {})
-        discovery["zone"] = zone
-        item["discovery_setup"] = discovery
-        swing = dict(item.get("swing_setup") or {})
-        swing.update({
-            "qualified": True, "informational_only": False, "timeframe": "1h",
-            "location": zone.get("location"),
-            "allowed_price_box_low": zone_low, "allowed_price_box_high": zone_high,
-            "current_price": price, "atr": atr, "level_position": position,
-            "price_position": position.get("state"),
-            "price_box_rule": "mandatory_price_inside_original_1h_support_resistance_box",
-        })
-        item["swing_setup"] = swing
-        item["asset_gate"] = {
-            "rsi_1h": True, "fatigue_1h": True, "trend_1h_aligned": True,
-            "trend_4h_aligned": True, "daily_trend_aligned": True,
-            "support_resistance_box_1h": True, "passed": True,
-        }
-        item["asset_1h_rsi"] = {
-            "status": "ok", "value": round(rsi, 4), "signal": round(rsi_signal, 4),
-            "allowed": True, "timeframe": "1h",
-        }
-        item["asset_1h_fatigue_guard"] = fatigue
-        item["asset_1h_fatigue_allowed"] = True
-        item["asset_1h_trend"] = {
-            "status": "ok", "direction": direction, "allowed": True,
-            "informational_only": False, "timeframe": "1h",
-        }
-        item["last_price"] = price
-        item["daily_return_24h_pct"] = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
-        item["change_6h_pct"] = _number(
-            (((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}).get("6bar")
-        )
-        item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
-        item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
-        item["trend_and_daily_top_10_priority"] = bool(
-            item["daily_top_10_priority"] and _is_directional_trend_leader(asset, direction)
-        )
-        opportunity = _nexus_12h_opportunity_score(asset, direction, zone, max_quote_volume, median_range)
-        item["opportunity"] = opportunity
-        item["score"] = opportunity.get("score")
-        item["trend_leader_alignment"] = {
-            "daily_direction": (asset.get("daily_trend") or {}).get("direction"),
-            "daily_trend_stage": (asset.get("daily_trend") or {}).get("trend_stage"),
-            "four_hour_direction": ((asset.get("timeframes") or {}).get("4h") or {}).get("direction"),
-            "four_hour_trend_score": ((asset.get("timeframes") or {}).get("4h") or {}).get("trend_score"),
-            "confirmed": _is_directional_trend_leader(asset, direction),
-            "informational_only": False,
-        }
-        item["selection_priority"] = "12h_forward_opportunity_score_descending"
-        item["retained"] = True
-        item["selection_origin"] = "persistent_incumbent"
-        item["retention_policy"] = "while_original_1h_box_and_required_conditions_remain_valid_no_time_expiry"
-        item.pop("selection_expires_at_ms", None)
-        return item
-
-    for old in previous_candidates:
-        if not isinstance(old, dict):
-            continue
-        symbol = str(old.get("symbol") or "").upper()
-        if not symbol or str(old.get("direction") or "").lower() != direction:
-            continue
-        item = revalidate_incumbent(old)
-        if item is not None:
-            pool[symbol] = item
-
     for fresh in fresh_candidates:
         if not isinstance(fresh, dict) or fresh.get("eligible") is not True:
             continue
         symbol = str(fresh.get("symbol") or "").upper()
         if not symbol or str(fresh.get("direction") or "").lower() != direction:
             continue
-        fresh_zone = (fresh.get("discovery_setup") or {}).get("zone") or {}
-        expected_location = "1h_support" if direction == "bullish" else "1h_resistance"
-        if (fresh_zone.get("qualified") is not True
-                or str(fresh_zone.get("timeframe") or "").lower() != "1h"
-                or fresh_zone.get("location") != expected_location):
+        setup = fresh.get("discovery_setup") or {}
+        structure = setup.get("continuation_structure") or fresh.get("continuation_structure") or {}
+        trigger = setup.get("trigger_15m") or {}
+        if structure.get("qualified") is not True or trigger.get("qualified") is not True:
             continue
-        fresh_low = _number(fresh_zone.get("zone_low"))
-        fresh_high = _number(fresh_zone.get("zone_high"))
-        fresh_price = (_number(fresh.get("last_price"))
-                       or _number((fresh.get("swing_setup") or {}).get("current_price"))
-                       or _number(fresh_zone.get("price")))
-        fresh_position = fresh_zone.get("level_position") or {}
-        if (fresh_low is None or fresh_high is None or fresh_price is None
-                or fresh_high <= fresh_low or not fresh_low <= fresh_price <= fresh_high
-                or fresh_position.get("eligible") is False):
+        prior = previous_by_symbol.get(symbol)
+        selected_at = (prior or {}).get("selected_at") or now_iso
+        try:
+            selected_dt = datetime.fromisoformat(str(selected_at).replace("Z", "+00:00"))
+            if selected_dt.tzinfo is None:
+                selected_dt = selected_dt.replace(tzinfo=timezone.utc)
+            age_ms = now_ms - int(selected_dt.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            selected_dt, age_ms, selected_at = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc), 0, now_iso
+        if age_ms < -5 * 60_000 or age_ms >= 60 * 60_000:
             continue
-        prior = pool.get(symbol)
         item = dict(fresh)
-        if prior:
-            item["selected_at"] = prior.get("selected_at") or now_iso
-            item["candidate_id"] = prior.get("candidate_id")
-            discovery = dict(item.get("discovery_setup") or {})
-            discovery["zone"] = dict((prior.get("discovery_setup") or {}).get("zone") or {})
-            item["discovery_setup"] = discovery
-            item["swing_setup"] = dict(prior.get("swing_setup") or item.get("swing_setup") or {})
-            item["selection_origin"] = "persistent_incumbent"
-            item["retained"] = True
-        else:
-            item["selected_at"] = now_iso
-            item["selection_origin"] = "new_selection"
-            item["retained"] = False
-        item["candidate_id"] = item.get("candidate_id") or hashlib.sha256(
-            f"{symbol}|{direction}|{item.get('selected_at')}".encode("utf-8")
-        ).hexdigest()[:32]
+        item["selected_at"] = selected_at
         item["last_selected_at"] = now_iso
-        item.pop("selection_expires_at_ms", None)
-        item["retention_policy"] = "while_original_1h_box_and_required_conditions_remain_valid_no_time_expiry"
-        item["selection_policy_version"] = "1h_box_persistent_top10_v1"
-        item["btc_direction"] = direction
-        source_key = str(item.get("source_key") or symbol)
-        item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
-        item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
-        item["trend_and_daily_top_10_priority"] = bool(
-            item["daily_top_10_priority"] and (item.get("trend_leader_alignment") or {}).get("confirmed") is True
+        item["candidate_id"] = (
+            (prior or {}).get("candidate_id")
+            or hashlib.sha256(f"{symbol}|{direction}|{selected_at}".encode("utf-8")).hexdigest()[:32]
         )
-        item["selection_priority"] = "12h_forward_opportunity_score_descending"
+        item["selection_expires_at_ms"] = int(selected_dt.timestamp() * 1000) + 60 * 60_000
+        item["selection_origin"] = "persistent_incumbent" if prior else "new_selection"
+        item["retained"] = bool(prior)
+        item["retention_policy"] = "current_1h_pullback_continuation_structure_and_15m_trigger; maximum_60_minutes_from_first_selection"
+        item["selection_policy_version"] = "1h_pullback_continuation_adx_er_top20_60m_v1"
+        item["btc_direction"] = direction
+        item["selection_priority"] = "directional_adx_er_1d_6h_1h_then_12h_forward_opportunity"
         pool[symbol] = item
-
     return sorted(
         pool.values(),
         key=lambda item: (
+            -float((item.get("opportunity") or {}).get("adx_er_priority_score") or 0.0),
             -float(item.get("score") or 0.0),
             -float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
-            -float((item.get("opportunity") or {}).get("trend_quality_score") or 0.0),
             str(item.get("symbol") or ""),
         ),
     )[:MAX_ACTIVE_CANDIDATES]
@@ -1420,7 +1266,7 @@ def _ensure_engine2_signal_monitor(token: str, repository: str) -> bool:
 
 
 def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
-    """Recheck BTC permission and 1H box persistence without any candidate timer."""
+    """Recheck BTC permission and the live 1H pullback-continuation list."""
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     if not isinstance(document, dict):
         return
@@ -1452,9 +1298,11 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         return
 
     now_ms = int(utc_now().timestamp() * 1000)
-    current = list(document.get("selected_top_10") or document.get("selected_top_20")
+    current = list(document.get("selected_top_20") or document.get("selected_top_10")
                    or document.get("active_candidates") or [])
-    alive = _merge_level_box_candidate_retention([], current, engine1_context, direction, now_ms)
+    fresh_result = TrendIntelligenceEngine().run(engine1_context)
+    fresh_candidates = list(fresh_result.get("selected_top_20") or [])
+    alive = _merge_level_box_candidate_retention(fresh_candidates, current, engine1_context, direction, now_ms)
     alive_ids = [str(item.get("candidate_id") or "") for item in alive]
     current_ids = [str(item.get("candidate_id") or "") for item in current]
     removed = [
@@ -1471,7 +1319,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         "live_asset_revalidation": {
             "status": "ok", "checked": len(current), "retained": len(alive),
             "removed_count": len(removed), "removed_symbols": removed,
-            "policy": "retain_while_original_1h_support_resistance_box_and_required_conditions_hold; no_time_expiry",
+            "policy": "current_1h_pullback_continuation_structure_and_15m_trigger; maximum_60_minutes_from_first_selection",
             "checked_at": updated_at,
         },
         "candidate_set_hash": _candidate_set_hash(alive, gate),
@@ -1616,7 +1464,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "symbol": x.get("symbol"), "eligible": bool(x.get("eligible")),
                 "direction": x.get("direction"),
                 "swing_setup": x.get("swing_setup") or {},
+                "continuation_structure": ((x.get("discovery_setup") or {}).get("continuation_structure") or {}),
                 "sqzmom_15m_trigger": ((x.get("discovery_setup") or {}).get("trigger_15m") or {}),
+                "adx_er_priority": (x.get("opportunity") or {}).get("adx_er_priority") or {},
                 "asset_gate": x.get("asset_gate") or {},
                 "opportunity_quality": x.get("opportunity") or {},
                 "rejection_reasons": x.get("rejection_reasons") or [],
@@ -1657,6 +1507,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "selected_count": len(selected),
             "support_box_count": (raw_result.get("selection_diagnostics") or {}).get("support_box_count", 0),
             "resistance_box_count": (raw_result.get("selection_diagnostics") or {}).get("resistance_box_count", 0),
+            "continuation_structure_count": sum(1 for x in selected if ((x.get("discovery_setup") or {}).get("continuation_structure") or {}).get("qualified") is True),
+            "adx_er_ranking_timeframes": ["1d", "6h", "1h"],
             "ranked_candidate_count": len(selected),
             "selected_quality_passed_count": selected_quality_passed_count,
             "new_quality_passed_count": new_quality_passed_count,
