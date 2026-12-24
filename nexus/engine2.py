@@ -1232,8 +1232,23 @@ class TrendIntelligenceEngine:
             if is_eligible:
                 eligible.append(item)
 
+        # Restore daily directional top-10 priority without bypassing any admission gate.
+        daily_rows = []
+        for key, raw_asset in assets.items():
+            row_asset = raw_asset if isinstance(raw_asset, dict) else {}
+            daily_return = _number((row_asset.get("daily_trend") or {}).get("return_24h_pct"))
+            if daily_return is not None:
+                daily_rows.append((str(key), daily_return))
+        daily_rows.sort(key=lambda pair: pair[1], reverse=(direction != "bearish"))
+        daily_top_keys = {key for key, _ in daily_rows[:10]}
+        for item in eligible:
+            item["daily_top_10_priority"] = item["source_key"] in daily_top_keys
+            item["daily_directional_rank"] = (
+                next((rank for rank, (key, _) in enumerate(daily_rows, 1)
+                      if key == item["source_key"]), None)
+            )
+
         # Rank every candidate that already passed all mandatory admission gates.
-        # No daily/6h mover quotas and no past-return leaderboard remain.
         asset_by_key = {
             str(key): (value if isinstance(value, dict) else {})
             for key, value in assets.items()
@@ -1266,6 +1281,7 @@ class TrendIntelligenceEngine:
         selected = sorted(
             quality_eligible,
             key=lambda item: (
+                bool(item.get("daily_top_10_priority")),
                 float(item.get("score") or 0.0),
                 float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
                 float((item.get("opportunity") or {}).get("components", {}).get("structural_room") or 0.0),
@@ -1275,7 +1291,7 @@ class TrendIntelligenceEngine:
         )[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
             item["rank"] = rank
-            item["selection_priority"] = "12h_forward_opportunity_score"
+            item["selection_priority"] = "daily_top_10_then_12h_forward_opportunity_score" if item.get("daily_top_10_priority") else "12h_forward_opportunity_score"
 
         rejection_counts = {
             reason: sum(reason in (x.get("rejection_reasons") or []) for x in evaluations)
