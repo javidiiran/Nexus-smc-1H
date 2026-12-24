@@ -61,6 +61,7 @@ from nexus.independent_runner import (
     live_entry_confirmed,
     run_engine2_signal_cycle,
     _reconcile_symbol_signal_cooldowns,
+    _reconcile_legacy_archive_pending_events,
     _suppress_pending_signals_during_symbol_cooldown,
     _signal_chart_level_range,
     supplement_missing_engine1_futures_data,
@@ -145,6 +146,41 @@ class SymbolSignalCooldownRecoveryTests(unittest.TestCase):
         self.assertEqual(result["PF_TESTUSD"]["signal_id"], "later")
         self.assertAlmostEqual(result["PF_TESTUSD"]["until_ts"], existing_until.timestamp())
 
+
+    def test_archive_copy_of_signal_owning_active_lock_is_never_requeued(self):
+        now = datetime(2026, 12, 24, 22, 0, tzinfo=timezone.utc)
+        archived = [{
+            "symbol": "PF_LTCUSD", "signal_id": "ltc-signal",
+            "delivery_status": "pending",
+        }]
+        pending = []
+        cooldowns = {
+            "PF_LTCUSD": {
+                "signal_id": "ltc-signal",
+                "until_ts": (now + timedelta(minutes=45)).timestamp(),
+            },
+        }
+        changed = _reconcile_legacy_archive_pending_events(
+            archived, pending, cooldowns, now.timestamp(),
+        )
+        self.assertTrue(changed)
+        self.assertEqual(pending, [])
+        self.assertEqual(archived[0]["delivery_status"], "delivery_unknown")
+        self.assertIn("automatic_replay_disabled", archived[0]["delivery_error"])
+
+    def test_unlocked_legacy_archive_pending_signal_is_recovered(self):
+        now = datetime(2026, 12, 24, 22, 0, tzinfo=timezone.utc)
+        archived = [{
+            "symbol": "PF_LTCUSD", "signal_id": "ltc-signal",
+            "delivery_status": "pending",
+        }]
+        pending = []
+        changed = _reconcile_legacy_archive_pending_events(
+            archived, pending, {}, now.timestamp(),
+        )
+        self.assertFalse(changed)
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["signal_id"], "ltc-signal")
 
     def test_suppresses_other_pending_signals_for_locked_symbol(self):
         now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
