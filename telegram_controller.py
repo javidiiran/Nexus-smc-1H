@@ -233,12 +233,13 @@ def _market_window_button_state() -> tuple[str, str, str]:
         direction = str(gate.get("direction") or "").lower()
         if (status.get("source_engine1_fresh") is True
                 and gate.get("active") is True and direction == "bullish"):
-            return "🟢", "پنجره باز | BUY مجاز", "هر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز BUY است."
+            return "🟢", "پنجره باز | BUY مجاز", "هر چهار شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز BUY است."
         if (status.get("source_engine1_fresh") is True
                 and gate.get("active") is True and direction == "bearish"):
-            return "🔴", "پنجره باز | SELL مجاز", "هر سه شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز SELL است."
+            return "🔴", "پنجره باز | SELL مجاز", "هر چهار شرط مجوز BTC در آخرین چرخه موتور دوم تأیید شده‌اند؛ جهت مجاز SELL است."
         reason_labels = {
             "btc_30m_smc_breakout_unavailable": "شکست معتبر SMC نیم‌ساعته بیت‌کوین مشخص/تأیید نشده",
+            "btc_15m_smc_breakout_missing_or_misaligned_with_30m": "آخرین شکست SMC پانزده‌دقیقه‌ای BTC با شکست نیم‌ساعته هم‌جهت نیست",
             "btc_30m_smc_direction_unavailable": "جهت شکست SMC نیم‌ساعته بیت‌کوین مشخص نیست",
             "btc_30m_smc_data_unavailable": "دادهٔ شکست SMC نیم‌ساعته بیت‌کوین موجود نیست",
             "btc_30m_smc_data_stale": "دادهٔ شکست SMC نیم‌ساعته بیت‌کوین قدیمی است",
@@ -267,6 +268,7 @@ def _market_window_button_state() -> tuple[str, str, str]:
         # Telegram inline-keyboard button text is limited to 64 characters.
         short_labels = {
             "btc_30m_smc_breakout_unavailable": "شکست 30m",
+            "btc_15m_smc_breakout_missing_or_misaligned_with_30m": "شکست 15m",
             "btc_30m_smc_direction_unavailable": "شکست 30m",
             "btc_30m_smc_data_unavailable": "داده شکست 30m",
             "btc_30m_smc_data_stale": "داده شکست 30m قدیمی",
@@ -432,12 +434,12 @@ def send_current_assets_report() -> None:
                 btc.get("smc_30m_latest_breakout") or {},
             ),
             *breakout_lines(
-                "آخرین شکست SMC نیم‌ساعتهٔ بیت‌کوین",
+                "آخرین شکست SMC پانزده‌دقیقه‌ای بیت‌کوین",
                 btc.get("smc_15m_latest_breakout") or {},
             ),
         ])
 
-        # Explicitly report the three mandatory BTC market-window conditions
+        # Explicitly report all four mandatory BTC market-window conditions
         # for BOTH directions, using the same closed-candle calculations as Engine 2.
         from nexus.engine1 import _rsi_signal_pair
         from nexus.engine2 import _hourly_candles
@@ -447,6 +449,14 @@ def send_current_assets_report() -> None:
         smc_event = smc30.get("event") or {}
         smc_direction = str(smc30.get("direction") or smc_event.get("direction") or "").lower()
         smc_valid = smc30.get("status") == "ok" and smc_direction in ("bullish", "bearish")
+        smc15 = btc.get("smc_15m_latest_breakout") or {}
+        smc15_event = smc15.get("event") or {}
+        smc15_direction = str(smc15.get("direction") or smc15_event.get("direction") or "").lower()
+        smc15_valid = (
+            smc15.get("status") == "ok"
+            and smc15_direction in ("bullish", "bearish")
+            and smc15_direction == smc_direction
+        )
         box_color = "🟢 سبز" if smc_direction == "bullish" else "🔴 قرمز" if smc_direction == "bearish" else "نامشخص"
         candles_1h = _hourly_candles(btc)
         rsi_value, rsi_signal = _rsi_signal_pair(candles_1h)
@@ -457,8 +467,8 @@ def send_current_assets_report() -> None:
         def fatigue_allowed(item: dict[str, Any]) -> bool:
             return item.get("status") != "unknown" and not item.get("blocked")
 
-        smc_buy_ok = smc_valid and smc_direction == "bullish"
-        smc_sell_ok = smc_valid and smc_direction == "bearish"
+        smc_buy_ok = smc_valid and smc15_valid and smc_direction == "bullish"
+        smc_sell_ok = smc_valid and smc15_valid and smc_direction == "bearish"
         rsi_buy_ok = bool(rsi_available and rsi_value > rsi_signal)
         rsi_sell_ok = bool(rsi_available and rsi_signal > rsi_value)
         fatigue_buy_ok = fatigue_allowed(fatigue_buy)
@@ -504,22 +514,24 @@ def send_current_assets_report() -> None:
         lines.extend([
             "",
             "━━━━━━━━━━━━━━━━━━",
-            "🔐 کنترل سه‌شرطی پنجره‌های بازار بیت‌کوین",
+            "🔐 کنترل چهارشرطی پنجره‌های بازار بیت‌کوین",
             f"۱) آخرین شکست SMC سی‌دقیقه: {box_color} | جهت: "
             + ("BUY" if smc_direction == "bullish" else "SELL" if smc_direction == "bearish" else "نامشخص")
-            + f" | وضعیت: {'✅ تأیید برای BUY' if smc_buy_ok else '⛔ رد برای BUY'} / "
-            + f"{'✅ تأیید برای SELL' if smc_sell_ok else '⛔ رد برای SELL'}",
+            + f" | وضعیت: {'✅ معتبر' if smc_valid else '⛔ نامعتبر'}",
+            f"۲) آخرین شکست SMC پانزده‌دقیقه: "
+            + ("BUY" if smc15_direction == "bullish" else "SELL" if smc15_direction == "bearish" else "نامشخص")
+            + f" | هم‌جهت با شکست ۳۰ دقیقه: {'✅ بله' if smc15_valid else '⛔ خیر'}",
         ])
         if rsi_available:
             lines.append(
-                f"۲) RSI یک‌ساعته BTC: {rsi_value:.2f} | خط سیگنال RSI(14)/SMA9: {rsi_signal:.2f}"
+                f"۳) RSI یک‌ساعته BTC: {rsi_value:.2f} | خط سیگنال RSI(14)/SMA9: {rsi_signal:.2f}"
             )
             lines.append(
                 f"   BUY: {'✅ RSI بالای خط سیگنال' if rsi_buy_ok else '⛔ RSI بالای خط سیگنال نیست'} | "
                 f"SELL: {'✅ خط سیگنال بالای RSI' if rsi_sell_ok else '⛔ خط سیگنال بالای RSI نیست'}"
             )
         else:
-            lines.append("۲) RSI یک‌ساعته یا خط سیگنال: ⚠️ داده نامعتبر/ناقص؛ هر دو جهت رد.")
+            lines.append("۳) RSI یک‌ساعته یا خط سیگنال: ⚠️ داده نامعتبر/ناقص؛ هر دو جهت رد.")
 
         def fatigue_report(label: str, item: dict[str, Any], allowed: bool) -> str:
             status = str(item.get("status") or "unknown").lower()
@@ -536,7 +548,7 @@ def send_current_assets_report() -> None:
             return f"   {label}: {state}{score_text}"
 
         lines.extend([
-            "۳) خستگی یک‌ساعته بیت‌کوین:",
+            "۴) خستگی یک‌ساعته بیت‌کوین:",
             fatigue_report("BUY / خستگی صعودی", fatigue_buy, fatigue_buy_ok),
             fatigue_report("SELL / خستگی نزولی", fatigue_sell, fatigue_sell_ok),
             "",
@@ -666,8 +678,14 @@ def send_top20_candidates() -> None:
     btc_smc = btc_snapshot.get("smc_30m_latest_breakout") or {}
     btc_smc_event = btc_smc.get("event") or {}
     btc_smc_direction = btc_smc.get("direction") or btc_smc_event.get("direction")
+    btc_smc_15m = btc_snapshot.get("smc_15m_latest_breakout") or {}
+    btc_smc_15m_event = btc_smc_15m.get("event") or {}
+    btc_smc_15m_direction = btc_smc_15m.get("direction") or btc_smc_15m_event.get("direction")
     gate_open = (
         bool(gate.get("active")) and btc_smc.get("status") == "ok"
+        and btc_smc_direction == permitted_direction
+        and btc_smc_15m.get("status") == "ok"
+        and btc_smc_15m_direction == permitted_direction
         and gate.get("fatigue_allowed") is True
         and (gate.get("rsi_1h") or {}).get("allowed") is True
     )
@@ -677,7 +695,7 @@ def send_top20_candidates() -> None:
             "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
             + _btc_fatigue_status_line(gate) + "\n"
             + _btc_rsi_status_line(gate) + "\n"
-            + "مجوز BTC بسته است: هر سه شرط شکست SMC نیم‌ساعته، نبود خستگی جهت‌دار در یک‌ساعته و موقعیت صحیح RSI نسبت به خط سیگنال باید هم‌زمان برقرار باشند."
+            + "مجوز BTC بسته است: هر چهار شرط شکست SMC نیم‌ساعته، هم‌جهتی شکست ۱۵ دقیقه‌ای با ۳۰ دقیقه، نبود خستگی یک‌ساعته و موقعیت صحیح RSI نسبت به خط سیگنال باید هم‌زمان برقرار باشند."
         )
         return
     if (
@@ -746,7 +764,7 @@ def send_top20_candidates() -> None:
     from main import format_asset_summary
     for item in candidates:
         lines.append(format_asset_summary(item))
-    chart_symbols = [str(item.get("symbol") or "").upper() for item in candidates if item.get("symbol")]
+    chart_symbols = ["PF_XAUTUSD"] + [str(item.get("symbol") or "").upper() for item in candidates if item.get("symbol")]
     send_report("\n".join(lines), include_menu=False)
     # Controls belong to the final report part, not the text preceding the BTC chart.
     combined_markup = {
@@ -1035,7 +1053,7 @@ def send_entry_points_report() -> None:
     )
     if warnings:
         prefix += "\n".join(warnings) + "\n"
-    symbols = [str(p.get("symbol") or "").upper() for p in plans if p.get("symbol")]
+    symbols = ["PF_XAUTUSD"] + [str(p.get("symbol") or "").upper() for p in plans if p.get("symbol")]
     send_report(prefix + "\n" + report, include_menu=False)
     combined_markup = {
         "inline_keyboard": asset_buttons(symbols)["inline_keyboard"] + keyboard()["inline_keyboard"]
