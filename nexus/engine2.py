@@ -882,24 +882,6 @@ def _hourly_continuation_structure(
     }
 
 
-def _six_hour_candles(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Aggregate complete, contiguous 1H candles into UTC-aligned 6H bars."""
-    buckets: dict[int, list[dict[str, Any]]] = {}
-    bucket_ms = 6 * ONE_HOUR_MS
-    for row in candles:
-        buckets.setdefault(int(row["time"]) // bucket_ms, []).append(row)
-    result = []
-    for key in sorted(buckets):
-        rows = sorted(buckets[key], key=lambda x: x["time"])
-        if len(rows) != 6 or any(rows[i]["time"] - rows[i-1]["time"] != ONE_HOUR_MS for i in range(1, 6)):
-            continue
-        result.append({
-            "time": rows[0]["time"], "open": rows[0]["open"],
-            "high": max(x["high"] for x in rows), "low": min(x["low"] for x in rows),
-            "close": rows[-1]["close"], "volume": sum(x.get("volume") or 0.0 for x in rows),
-        })
-    return result
-
 
 def _directional_adx_er_priority(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     """Daily directional ADX/ER score; deliberately no 6H or intraday substitute."""
@@ -1336,7 +1318,6 @@ class TrendIntelligenceEngine:
             symbol = str(asset.get("symbol") or key).upper()
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}
-            six_hour = _number(momentum.get("6bar"))
             swing_setup = {
                 "qualified": zone.get("qualified") is True, "informational_only": False, "timeframe": "1h",
                 "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
@@ -1483,7 +1464,7 @@ class TrendIntelligenceEngine:
                 "asset_smc_alignment_rule": "Asset 15m/30m SMC breakouts are diagnostics only and are not asset-admission gates.",
                 "candidate_retention": "Retain only while BTC window, healthy daily trend, 1H pullback/base structure, 1H RSI and 1H fatigue remain valid; every candidate has a fixed 60-minute signal-search window.",
                 "ranking_priority": ["healthy_daily_trend", "1h_pullback_base_and_initial_continuation", "weighted_daily_adx_er_descending", "continuation_opportunity_score", "remaining_structural_room", "liquidity"],
-                "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
+                "score_type": "uncalibrated_continuation_opportunity_proxy_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
                 "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
                                   "minimum_potential_reward_risk": 1.0,
@@ -1501,8 +1482,6 @@ class TrendIntelligenceEngine:
                 "rejection_counts": rejection_counts,
                 "support_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_support" and x.get("eligible")),
                 "resistance_box_count": sum(1 for x in evaluations if (x.get("discovery_setup") or {}).get("zone", {}).get("location") == "1h_resistance" and x.get("eligible")),
-                "trend_4h_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("trend_4h_aligned")),
-                "daily_trend_aligned_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("daily_trend_aligned")),
                 "trend_1h_aligned_count": sum(1 for x in evaluations if (x.get("asset_1h_trend") or {}).get("allowed")),
                 "asset_hourly_fatigue_passed_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("fatigue_1h")),
                 "asset_hourly_rsi_passed_count": sum(1 for x in evaluations if (x.get("asset_gate") or {}).get("rsi_1h")),
