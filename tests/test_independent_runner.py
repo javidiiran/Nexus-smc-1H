@@ -201,7 +201,7 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
         candidate.pop("swing_setup", None)
         with patch.object(runner, "utc_now", return_value=self.now):
             retained = _merge_level_box_candidate_retention(
-                [], [candidate], {"assets": {}}, "bullish", self.now_ms + 10 * 60 * 1000,
+                [], [candidate], self.engine1_context(candidate["symbol"]), "bullish", self.now_ms + 10 * 60 * 1000,
             )
         self.assertEqual(len(retained), 1)
         self.assertNotIn("swing_setup", retained[0])
@@ -244,7 +244,18 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
     def test_daily_directional_top_ten_precedes_opportunity_score(self):
         daily = self.candidate("PF_DAILY", "daily-pivot", score=1.0)
         high_score = self.candidate("PF_SCORE", "score-pivot", score=99.0)
-        assets = {"PF_DAILY": {"symbol": "PF_DAILY", "daily_trend": {"return_24h_pct": 30.0}}}
+        assets = {"PF_DAILY": {
+            "symbol": "PF_DAILY",
+            "daily_trend": {
+                "return_24h_pct": 30.0, "direction": "bullish",
+                "trend_stage": "persistent", "range_like": False,
+                "late_or_extended": False,
+            },
+            "timeframes": {"4h": {
+                "status": "ok", "direction": "bullish",
+                "trend_score": 70.0, "trend_stage": "strong_trend",
+            }},
+        }}
         for index in range(10):
             symbol = f"PF_MID{index}"
             assets[symbol] = {"symbol": symbol, "daily_trend": {"return_24h_pct": 20.0-index}}
@@ -255,6 +266,7 @@ class SQZMOMOneHourPersistenceTests(unittest.TestCase):
             )
         self.assertEqual(selected[0]["symbol"], "PF_DAILY")
         self.assertTrue(selected[0]["daily_top_10_priority"])
+        self.assertTrue(selected[0]["trend_and_daily_top_10_priority"])
         self.assertFalse(selected[1]["daily_top_10_priority"])
 
 
