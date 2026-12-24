@@ -23,6 +23,7 @@ import requests
 from .engine1 import MarketIntelligenceEngine
 from .engine2 import (
     TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh,
+    _quarter_hour_candles, _quarter_hour_candles_fresh, _hourly_trend_direction,
     _historical_hourly_range_pct, _nexus_12h_opportunity_score, _number,
 )
 from .engine3 import EntryTradePlanner, _valid_entry_zone
@@ -1085,9 +1086,9 @@ def _candidate_key(item: dict[str, Any]) -> str:
     return f"{source_key}|{item.get('direction', '')}"
 
 def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> bool | None:
-    """True for the level and a fresh early aligned departure; false for wrong-side/late/correcting prices."""
+    """True for the original 15m level and a fresh early aligned departure; false for invalid prices."""
     setup = candidate.get("swing_setup") or {}
-    if not isinstance(setup, dict) or setup.get("price_box_atr_timeframe") != "1h":
+    if not isinstance(setup, dict) or setup.get("price_box_atr_timeframe") != "15m":
         return None
     try:
         price = float(live_price)
@@ -1165,7 +1166,7 @@ def _merge_level_box_candidate_retention(
     btc_direction: str | None,
     now_ms: int,
 ) -> list[dict[str, Any]]:
-    """Retain candidates without a timer while their original 1H level box remains valid."""
+    """Retain candidates without a timer while their original 15m level box and 1H gates remain valid."""
     direction = str(btc_direction or "").lower()
     if direction not in ("bullish", "bearish"):
         return []
@@ -1187,9 +1188,9 @@ def _merge_level_box_candidate_retention(
         if not isinstance(asset, dict) or asset.get("data_status") != "ok":
             return None
         zone = candidate.get("swing_setup") or {}
-        if not isinstance(zone, dict) or zone.get("timeframe") != "1h" or zone.get("qualified") is not True:
+        if not isinstance(zone, dict) or zone.get("timeframe") != "15m" or zone.get("qualified") is not True:
             return None
-        expected_location = "1h_support" if direction == "bullish" else "1h_resistance"
+        expected_location = "15m_support" if direction == "bullish" else "15m_resistance"
         if zone.get("location") != expected_location:
             return None
         low = _number(zone.get("allowed_price_box_low"))
@@ -1197,14 +1198,17 @@ def _merge_level_box_candidate_retention(
         price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
         if low is None or high is None or low >= high or price is None or price <= 0:
             return None
-        # Persistence is strictly tied to the candidate's original 1H box.
-        # No two-hour clock and no 15m SMC breakout/touch event participates.
+        # Persistence is strictly tied to the candidate's original 15m box.
+        # The 15m SMC event is an admission trigger; it is not a time-based expiry.
         if not low <= price <= high:
             return None
 
+        candles_15m = _quarter_hour_candles(asset)
+        if not _quarter_hour_candles_fresh(candles_15m, now_ms):
+            return None
         candles = _hourly_candles(asset)
         hourly_fresh = _hourly_candles_fresh(candles, now_ms)
-        if not hourly_fresh:
+        if not hourly_fresh or _hourly_trend_direction(candles) != direction:
             return None
         rsi_value, rsi_signal = _rsi_signal_pair(candles)
         rsi_ok = bool(
@@ -1246,7 +1250,7 @@ def _merge_level_box_candidate_retention(
         candidate["asset_1h_fatigue_guard"] = fatigue
         candidate["asset_1h_fatigue_allowed"] = True
         candidate["asset_gate"] = {
-            "support_resistance_1h": True, "rsi_1h": True, "fatigue_1h": True,
+            "support_resistance_15m": True, "trend_1h": True, "rsi_1h": True, "fatigue_1h": True,
             "hourly_data_fresh": True, "passed": True,
         }
         zone_key = f"{low:.12g}|{high:.12g}"
@@ -1263,7 +1267,7 @@ def _merge_level_box_candidate_retention(
         candidate["last_selected_at"] = utc_now().isoformat()
         candidate["btc_direction"] = direction
         candidate["retention_policy"] = (
-            "while_original_1h_box_contains_live_price_and_asset_1h_rsi_is_aligned_and_fatigue_is_healthy"
+            "while_original_15m_box_contains_live_price_and_asset_1h_trend_rsi_and_fatigue_remain_aligned"
         )
         return candidate
 
@@ -1396,15 +1400,15 @@ def _revalidate_level_box_candidates_live(
     client: KrakenPublicClient, candidates: list[dict[str, Any]],
     direction: str, now_ms: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Revalidate incumbents with current Kraken quotes and fresh 1H candles, never an old Engine 1 price."""
+    """Revalidate incumbents with current Kraken quotes, fresh 15m boxes and 1H confirmation."""
     valid_candidates = []
     rejected_before_fetch = []
     for candidate in candidates:
         zone = candidate.get("swing_setup") or {}
         low = _number(zone.get("allowed_price_box_low")) if isinstance(zone, dict) else None
         high = _number(zone.get("allowed_price_box_high")) if isinstance(zone, dict) else None
-        direction_location = "1h_support" if direction == "bullish" else "1h_resistance"
-        if (not isinstance(zone, dict) or zone.get("timeframe") != "1h"
+        direction_location = "15m_support" if direction == "bullish" else "15m_resistance"
+        if (not isinstance(zone, dict) or zone.get("timeframe") != "15m"
                 or zone.get("qualified") is not True
                 or zone.get("location") != direction_location
                 or low is None or high is None or low >= high
@@ -1422,17 +1426,21 @@ def _revalidate_level_box_candidates_live(
     try:
         live_prices = _load_ticker_prices(client, symbols)
         raw_candles, failed = client.get_many_1h(symbols, lookback_hours=240)
+        raw_15m, failed_15m = client.get_many_15m(symbols, lookback_hours=72)
         failed_symbols = {str(symbol).upper() for symbol in (failed or [])}
+        failed_15m_symbols = {str(symbol).upper() for symbol in (failed_15m or [])}
         live_assets: dict[str, dict[str, Any]] = {}
         stale_or_missing = []
         for candidate in valid_candidates:
             symbol = str(candidate.get("symbol") or "").upper()
             price = live_prices.get(symbol)
-            if symbol in failed_symbols or price is None:
+            if symbol in failed_symbols or symbol in failed_15m_symbols or price is None:
                 stale_or_missing.append(symbol)
                 continue
             candles = _closed_candles(raw_candles.get(symbol, []), 3600, now_ms)
-            if not _hourly_candles_fresh(candles, now_ms):
+            candles15 = _closed_candles(raw_15m.get(symbol, []), 15 * 60, now_ms)
+            if (not _hourly_candles_fresh(candles, now_ms)
+                    or not _quarter_hour_candles_fresh(candles15, now_ms)):
                 stale_or_missing.append(symbol)
                 continue
             live_assets[symbol] = {
@@ -1440,12 +1448,17 @@ def _revalidate_level_box_candidates_live(
                 "data_status": "ok",
                 "last_price": price,
                 "discovery_1h_candles": candles,
+                "discovery_15m_candles": candles15,
                 "technical_rating": candidate.get("technical_rating") or {},
                 "daily_trend": {
                     "return_24h_pct": candidate.get("daily_return_24h_pct"),
                 },
                 "timeframes": {
-                    "1h": {"momentum_pct": {"6bar": candidate.get("change_6h_pct")}},
+                    "1h": {
+                        "direction": _hourly_trend_direction(candles),
+                        "status": "ok",
+                        "momentum_pct": {"6bar": candidate.get("change_6h_pct")},
+                    },
                 },
                 "derivatives": {
                     "quote_volume_24h": candidate.get("quote_volume_24h"),
@@ -1476,7 +1489,7 @@ def _revalidate_level_box_candidates_live(
 
 
 def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
-    """Recheck BTC permission and prune candidates that leave their original 1H level boxes."""
+    """Recheck BTC permission and prune candidates that leave their original 15m level boxes."""
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     if not isinstance(document, dict):
         return
@@ -1579,7 +1592,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
         })
         save_json(
             ENGINE2_PATH, updated, token, repository,
-            "Revalidate NEXUS Engine 2 incumbents with live Kraken quotes and 1H candles",
+            "Revalidate NEXUS Engine 2 incumbents with live Kraken quotes, 15m boxes and 1H confirmation",
         )
         document = updated
         print(json.dumps({
@@ -1594,13 +1607,13 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
 
 
 def run_engine2_cycle(token: str, repository: str) -> None:
-    """Publish only fresh BTC-permitted 1H support/resistance candidates."""
+    """Publish only BTC-permitted 15m-box/trigger candidates with 1H confirmation."""
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
         now = utc_now().isoformat()
         closed = {
             "schema_version": "nexus.engine2.candidates.v3",
-            "engine": "engine2_scanner1_smc_30m_permission_1h_level_zone_selector",
+            "engine": "engine2_scanner1_smc_30m_permission_15m_box_trigger_1h_confirmation_selector",
             "generated_at": now, "source_engine1_generated_at": None,
             "source_engine1_fresh": False,
             "btc_gate": {
@@ -1833,13 +1846,15 @@ def _live_asset_level_rsi_gate(
             or not isinstance(live_price, (int, float))
             or isinstance(live_price, bool) or not isfinite(float(live_price))
             or not low <= float(live_price) <= high):
-        return {"allowed": False, "reason": "live_price_outside_original_1h_level_box"}
+        return {"allowed": False, "reason": "live_price_outside_original_15m_level_box"}
     try:
         now_ms = int(utc_now().timestamp() * 1000)
         raw = client.get_candles(str(candidate.get("symbol") or ""), "1h", lookback_hours=240)
         candles = _closed_candles(raw, 3600, now_ms)
         if not _hourly_candles_fresh(candles, now_ms):
             return {"allowed": False, "reason": "asset_1h_candles_stale_or_missing"}
+        if _hourly_trend_direction(candles) != direction:
+            return {"allowed": False, "reason": "asset_1h_trend_misaligned"}
         rsi_value, rsi_signal = _rsi_signal_pair(candles)
         if rsi_value is None or rsi_signal is None:
             return {"allowed": False, "reason": "asset_1h_rsi_unavailable"}
@@ -1856,7 +1871,7 @@ def _live_asset_level_rsi_gate(
                 "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
             }
         return {
-            "allowed": True, "reason": "live_asset_1h_box_rsi_fatigue_confirmed",
+            "allowed": True, "reason": "live_asset_15m_box_1h_trend_rsi_fatigue_confirmed",
             "rsi": rsi_value, "rsi_signal": rsi_signal, "fatigue": fatigue,
             "box_low": low, "box_high": high, "live_price": float(live_price),
         }
