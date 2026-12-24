@@ -25,6 +25,7 @@ from .engine2 import (
     TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh,
     _quarter_hour_candles, _quarter_hour_candles_fresh, _hourly_trend_direction,
     _historical_hourly_range_pct, _nexus_12h_opportunity_score, _number,
+    _is_directional_trend_leader,
 )
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
@@ -1241,6 +1242,14 @@ def _merge_level_box_candidate_retention(
         source_key = str(item.get("source_key") or symbol)
         item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
         item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
+        current_asset = (engine1_context.get("assets") or {}).get(source_key) or {}
+        trend_alignment = dict(item.get("trend_leader_alignment") or {})
+        trend_alignment["confirmed"] = _is_directional_trend_leader(current_asset, direction)
+        trend_alignment["informational_only"] = True
+        item["trend_leader_alignment"] = trend_alignment
+        item["trend_and_daily_top_10_priority"] = bool(
+            item["daily_top_10_priority"] and trend_alignment["confirmed"]
+        )
         pool[symbol] = item
 
     for fresh in fresh_candidates:
@@ -1280,11 +1289,20 @@ def _merge_level_box_candidate_retention(
         source_key = str(item.get("source_key") or symbol)
         item["daily_top_10_priority"] = source_key in daily_top_keys or symbol in daily_top_symbols
         item["daily_gainer_top_10"] = source_key in daily_gainer_top_keys or symbol in daily_gainer_top_symbols
+        current_asset = (engine1_context.get("assets") or {}).get(source_key) or {}
+        trend_alignment = dict(item.get("trend_leader_alignment") or {})
+        trend_alignment["confirmed"] = _is_directional_trend_leader(current_asset, direction)
+        trend_alignment["informational_only"] = True
+        item["trend_leader_alignment"] = trend_alignment
+        item["trend_and_daily_top_10_priority"] = bool(
+            item["daily_top_10_priority"] and trend_alignment["confirmed"]
+        )
         pool[symbol] = item
 
     return sorted(
         pool.values(),
         key=lambda item: (
+            not bool(item.get("trend_and_daily_top_10_priority")),
             not bool(item.get("daily_top_10_priority")),
             -float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
             -float((item.get("opportunity") or {}).get("score") or 0.0),
