@@ -3407,12 +3407,16 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     }, ensure_ascii=False), flush=True)
 
 
+# Backward-compatible test/import alias; no separate Engine 3 process is started.
+run_engine3_cycle = run_engine2_signal_cycle
+
+
 def run_once(engine: str, token: str, repository: str) -> None:
     if engine == "engine1":
         run_engine1_cycle(token, repository)
     elif engine == "engine2":
         run_engine2_cycle(token, repository)
-     else:
+    else:
         raise ValueError(f"Unsupported engine: {engine}")
 
 
@@ -3456,9 +3460,8 @@ def main() -> int:
             # New snapshots trigger full selection immediately. If Engine 1
             # stops publishing, re-check the last snapshot every 30 seconds so
             # the BTC window and Telegram button fail closed as soon as stale.
-            # Engine 3 rechecks every current Engine 2 candidate on every
-            # monitor cycle; it is not gated by a new Engine 1 publication.
-            should_run = args.engine == "engine3" or has_new_snapshot or snapshot_stale
+            # Engine 2 also rechecks each candidate for a 5m signal on every cycle.
+            should_run = has_new_snapshot or snapshot_stale
             if not should_run:
                 print("engine2: latest Engine 1 snapshot is unchanged and fresh; checking only the live BTC permission gate.", flush=True)
         try:
@@ -3480,7 +3483,7 @@ def main() -> int:
 
         # Engine 1 publishes every ten minutes. Engine 2 is a persistent
         # consumer and evaluates only a newly published Engine 1 snapshot.
-        # Engine 3 remains an independent continuous monitor.
+        # Engine 2 runs discovery and signal confirmation in one continuous loop.
         if args.once or time.monotonic() - session_started >= session_limit:
             break
         elapsed = time.monotonic() - started
