@@ -28,7 +28,7 @@ from .engine2 import (
     _is_directional_trend_leader, _four_hour_trend_aligned,
     _hourly_pullback_setup,
 )
-from .engine3 import EntryTradePlanner, _valid_entry_zone
+from .engine2_signals import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
 from .pipeline_store import load_json, save_json
 from .telegram_archive import archive_telegram_delivery
@@ -49,7 +49,7 @@ SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60}
 INTERVALS = {"engine1": 10 * 60, "engine2": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 15 * 60
-MAX_ACTIVE_CANDIDATES = 20
+MAX_ACTIVE_CANDIDATES = 10
 MAX_SIGNAL_LEVEL_EXTENSION_ATR = 0.75
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -1415,7 +1415,7 @@ def run_engine2_live_gate_cycle(token: str, repository: str) -> None:
     updated_at = utc_now().isoformat()
     updated.update({
         "generated_at": updated_at,
-        "selected_top_20": alive,
+        "selected_top_10": alive, "selected_top_20": alive,
         "active_candidates": alive,
         "selected_count": len(alive),
         "candidate_count": len(alive),
@@ -1455,7 +1455,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "active": False, "direction": None, "timeframe": "30m",
                 "rejection_reasons": ["engine1_snapshot_missing"],
             },
-            "selected_top_20": [], "active_candidates": [],
+            "selected_top_10": [], "selected_top_20": [], "active_candidates": [],
             "selected_count": 0, "candidate_count": 0,
             "universe_count": 0, "raw_eligible_count": 0,
             "selection_diagnostics": {},
@@ -1593,7 +1593,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             },
         },
         "active_candidates": selected,
-        "selected_top_20": selected,
+        "selected_top_10": selected, "selected_top_20": selected,
         "selected_count": len(selected),
         "candidate_count": len(selected),
         "newly_selected_count": new_quality_passed_count,
@@ -1643,7 +1643,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
 
 def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) -> bool:
-    """Confirm entry only when the latest closed 5-minute MACD slope passes at the live quote."""
+    """Confirm entry only when the latest closed 15m trigger and 5m confirmation both pass."""
     if str(plan.get("status") or "").lower() in {
         "insufficient_data", "data_fetch_failed", "invalidated", "no_setup",
     }:
@@ -1657,7 +1657,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
             return item.get("sequence_passed") is True
         return item.get("confirmed") is True  # compatibility for direct callers/tests
 
-    technical = passed(plan.get("5m_alignment"))
+    technical = passed(plan.get("15m_trigger")) and passed(plan.get("5m_alignment"))
     valid_price = (
         isinstance(live_price, (int, float)) and not isinstance(live_price, bool)
         and isfinite(float(live_price)) and float(live_price) > 0
@@ -2359,7 +2359,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     # A closed BTC market window invalidates every candidate, even if an older
     # handoff document still contains a previously selected list.
     btc_gate = document.get("btc_gate") or {}
-    selected_snapshot = list(document.get("selected_top_20") or [])
+    selected_snapshot = list(document.get("selected_top_10") or document.get("selected_top_20") or [])
     active_snapshot = document.get("active_candidates")
     def _identity(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
         return [
@@ -2521,7 +2521,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         latest_handoff_for_delivery = latest_handoff_for_delivery if isinstance(latest_handoff_for_delivery, dict) else {}
         latest_gate_for_delivery = latest_handoff_for_delivery.get("btc_gate") or {}
         latest_candidates_for_delivery = (
-            list(latest_handoff_for_delivery.get("selected_top_20") or [])
+            list(latest_handoff_for_delivery.get("selected_top_10") or latest_handoff_for_delivery.get("selected_top_20") or [])
             if latest_gate_for_delivery.get("active") is True else []
         )
         if latest_gate_for_delivery.get("active") is True:
@@ -2658,7 +2658,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
     # Engine 2 plans the exact canonical Engine 2 selected_top_20 snapshot that
     # the Telegram "لیست ۲۰ ارز" button displays; no local re-ranking or rebuild.
     ranked = {
-        "selected_top_20": candidates,
+        "selected_top_10": candidates, "selected_top_20": candidates,
         "generated_at": document.get("generated_at"),
         "selected_count": len(candidates),
         "candidate_set_hash": document.get("candidate_set_hash"),
@@ -2671,8 +2671,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         str(item.get("candidate_id") or "") for item in candidates
     ]
     result["source_engine2_candidate_set_hash"] = document.get("candidate_set_hash")
-    # The sole entry trigger is the latest two CLOSED 5m MACD histogram tips.
-    # 15m/1m values remain diagnostics only; no latches are used.
+    # Entry requires the latest two CLOSED 15m MACD histogram tips followed
+    # by the latest two CLOSED 5m tips. Neither stage is latched across cycles.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
         if not cid or plan.get("status") == "invalidated":
@@ -2684,7 +2684,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         window = candidate_windows.get(cid) or {}
         window.pop("macd_sequence", None)
         window.pop("pending_15m_trigger", None)
-        all_passed = trigger5.get("confirmed") is True
+        all_passed = trigger15.get("confirmed") is True and trigger5.get("confirmed") is True
         for item in (trigger15, trigger5, trigger1):
             item["raw_confirmed"] = bool(item.get("confirmed"))
             item["sequence_passed"] = bool(item.get("confirmed"))
@@ -2692,14 +2692,18 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         plan["1m_macd_alignment"] = trigger1
         plan["1m_trend_alignment"] = trigger1
         plan["macd_sequence"] = {
-            "stage": "complete" if all_passed else "waiting_5m_confirmation",
-            "policy_version": "5m_latest_two_closed_histogram_tips_slope_v1",
+            "stage": "complete" if all_passed else (
+                "waiting_15m_trigger" if trigger15.get("confirmed") is not True else "waiting_5m_confirmation"
+            ),
+            "policy_version": "15m_then_5m_latest_two_closed_histogram_tips_slope_v1",
             "simultaneous": False,
+            "15m_passed": bool(trigger15.get("confirmed")),
             "5m_passed": bool(trigger5.get("confirmed")),
-            "15m_informational": bool(trigger15.get("confirmed")),
             "1m_informational": bool(trigger1.get("confirmed")),
         }
-        plan["macd_sequence_stage"] = "complete" if all_passed else "waiting_5m_confirmation"
+        plan["macd_sequence_stage"] = "complete" if all_passed else (
+            "waiting_15m_trigger" if trigger15.get("confirmed") is not True else "waiting_5m_confirmation"
+        )
         plan["entry_setup_confirmed"] = all_passed
         if all_passed:
             plan.update({
@@ -2709,14 +2713,19 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
                 "reason": "شیب دو نوک آخر هیستوگرام MACD در کندل بسته‌شده ۵ دقیقه تأیید شده است؛ کنترل‌های نهایی باقی است.",
             })
         else:
-            missing = [
-                label for label, item in (("۵ دقیقه", trigger5),)
-                if item.get("confirmed") is not True
-            ]
+            missing = []
             plan.update({
                 "status": "waiting_confirmation",
-                "signal_gate_status": "waiting_for_5m_macd_slope_confirmation",
-                "reason": "در انتظار تأیید شیب دو نوک آخر هیستوگرام ۵ دقیقه." + "، ".join(missing) + ".",
+                "signal_gate_status": (
+                    "waiting_for_15m_macd_slope_trigger"
+                    if trigger15.get("confirmed") is not True
+                    else "waiting_for_5m_macd_slope_confirmation"
+                ),
+                "reason": (
+                    "در انتظار تریگر شیب دو نوک آخر هیستوگرام ۱۵ دقیقه."
+                    if trigger15.get("confirmed") is not True
+                    else "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار تأیید نهایی شیب دو نوک آخر هیستوگرام ۵ دقیقه."
+                ),
             })
         candidate_windows[cid] = window
 
@@ -2807,22 +2816,22 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             (plan.get("entry_zone") or {})["low"] <= live_price <= (plan.get("entry_zone") or {})["high"]
         )
         if not entry_confirmed_live:
-            if plan.get("macd_sequence_stage") == "waiting_simultaneous":
+            if plan.get("macd_sequence_stage") in ("waiting_15m_trigger", "waiting_5m_confirmation"):
                 missing = [
-                    label for label, key in (
-                        ("۱۵ دقیقه", "15m_trigger"),
-                        ("۵ دقیقه", "5m_alignment"),
-                        ("۱ دقیقه", "1m_macd_alignment"),
-                    )
+                    label for label, key in (("۱۵ دقیقه", "15m_trigger"), ("۵ دقیقه", "5m_alignment"))
                     if (plan.get(key) or {}).get("confirmed") is not True
                 ]
-                plan["signal_gate_status"] = "waiting_for_simultaneous_macd_slope"
-                plan["reason"] = "در انتظار تأیید هم‌زمان شیب دو نوک آخر هیستوگرام در: " + "، ".join(missing) + "."
+                plan["signal_gate_status"] = (
+                    "waiting_for_15m_macd_slope_trigger"
+                    if (plan.get("15m_trigger") or {}).get("confirmed") is not True
+                    else "waiting_for_5m_macd_slope_confirmation"
+                )
+                plan["reason"] = "در انتظار تریگر ۱۵ دقیقه و سپس تأیید نهایی ۵ دقیقه: " + "، ".join(missing) + "."
             else:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "تریگر ۵ دقیقه تأیید شده است؛ قیمت زنده معتبر برای محاسبه ورود نهایی موجود نیست."
             continue
-        # After the three simultaneous MACD slope checks, only the asset's
+        # After the ordered 15m trigger and 5m confirmation, only the asset's
         # fresh 1H fatigue guard remains as an additional final signal control.
         asset_live_gate = _live_asset_fatigue_gate(
             planner.client, candidate, direction,
@@ -2862,7 +2871,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             latest_handoff_for_issuance = latest_handoff_for_issuance if isinstance(latest_handoff_for_issuance, dict) else {}
             latest_gate_for_issuance = latest_handoff_for_issuance.get("btc_gate") or {}
             latest_candidates_for_issuance = (
-                list(latest_handoff_for_issuance.get("selected_top_20") or [])
+                list(latest_handoff_for_issuance.get("selected_top_10") or latest_handoff_for_issuance.get("selected_top_20") or [])
                 if latest_gate_for_issuance.get("active") is True else []
             )
         if (
@@ -2989,7 +2998,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "nearest_target_reward_risk": geometry.get("nearest_target_reward_risk"),
             "recommended_leverage": geometry.get("recommended_leverage", plan.get("recommended_leverage", 10.0)),
             "margin_loss_pct_at_recommended_leverage": geometry.get("margin_loss_pct_at_recommended_leverage"),
-            "trigger": plan.get("trigger"),
+            "trigger": "15m_MACD_slope_then_5m_MACD_slope",
             "15m_trigger": plan.get("15m_trigger"),
             "5m_alignment": plan.get("5m_alignment"),
             "1m_macd_alignment": plan.get("1m_macd_alignment"),
@@ -3369,7 +3378,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         status, token, repository, "Publish NEXUS Engine 2 signal-monitor status",
     )
     print(json.dumps({
-        "engine": "engine2_signal", "status": "ok", "candidates": len(candidates),
+        "engine": "engine2", "status": "ok", "candidates": len(candidates),
         "signals_created": len(new_events),
         "signal_symbols": [x.get("symbol") for x in new_events],
         "invalidated": sum(1 for x in result.get("plans", []) if x.get("status") == "invalidated"),
