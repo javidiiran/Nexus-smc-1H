@@ -294,7 +294,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
 
     def test_sqzmom_buy_v_above_zero_is_accepted(self):
         candles = quarter_hour_candles()
-        histogram = [1.0, 2.0, 3.0, 2.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+        histogram = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 5.0, 4.0, 5.0, 6.0, 7.0]
         with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
             trigger = _sqzmom_reversal_trigger(candles, "bullish")
         self.assertTrue(trigger["qualified"])
@@ -302,7 +302,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
 
     def test_sqzmom_sell_inverted_v_below_zero_is_accepted(self):
         candles = quarter_hour_candles()
-        histogram = [-1.0, -2.0, -3.0, -2.0, -1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0]
+        histogram = [-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -5.0, -4.0, -5.0, -6.0, -7.0]
         with patch("nexus.engine2._sqzmom_histogram_series", return_value=histogram):
             trigger = _sqzmom_reversal_trigger(candles, "bearish")
         self.assertTrue(trigger["qualified"])
