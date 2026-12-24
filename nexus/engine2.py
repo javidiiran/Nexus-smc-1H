@@ -1431,7 +1431,7 @@ class TrendIntelligenceEngine:
                 "asset_hourly_fatigue_rule": "Reject missing/stale 1H candles or directional 1H fatigue",
                 "asset_smc_alignment_rule": "Only the latest valid asset 15m SMC breakout must align with the BTC market-window direction; asset 30m SMC alignment is not required.",
                 "candidate_retention": "Retain each admitted candidate for exactly one hour from its first selection while the BTC market window remains open; SQZMOM events do not select candidates or restart the retention clock. Support/resistance boxes are not used.",
-                "ranking_priority": ["daily_top_10_directional_priority", "uncalibrated_12h_forward_opportunity_score_descending", "forward_opportunity_score", "structural_room", "liquidity"],
+                "ranking_priority": ["market_aligned_daily_trend_leader_and_directional_top_10", "daily_top_10_directional_priority", "12h_forward_opportunity_score_descending", "structural_room", "liquidity"],
                 "score_type": "uncalibrated_12h_opportunity_score_not_a_calibrated_probability",
                 "score_weights": {"trend_quality": 35, "forward_opportunity": 65},
                 "quality_floor": {"minimum_structural_room_fraction_of_12h_range": 0.15,
