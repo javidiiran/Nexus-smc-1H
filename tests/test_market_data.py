@@ -80,7 +80,7 @@ class KrakenHistoryFetchTests(unittest.TestCase):
         self.assertEqual(result["result"], "success")
         self.assertEqual(len(session.calls), 2)
 
-    def test_engine3_sequential_fetch_spaces_unique_assets_and_reuses_duplicate_symbols(self):
+    def test_engine2_signal_sequential_fetch_spaces_unique_assets_and_reuses_duplicate_symbols(self):
         session = FakeSession()
         client = KrakenPublicClient(session=session)
         with patch("nexus.market_data.time.sleep") as sleep:
