@@ -860,57 +860,93 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
 def _hourly_continuation_structure(
     candles: list[dict[str, Any]], direction: str, atr: float | None,
 ) -> dict[str, Any]:
-    """Require a recent 1H pullback, confirmed base pivot and first directional response."""
+    """Recognize a 1H pullback/base and an emerging return to the dominant trend.
+
+    This deliberately accepts rounded and multi-candle bases, not only a single
+    two-sided pivot followed by one bullish/bearish candle. Support/resistance
+    remains descriptive; this continuation test is the actual discovery gate.
+    """
     empty = {"qualified": False, "timeframe": "1h", "direction": direction,
              "reason": "insufficient_1h_history_or_atr"}
-    if direction not in ("bullish", "bearish") or len(candles) < 24 or atr is None or atr <= 0:
+    if direction not in ("bullish", "bearish") or len(candles) < 30 or atr is None or atr <= 0:
         return empty
-    rows = candles[-24:]
-    pivots = []
-    for i in range(max(2, len(rows) - 8), len(rows) - 2):
+
+    rows = candles[-48:]
+    start = max(3, len(rows) - 14)
+    candidates: list[dict[str, Any]] = []
+    for i in range(start, len(rows) - 2):
         bar = rows[i]
+        pivot = float(bar["low"] if direction == "bullish" else bar["high"])
+        prior_rows = rows[max(0, i - 18):i]
+        after_rows = rows[i + 1:min(len(rows), i + 7)]
+        if len(prior_rows) < 5 or len(after_rows) < 2:
+            continue
+
         if direction == "bullish":
-            is_pivot = (bar["low"] <= rows[i-1]["low"] and bar["low"] <= rows[i-2]["low"]
-                        and bar["low"] < rows[i+1]["low"] and bar["low"] <= rows[i+2]["low"])
-            prior = max(x["high"] for x in rows[max(0, i-12):i])
-            depth = (prior - bar["low"]) / atr
-            base = rows[i+1]["low"] > bar["low"] and rows[i+2]["low"] > bar["low"]
-            response = rows[-1]["close"] > rows[-2]["close"] and rows[-1]["close"] > rows[-1]["open"]
-            initial = (rows[-1]["close"] - bar["low"]) / atr
-            pivot_price = bar["low"]
+            prior_extreme = max(float(x["high"]) for x in prior_rows)
+            depth = (prior_extreme - pivot) / atr
+            local_extreme = pivot <= min(float(x["low"]) for x in rows[max(0, i-3):i])
+            held = sum(float(x["low"]) >= pivot - 0.18 * atr for x in after_rows) >= max(2, len(after_rows) - 1)
+            directional_steps = sum(
+                float(after_rows[j]["close"]) > float(after_rows[j-1]["close"])
+                for j in range(1, len(after_rows))
+            )
+            rebound = (float(rows[-1]["close"]) - pivot) / atr
+            last_close_progress = float(rows[-1]["close"]) > float(rows[-3]["close"])
+            shape = "higher_low_or_rounded_support_base"
         else:
-            is_pivot = (bar["high"] >= rows[i-1]["high"] and bar["high"] >= rows[i-2]["high"]
-                        and bar["high"] > rows[i+1]["high"] and bar["high"] >= rows[i+2]["high"])
-            prior = min(x["low"] for x in rows[max(0, i-12):i])
-            depth = (bar["high"] - prior) / atr
-            base = rows[i+1]["high"] < bar["high"] and rows[i+2]["high"] < bar["high"]
-            response = rows[-1]["close"] < rows[-2]["close"] and rows[-1]["close"] < rows[-1]["open"]
-            initial = (bar["high"] - rows[-1]["close"]) / atr
-            pivot_price = bar["high"]
-        if is_pivot:
-            pivots.append({
-                "index": i, "price": pivot_price, "time": bar.get("time"),
-                "pullback_depth_atr": depth, "base_confirmed": base,
-                "directional_response": response, "initial_move_atr": initial,
-            })
-    if not pivots:
-        return {**empty, "reason": "no_recent_confirmed_base_pivot"}
-    pivot = pivots[-1]
-    age = len(rows) - 1 - pivot["index"]
-    qualified = bool(
-        pivot["pullback_depth_atr"] >= 0.35 and pivot["base_confirmed"]
-        and pivot["directional_response"] and 0.05 <= pivot["initial_move_atr"] <= 1.50
-        and age <= 5
-    )
+            prior_extreme = min(float(x["low"]) for x in prior_rows)
+            depth = (pivot - prior_extreme) / atr
+            local_extreme = pivot >= max(float(x["high"]) for x in rows[max(0, i-3):i])
+            held = sum(float(x["high"]) <= pivot + 0.18 * atr for x in after_rows) >= max(2, len(after_rows) - 1)
+            directional_steps = sum(
+                float(after_rows[j]["close"]) < float(after_rows[j-1]["close"])
+                for j in range(1, len(after_rows))
+            )
+            rebound = (pivot - float(rows[-1]["close"])) / atr
+            last_close_progress = float(rows[-1]["close"]) < float(rows[-3]["close"])
+            shape = "lower_high_or_rounded_resistance_base"
+
+        age = len(rows) - 1 - i
+        # A soft local extreme is sufficient when the following candles hold
+        # the area; a sharp V/wick or a strict pivot cluster is not required.
+        if not local_extreme and not held:
+            continue
+        base_score = int(bool(held)) + int(bool(local_extreme))
+        response_score = int(directional_steps >= 1) + int(last_close_progress)
+        qualified = bool(
+            depth >= 0.25 and age <= 9 and base_score >= 1
+            and response_score >= 1 and 0.03 <= rebound <= 2.75
+        )
+        candidates.append({
+            "qualified": qualified, "index": i, "price": pivot,
+            "time": bar.get("time"), "depth": depth, "age": age,
+            "base_confirmed": bool(held), "local_extreme": bool(local_extreme),
+            "directional_steps": directional_steps,
+            "directional_response": bool(response_score >= 1),
+            "rebound": rebound, "shape": shape,
+            "stage": "early_continuation" if qualified else (
+                "base_forming" if base_score else "pullback_in_progress"
+            ),
+            "score": (min(depth, 1.5) * 20.0 + base_score * 15.0
+                      + response_score * 12.0 + max(0.0, 10.0 - age)),
+        })
+
+    if not candidates:
+        return {**empty, "reason": "no_recent_pullback_or_base_structure"}
+    best = max(candidates, key=lambda x: (x["qualified"], x["score"]))
     return {
-        "qualified": qualified, "timeframe": "1h", "direction": direction,
-        "shape": "higher_lows_after_pullback" if direction == "bullish" else "lower_highs_after_pullback",
-        "pivot_price": round(float(pivot["price"]), 10), "pivot_candle_time": pivot["time"],
-        "pivot_age_bars": age, "pullback_depth_atr": round(float(pivot["pullback_depth_atr"]), 4),
-        "initial_directional_move_atr": round(float(pivot["initial_move_atr"]), 4),
-        "base_confirmed": bool(pivot["base_confirmed"]),
-        "directional_response": bool(pivot["directional_response"]),
-        "reason": None if qualified else "pullback_base_or_initial_directional_response_not_confirmed",
+        "qualified": bool(best["qualified"]), "timeframe": "1h",
+        "direction": direction, "shape": best["shape"], "stage": best["stage"],
+        "pivot_price": round(float(best["price"]), 10),
+        "pivot_candle_time": best["time"], "pivot_age_bars": best["age"],
+        "pullback_depth_atr": round(float(best["depth"]), 4),
+        "initial_directional_move_atr": round(float(best["rebound"]), 4),
+        "base_confirmed": best["base_confirmed"],
+        "local_extreme": best["local_extreme"],
+        "directional_response": best["directional_response"],
+        "directional_steps": best["directional_steps"],
+        "reason": None if best["qualified"] else "pullback_or_base_has_not_started_directional_return",
     }
 
 
