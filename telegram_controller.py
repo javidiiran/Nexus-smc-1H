@@ -746,7 +746,7 @@ def send_engine2_filter_report() -> None:
 
 
 def send_top10_candidates() -> None:
-    """Render the canonical ten-candidate Engine 2 ranking."""
+    """Render the canonical twenty-candidate Engine 2 ranking."""
     document = github_read_json("data/engine2_candidates.json")
     gate = document.get("btc_gate") or {}
     engine1_context = _load_matching_engine1_context(document)
@@ -765,7 +765,7 @@ def send_top10_candidates() -> None:
     )
     if list_age_seconds is None or list_age_seconds > 30 * 60 or list_age_seconds < -5 * 60:
         send_report(
-            "📊 NEXUS FUTURES | لیست ۱۰ ارز\n"
+            "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
             + _btc_fatigue_status_line(gate) + "\n"
             + _btc_rsi_status_line(gate) + "\n"
             + f"آخرین فهرست معتبر نیست؛ سن آن {list_age_text} است و سقف مجاز ۳۰ دقیقه است. "
@@ -777,10 +777,10 @@ def send_top10_candidates() -> None:
         # context is temporarily unavailable; the warning below blocks actionability.
         engine1_context = {"btc": {}, "assets": {}}
     permitted_direction = gate.get("direction") if gate.get("direction") in ("bullish", "bearish") else None
-    source_candidates = document.get("selected_top_10") or document.get("selected_top_20") or []
+    source_candidates = document.get("selected_top_20") or document.get("selected_top_10") or []
     # Do not re-rank, filter, or reconstruct this list in Telegram:
     # its order and membership must be byte-for-byte the canonical Engine 2 handoff.
-    candidates = list(source_candidates)[:10]
+    candidates = list(source_candidates)[:20]
     selected_identity = [
         (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
          str(item.get("direction") or ""))
@@ -809,20 +809,20 @@ def send_top10_candidates() -> None:
     # The complete four-condition BTC gate is the only list permission source.
     if not gate_open or permitted_direction not in ("bullish", "bearish") or btc_smc_direction != permitted_direction:
         send_report(
-            "📊 NEXUS FUTURES | لیست ۱۰ ارز\n"
+            "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
             + _btc_fatigue_status_line(gate) + "\n"
             + _btc_rsi_status_line(gate) + "\n"
             + "مجوز BTC بسته است: هر چهار شرط شکست SMC نیم‌ساعته، هم‌جهتی شکست ۱۵ دقیقه‌ای با ۳۰ دقیقه، نبود خستگی یک‌ساعته و موقعیت صحیح RSI نسبت به خط سیگنال باید هم‌زمان برقرار باشند."
         )
         return
     if (
-        len(candidates) > 10
+        len(candidates) > 20
         or not document.get("generated_at")
         or document.get("selected_count") != len(candidates)
         or selected_identity != active_identity
         or any(not item[0] for item in selected_identity)
     ):
-        send_report("📊 NEXUS FUTURES | لیست ۱۰ ارز\n" + _btc_fatigue_status_line(gate) + "\n" + _btc_rsi_status_line(gate) + "\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۱۰تایی یا مجوز BTC سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
+        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\n" + _btc_fatigue_status_line(gate) + "\n" + _btc_rsi_status_line(gate) + "\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز BTC سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
     try:
         selected_at = datetime.fromisoformat(str(document.get("generated_at") or "").replace("Z", "+00:00"))
@@ -843,7 +843,7 @@ def send_top10_candidates() -> None:
         _btc_rsi_status_line(gate),
         *format_final_direction_permission_lines(gate),
         *format_btc_regime_report_lines(btc_context),
-        "📊 NEXUS FUTURES | لیست ۱۰ ارز | آخرین انتخاب موتور دوم",
+        "📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
         f"زمان تشکیل فهرست و آماده‌سازی ستاپ‌ها: {selected_at_tehran} (وقت تهران)",
         "وضعیت بیت‌کوین:",
         format_market_asset_summary("PF_XBTUSD", btc_context),
@@ -851,7 +851,7 @@ def send_top10_candidates() -> None:
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"زمان ثبت UTC انتخاب: {document.get('generated_at', 'نامشخص')}",
         f"سن فهرست: {list_age_text} | سقف اعتبار درخواستی: ۳۰ دقیقه",
-        f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۱۰",
+        f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۲۰",
         "چکر تازگی: " + (
             "تازه ✓" if (_fresh_engine2_handoff(document) and engine1_handoff_matches)
             else "قدیمی ✗؛ موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است یا داده منقضی است"
@@ -908,9 +908,9 @@ def send_asset_detail(symbol: str) -> None:
     symbol = str(symbol or "").strip().upper()
     if not symbol or len(symbol) > 32:
         raise ValueError("شناسه ارز برای نمایش جزئیات معتبر نیست.")
-    # Match the exact canonical list used by the "لیست ۱۰ ارز" button.
+    # Match the exact canonical list used by the "لیست ۲۰ ارز" button.
     document = github_read_json("data/engine2_candidates.json")
-    latest_candidates = list(document.get("selected_top_10") or document.get("selected_top_20") or [])
+    latest_candidates = list(document.get("selected_top_20") or document.get("selected_top_10") or [])
     candidate = next((p for p in latest_candidates if str(p.get("symbol") or "").upper() == symbol), None)
     archived_signal = False
     market_asset_known = symbol in ("PF_XBTUSD", "PF_XAUTUSD")
@@ -1476,7 +1476,7 @@ def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
-        [{"text": "📊 لیست ۱۰ ارز", "callback_data": "show_top10"}],
+        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top10"}],
         [{"text": "🔎 گزارش فیلترهای موتور دوم", "callback_data": "engine2_filter_report"}],
         [{"text": "🎯 نقطه ورود ۱۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن بازار / انتخاب مجدد ۱۰ ارز", "callback_data": "full_scan"}],
