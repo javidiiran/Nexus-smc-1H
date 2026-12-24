@@ -285,7 +285,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_STALE_15M"])
         self.assertNotIn("asset_15m_candles_stale_or_missing",
                          result["all_asset_evaluations"][0]["rejection_reasons"])
-        self.assertTrue(result["all_asset_evaluations"][0]["asset_15m_sqzmom_trigger"]["informational_only"])
+        self.assertNotIn("asset_15m_sqzmom_trigger", result["all_asset_evaluations"][0])
 
     def test_asset_outside_1h_support_box_can_be_selected_when_structure_is_valid(self):
         zone = valid_zone("bullish")
