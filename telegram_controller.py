@@ -668,7 +668,7 @@ def _btc_rsi_status_line(gate: dict[str, Any]) -> str:
 
 
 def send_engine2_filter_report() -> None:
-    """Show the latest persisted per-filter Engine 2 diagnostics without rescanning."""
+    """Show current Engine 2 admission diagnostics without rescanning or using obsolete gates."""
     report = github_read_json("data/engine2_filter_report.json")
     gate = report.get("btc_gate") or {}
     rows = [item for item in (report.get("per_asset") or []) if isinstance(item, dict)]
@@ -692,18 +692,17 @@ def send_engine2_filter_report() -> None:
             "btc_live_gate_closed": "کنترل نهایی زنده BTC مجوز را رد کرده است",
             "engine1_snapshot_stale": "داده ورودی موتور اول قدیمی است",
         }
-        lines.append("⛔ اسکن ارزها انجام نشده؛ چون پنجره BTC بسته است.")
+        lines.append("⛔ ارزیابی ارزها انجام نشده؛ چون پنجره BTC بسته است.")
         lines.extend(f"علت: {labels.get(str(reason), str(reason))}" for reason in reasons)
         send_report("\n".join(lines))
         return
 
+    # These are the four actual per-asset admission gates in the current Engine 2.
     gate_fields = [
-        ("rsi_1h", "هم‌جهتی RSI یک‌ساعته"),
-        ("fatigue_1h", "غیرمسدود بودن خستگی یک‌ساعته"),
-        ("smc_break_15m_aligned", "هم‌جهتی آخرین شکست SMC پانزده‌دقیقه‌ای"),
-        ("trend_4h_aligned", "روند تأییدشده چهار‌ساعته در جهت مجاز"),
-        ("daily_trend_aligned", "روند روزانه سالم و هم‌جهت با بازار"),
-        ("pullback_1h", "قرارداشتن قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50"),
+        ("daily_trend_healthy", "روند روزانه سالم و هم‌جهت"),
+        ("continuation_structure_1h", "ساختار اصلاح، کف/سقف و شروع برگشت در 1H"),
+        ("rsi_1h", "هم‌جهتی RSI یک‌ساعته با خط سیگنال"),
+        ("fatigue_1h", "معلوم و غیرمسدود بودن خستگی یک‌ساعته"),
     ]
     for field, label in gate_fields:
         passed = [item for item in rows if (item.get("asset_gate") or {}).get(field) is True]
@@ -714,36 +713,42 @@ def send_engine2_filter_report() -> None:
             lines.append("ردشده‌ها: " + "، ".join(symbols[:30]) +
                          (f" و {len(symbols) - 30} ارز دیگر" if len(symbols) > 30 else ""))
 
+    # Support/resistance boxes are currently diagnostic only, not an admission gate.
+    lines.extend([
+        "",
+        "بررسی سطوح 1H (تشخیصی؛ در نسخه فعلی شرط اجباری ورود به فهرست نیست):",
+        f"باکس حمایت شناسایی‌شده: {diagnostics.get('support_box_count', 0)}",
+        f"باکس مقاومت شناسایی‌شده: {diagnostics.get('resistance_box_count', 0)}",
+        f"ارزهای دارای باکس حمایت/مقاومت: {diagnostics.get('support_resistance_box_1h_count', 0)}",
+    ])
+
     rejection_counts = diagnostics.get("rejection_counts") or {}
     if rejection_counts:
         reason_labels = {
+            "asset_1h_candles_stale_or_missing": "داده کندل یک‌ساعته قدیمی یا ناقص",
             "asset_hourly_rsi_signal_misaligned_or_unknown": "عدم هم‌جهتی RSI یک‌ساعته",
-            "asset_hourly_fatigue_blocked_or_unknown": "خستگی یک‌ساعته مسدود/نامشخص",
-            "asset_latest_15m_smc_break_missing_or_misaligned": "شکست SMC پانزده‌دقیقه‌ای هم‌جهت نیست یا موجود نیست",
-            "asset_4h_trend_missing_or_misaligned": "روند چهار‌ساعته در جهت مجاز تأیید نشده است",
-            "asset_daily_trend_not_aligned_or_extended": "روند روزانه هم‌جهت نیست، رنج یا بیش‌ازحد امتداد یافته است",
-            "asset_1h_price_not_in_pullback_zone": "قیمت در محدوده اصلاحی یک‌ساعته نزدیک EMA20/EMA50 نیست",
-            "no_confirmed_sqzmom_reversal_in_last_five_closed_candles": "نبود الگوی برگشت معتبر SQZMOM در پنج کندل بسته",
-            "insufficient_sqzmom_history_or_direction": "تاریخچه SQZMOM یا جهت کافی نیست",
-            "insufficient_sqzmom_histogram": "تاریخچه هیستوگرام SQZMOM کافی نیست",
-            "sqzmom_pivot_not_confirmed_or_outside_five_bar_window": "پیوت SQZMOM تأیید نشده یا خارج از پنجره پنج‌کندلی است",
-            "15m_candles_stale_or_missing": "داده پانزده‌دقیقه‌ای قدیمی یا ناقص است",
+            "asset_hourly_fatigue_blocked_or_unknown": "خستگی یک‌ساعته مسدود یا نامشخص",
+            "daily_trend_not_healthy_or_not_aligned": "روند روزانه سالم/هم‌جهت نیست یا امتداد بیش‌ازحد دارد",
+            "no_recent_confirmed_base_pivot": "پیوت کف/سقف تأییدشده و تازه در 1H پیدا نشده",
+            "pullback_base_or_initial_directional_response_not_confirmed": "پایان اصلاح، تشکیل پایه و شروع برگشت در 1H تأیید نشده",
+            "btc_market_window_closed": "پنجره مجاز BTC بسته است",
         }
-        lines.append("\nجزئیات علت‌های رد (ممکن است یک ارز در چند مورد شمرده شود):")
+        lines.append("\nعلت‌های رد (آمار مستقل‌اند و ممکن است یک ارز چند بار شمرده شود):")
         for reason, count in sorted(rejection_counts.items(), key=lambda pair: (-pair[1], pair[0])):
             lines.append(f"• {reason_labels.get(reason, reason)}: {count}")
 
     lines.extend([
         "",
-        f"عبور از هر شش شرط انتخاب: {report.get('eligible_count', diagnostics.get('eligible_count', 0))}",
-        f"ردشده در کنترل کیفیت فرصت ۱۲ساعته: {diagnostics.get('opportunity_quality_rejected_count', 0)}",
-        f"عبور از کنترل کیفیت فرصت ۱۲ساعته: {diagnostics.get('opportunity_quality_passed_count', 0)}",
-        f"تعداد نهایی فهرست پس از ماندگاری نامزدها: {report.get('selected_count', 0)}",
+        f"عبور از شروط اجباری انتخاب پیش از رتبه‌بندی: {report.get('eligible_count', diagnostics.get('eligible_count', 0))}",
+        f"نامزدهای دارای امتیاز کیفیت ساختاری (صرفاً تشخیصی): {diagnostics.get('opportunity_quality_passed_count', 0)}",
+        f"نامزدهای فاقد کیفیت ساختاری (صرفاً تشخیصی، نه فیلتر حذف): {diagnostics.get('opportunity_quality_rejected_count', 0)}",
+        f"حداکثر ظرفیت فهرست: {diagnostics.get('selection_cap', 10)}",
+        f"تعداد نهایی فهرست پس از ماندگاری: {report.get('selected_count', 0)}",
+        f"نامزدهای حفظ‌شده با قاعده ماندگاری: {diagnostics.get('persistent_quality_override_count', 0)}",
         "",
-        "توجه: آمار رد هر فیلتر مستقل است و هم‌پوشانی دارد؛ بنابراین جمع ردها الزاماً برابر تعداد کل ارزها نیست.",
+        "توجه: آمار رد هر فیلتر مستقل و هم‌پوشان است؛ جمع آن‌ها برابر تعداد کل ارزها نیست.",
     ])
     send_report("\n".join(lines))
-
 
 def send_top10_candidates() -> None:
     """Render the canonical twenty-candidate Engine 2 ranking."""
