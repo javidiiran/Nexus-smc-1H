@@ -2226,9 +2226,13 @@ def _update_signal_archive_first_touch(
             if signal_at is None:
                 continue
             first_scan = parse_time(event.get("setup_tracking_started_at")) is None
+            tracking_started = parse_time(event.get("setup_tracking_started_at"))
             lower_bound = (
                 signal_at.timestamp() * 1000 if first_scan
-                else now_ms - 2 * 60 * 60 * 1000
+                else max(
+                    now_ms - 2 * 60 * 60 * 1000,
+                    tracking_started.timestamp() * 1000 if tracking_started else signal_at.timestamp() * 1000,
+                )
             )
             side = str(event.get("direction") or "").lower()
             stop = float(event["setup_stop_loss_6h"])
