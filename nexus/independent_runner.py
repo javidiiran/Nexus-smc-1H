@@ -2067,7 +2067,7 @@ def _calculate_signal_setup_levels(
     if entry is None or entry <= 0 or side not in ("bullish", "bearish"):
         return result
 
-    # Six fully closed hourly candles immediately preceding signal issuance.
+    # Closed one-minute candles covering the exact six hours before signal issuance.
     try:
         candles = client.get_candles(symbol, "1m", lookback_hours=7)
         signal_ms = int(signal_at.timestamp() * 1000)
