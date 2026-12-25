@@ -1622,6 +1622,7 @@ class TrendIntelligenceEngine:
                     "mandatory healthy daily trend aligned with BTC direction (persistent/developing; not range-like or late/extended)",
                     "mandatory direction-aligned 1H RSI versus its signal line",
                     "mandatory known and non-blocked 1H fatigue state",
+                    "mandatory 1H log-regression midline slope aligned with BTC direction",
                     "weighted daily ADX/ER ranking; no 6H ADX/ER or daily-mover top-10 priority",
                 ],
                 "primary_selection_trigger": "1H pullback-to-main-trend continuation structure; entry signal is monitored using the original 5M formula",
