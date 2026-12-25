@@ -163,6 +163,7 @@ def _hourly_log_regression_midline(
             "status": "unknown", "timeframe": "1h", "length": length,
             "direction": "unknown", "slope": None, "slope_pct": None,
             "previous_midline": None, "current_midline": None,
+            "last_closed_candle_close": None, "candle_position": "unknown",
             "expected_direction": direction if direction in ("bullish", "bearish") else None,
             "allowed": False, "reason": "insufficient_or_invalid_1h_log_regression_data",
         }
@@ -174,6 +175,7 @@ def _hourly_log_regression_midline(
             "status": "unknown", "timeframe": "1h", "length": length,
             "direction": "unknown", "slope": None, "slope_pct": None,
             "previous_midline": previous_midline, "current_midline": current_midline,
+            "last_closed_candle_close": numeric_closes[-1], "candle_position": "unknown",
             "expected_direction": direction if direction in ("bullish", "bearish") else None,
             "allowed": False, "reason": "invalid_1h_log_regression_midline",
         }
@@ -184,11 +186,19 @@ def _hourly_log_regression_midline(
         "bearish" if slope < -tolerance else "neutral"
     )
     allowed = direction in ("bullish", "bearish") and slope_direction == direction
+    last_closed_candle_close = numeric_closes[-1]
+    position_tolerance = max(abs(last_closed_candle_close), abs(current_midline), 1.0) * 1e-12
+    candle_position = (
+        "above" if last_closed_candle_close > current_midline + position_tolerance else
+        "below" if last_closed_candle_close < current_midline - position_tolerance else "on"
+    )
     return {
         "status": "ok", "timeframe": "1h", "length": length,
         "direction": slope_direction, "slope": slope,
         "slope_pct": (slope / previous_midline * 100.0) if previous_midline else None,
         "previous_midline": previous_midline, "current_midline": current_midline,
+        "last_closed_candle_close": last_closed_candle_close,
+        "candle_position": candle_position,
         "expected_direction": direction if direction in ("bullish", "bearish") else None,
         "allowed": bool(allowed),
         "reason": None if allowed else "log_regression_midline_slope_misaligned_or_flat",
