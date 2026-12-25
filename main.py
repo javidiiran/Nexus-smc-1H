@@ -82,22 +82,24 @@ def format_asset_summary(
     fatigue_score = fatigue.get("score")
     fatigue_status = {"healthy": "سالم", "caution": "احتیاط/خارج از فهرست", "blocked": "مسدود", "unknown": "نامشخص"}.get(fatigue.get("status"), "نامشخص")
     fatigue_text = (f" | خستگی ۱H: {fatigue_score}/100 ({fatigue_status})" if isinstance(fatigue_score, (int, float)) else " | خستگی ۱H: نامشخص")
-    log_regression = item.get("asset_1h_log_regression_midline") or {}
-    candle_position = log_regression.get("candle_position")
-    position_label = {
-        "above": "بالای محور وسط",
-        "below": "زیر محور وسط",
-        "on": "روی محور وسط",
-    }.get(candle_position, "نامشخص")
-    slope_label = {
-        "bullish": "مثبت و رو به بالا ↗️",
-        "bearish": "منفی و رو به پایین ↘️",
-        "neutral": "تقریباً افقی",
-    }.get(log_regression.get("direction"), "نامشخص")
-    log_regression_text = (
-        f" | کندل ۱H نسبت به محور وسط Log Reg: {position_label}"
-        f" | شیب خط میانی Log Reg: {slope_label}"
-    )
+    log_regression = item.get("asset_1h_log_regression_midline")
+    log_regression_text = ""
+    if isinstance(log_regression, dict):
+        candle_position = log_regression.get("candle_position")
+        position_label = {
+            "above": "بالای محور وسط",
+            "below": "زیر محور وسط",
+            "on": "روی محور وسط",
+        }.get(candle_position, "نامشخص")
+        slope_label = {
+            "bullish": "مثبت و رو به بالا ↗️",
+            "bearish": "منفی و رو به پایین ↘️",
+            "neutral": "تقریباً افقی",
+        }.get(log_regression.get("direction"), "نامشخص")
+        log_regression_text = (
+            f" | کندل ۱H نسبت به محور وسط Log Reg: {position_label}"
+            f" | شیب خط میانی Log Reg: {slope_label}"
+        )
     swing = item.get("swing_setup") or {}
     position = item.get("level_position") or swing.get("level_position") or {}
     position_labels = {
