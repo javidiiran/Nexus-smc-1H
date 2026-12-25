@@ -2823,12 +2823,15 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             document = _close_engine2_handoff(
                 document, token, repository, reason, live_cycle_gate,
             )
-            state, _ = load_json(ENGINE2_SIGNAL_STATE_PATH, token, repository, default={})
-            state = state if isinstance(state, dict) else {}
+            # Reuse the state already loaded for archive reconciliation.
+            # A second repository read is unnecessary and makes this safety
+            # path fragile when the backing store is briefly unavailable.
+            state = signal_state_for_recovery
             inactive_state = {
                 "schema_version": "nexus.engine3.state.v1",
                 "updated_at": utc_now().isoformat(),
                 "resolved_candidates": state.get("resolved_candidates") or {},
+                "symbol_signal_cooldowns": state.get("symbol_signal_cooldowns") or {},
                 "candidate_windows": {},
             }
             _save_engine2_signal_state_if_changed(
