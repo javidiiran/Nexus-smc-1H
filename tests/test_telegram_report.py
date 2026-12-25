@@ -3,10 +3,48 @@ from datetime import datetime, timezone, timedelta
 from unittest.mock import patch
 
 from main import (build_engine1_report, build_entry_report, build_telegram_report,
-                  build_market_state_change_report, format_six_alignment_line)
+                  build_market_state_change_report, format_six_alignment_line,
+                  format_asset_summary)
 
 
 class TelegramReportTests(unittest.TestCase):
+    def test_log_regression_position_and_slope_are_shown_in_asset_and_signal_reports(self):
+        log_regression = {
+            "status": "ok", "candle_position": "above", "direction": "bullish",
+            "current_midline": 100.0, "last_closed_candle_close": 101.0,
+        }
+        candidate = {
+            "symbol": "PF_LOGUSD", "direction": "bullish",
+            "asset_1h_log_regression_midline": log_regression,
+            "hourly": {}, "daily": {},
+        }
+        asset_row = format_asset_summary(candidate)
+        self.assertIn("کندل ۱H نسبت به محور وسط Log Reg: بالای محور وسط", asset_row)
+        self.assertIn("شیب خط میانی Log Reg: مثبت و رو به بالا", asset_row)
+
+        signal_report = build_entry_report({
+            "plans": [{
+                "symbol": "PF_LOGUSD", "direction": "bullish",
+                "asset_1h_log_regression_midline": log_regression,
+                "hourly": {}, "daily": {},
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_5m_alignment",
+            }],
+            "candidate_count": 1, "setup_ready_count": 0,
+        }, compact=True)
+        self.assertIn("کندل ۱H نسبت به محور وسط Log Reg: بالای محور وسط", signal_report)
+        self.assertIn("شیب خط میانی Log Reg: مثبت و رو به بالا", signal_report)
+
+        bearish_row = format_asset_summary({
+            **candidate,
+            "asset_1h_log_regression_midline": {
+                **log_regression, "candle_position": "below", "direction": "bearish",
+            },
+        })
+        self.assertIn("کندل ۱H نسبت به محور وسط Log Reg: زیر محور وسط", bearish_row)
+        self.assertIn("شیب خط میانی Log Reg: منفی و رو به پایین", bearish_row)
+
+
     def test_report_contains_selected_candidate_and_selection_evidence(self):
         ranked = {
             "universe_count": 120, "eligible_count": 14,
