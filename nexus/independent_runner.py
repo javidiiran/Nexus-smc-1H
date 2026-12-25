@@ -2765,10 +2765,18 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
 
     # An empty or closed Engine 2 handoff disables Engine 2 immediately:
     # no market client, archive price scan, pending delivery, or entry planning.
-    archive_touch_client = KrakenPublicClient()
-    _update_signal_archive_first_touch(
-        archive_events, archive_touch_client, token, repository, archive_cleared_at,
+    has_trackable_signal_setup = any(
+        isinstance(event, dict)
+        and event.get("setup_first_touch") is None
+        and event.get("setup_stop_loss_6h") is not None
+        and event.get("setup_take_profit_24h") is not None
+        for event in archive_events
     )
+    archive_touch_client = KrakenPublicClient() if has_trackable_signal_setup else None
+    if archive_touch_client is not None:
+        _update_signal_archive_first_touch(
+            archive_events, archive_touch_client, token, repository, archive_cleared_at,
+        )
 
     if not candidates or btc_gate.get("active") is not True:
         # Reuse the state already loaded for archive reconciliation above.
@@ -2812,7 +2820,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "reason": inactive_status["reason"], "candidate_count": 0,
         }, ensure_ascii=False), flush=True)
         return
-    market_client = archive_touch_client
+    market_client = archive_touch_client or KrakenPublicClient()
     live_cycle_gate = None
     if candidates:
         live_cycle_gate = _engine2_signal_live_market_window(market_client, btc_gate)
