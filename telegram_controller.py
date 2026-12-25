@@ -1272,7 +1272,7 @@ def send_signal_archive_report() -> None:
     elif events:
         latest = events[-1]
         latest_touch = str(latest.get("setup_first_touch") or "").lower()
-        latest_status = "🟩 TP" if latest_touch in ("tp", "tp_after_history_gap") else "🟥 SL" if latest_touch in ("sl", "sl_after_history_gap") else "⚠️ مبهم" if latest_touch == "ambiguous_same_1m_candle" else "⏳ پایش با سابقه ناقص" if latest.get("setup_tracking_history_gap") else "⏳ باز"
+        latest_status = "🟩 TP؛ اولین برخورد تأییدشده" if latest_touch == "tp" else "🟥 SL؛ اولین برخورد تأییدشده" if latest_touch == "sl" else "🟩 TP؛ سابقه قبل از پایش نامشخص" if latest_touch == "tp_after_history_gap" else "🟥 SL؛ سابقه قبل از پایش نامشخص" if latest_touch == "sl_after_history_gap" else "⚠️ مبهم" if latest_touch == "ambiguous_same_1m_candle" else "⏳ پایش با سابقه ناقص" if latest.get("setup_tracking_history_gap") else "⏳ باز"
         lines.extend([
             "", "آخرین سیگنال ذخیره‌شده:",
             f"{str(latest.get('symbol') or '').upper()} | SL: {price_text(latest.get('setup_stop_loss_6h'))} | TP: {price_text(latest.get('setup_take_profit_24h'))} | نتیجه اولین برخورد: {latest_status}",
