@@ -1930,6 +1930,14 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"زمان تأیید نهایی (تهران): {event.get('signal_at_tehran') or tehran_signal_time}",
         f"مدت سپری‌شده از تأیید نهایی تا ارسال: {signal_age_text}",
         f"قیمت زنده هنگام تأیید: {fmt_number(event.get('live_price'))}",
+        "──────── SETUP ────────",
+        f"قیمت فعلی مبنای ستاپ: {fmt_number(event.get('setup_entry_price'))}",
+        f"حد ضرر ۶ساعته (SL): {fmt_number(event.get('setup_stop_loss_6h'))} | وضعیت: {event.get('setup_stop_status', 'ناموجود')}",
+        f"فاصله تا SL: {fmt_number(event.get('setup_stop_distance'))} | فاصله درصدی: {fmt_number(event.get('setup_stop_distance_pct'), '.3f')}%",
+        f"اهرم پیشنهادی: {fmt_number(event.get('setup_recommended_leverage'), '.2f')}x | زیان در SL: ۳۰٪ موجودی اولیه با فرض مارجین ۱۰۰٪ موجودی",
+        f"حد سود ۲۴ساعته Log Regression (TP): {fmt_number(event.get('setup_take_profit_24h'))} | شیب ساعتی: {fmt_number(event.get('setup_logreg_slope_pct_hour'), '.4f')}% | وضعیت: {event.get('setup_tp_status', 'ناموجود')}",
+        "اولین برخورد SL/TP: در انتظار",
+        "────────────────────",
         f"قیمت ورود: {fmt_number(event.get('entry_price'))}",
         (f"محدوده ورود: {fmt_number((event.get('entry_zone') or {}).get('low'))} تا {fmt_number((event.get('entry_zone') or {}).get('high'))}"
          if event.get("entry_zone") else "نوع ورود: قیمت بازار در لحظه تکمیل تمام شروط"),
@@ -2040,10 +2048,212 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     return True
 
 
+def _calculate_signal_setup_levels(
+    symbol: str, direction: str, live_price: Any, signal_at: datetime,
+    log_regression: dict[str, Any] | None, client: KrakenPublicClient,
+) -> dict[str, Any]:
+    """Build report-only 6H SL, 24H Log Regression TP and 30% full-balance risk leverage."""
+    result: dict[str, Any] = {
+        "setup_entry_price": _number(live_price),
+        "setup_stop_loss_6h": None, "setup_stop_distance": None,
+        "setup_stop_distance_pct": None, "setup_recommended_leverage": None,
+        "setup_balance_loss_pct": 30.0, "setup_margin_assumption_pct": 100.0,
+        "setup_take_profit_24h": None, "setup_logreg_slope_pct_hour": None,
+        "setup_stop_status": "unavailable", "setup_tp_status": "unavailable",
+    }
+    entry = _number(live_price)
+    side = str(direction or "").lower()
+    if entry is None or entry <= 0 or side not in ("bullish", "bearish"):
+        return result
+
+    # Six fully closed hourly candles immediately preceding signal issuance.
+    try:
+        candles = client.get_candles(symbol, "1h", lookback_hours=8)
+        signal_ms = int(signal_at.timestamp() * 1000)
+        closed = []
+        for candle in candles:
+            try:
+                stamp = int(float(candle.get("time")))
+                if stamp < 10_000_000_000:
+                    stamp *= 1000
+                high, low = float(candle.get("high")), float(candle.get("low"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if high <= 0 or low <= 0 or high < low:
+                continue
+            if signal_ms - 6 * 60 * 60 * 1000 <= stamp and stamp + 60 * 60 * 1000 <= signal_ms:
+                closed.append((stamp, high, low))
+        closed.sort(key=lambda item: item[0])
+        closed = closed[-6:]
+        if len(closed) == 6:
+            stop = min(row[2] for row in closed) if side == "bullish" else max(row[1] for row in closed)
+            correctly_placed = stop < entry if side == "bullish" else stop > entry
+            if correctly_placed:
+                distance = abs(entry - stop)
+                distance_pct = distance / entry * 100.0
+                result.update({
+                    "setup_stop_loss_6h": stop,
+                    "setup_stop_distance": distance,
+                    "setup_stop_distance_pct": distance_pct,
+                    "setup_recommended_leverage": 30.0 / distance_pct if distance_pct > 0 else None,
+                    "setup_stop_status": "ok",
+                })
+            else:
+                result["setup_stop_status"] = "six_hour_extreme_not_beyond_entry"
+        else:
+            result["setup_stop_status"] = "insufficient_six_closed_hourly_candles"
+    except Exception as exc:
+        result["setup_stop_status"] = f"market_data_error:{type(exc).__name__}"
+
+    # Project the existing 1H Log Regression midline's hourly percentage slope
+    # forward for 24 hours. This is report-only and does not affect signal gating.
+    lr = log_regression if isinstance(log_regression, dict) else {}
+    current = _number(lr.get("current_midline"))
+    previous = _number(lr.get("previous_midline"))
+    slope_pct = _number(lr.get("slope_pct"))
+    if current is not None and previous is not None and current > 0 and previous > 0:
+        ratio = current / previous
+        try:
+            projected = current * (ratio ** 24)
+        except (OverflowError, ZeroDivisionError):
+            projected = None
+        if projected is not None and projected > 0 and math.isfinite(projected):
+            result["setup_logreg_slope_pct_hour"] = (ratio - 1.0) * 100.0
+            aligned = projected > entry if side == "bullish" else projected < entry
+            if aligned:
+                result["setup_take_profit_24h"] = projected
+                result["setup_tp_status"] = "ok"
+            else:
+                result["setup_tp_status"] = "projected_midline_not_in_signal_direction"
+    elif slope_pct is not None and current is not None and current > 0:
+        try:
+            projected = current * ((1.0 + slope_pct / 100.0) ** 24)
+        except (OverflowError, ValueError):
+            projected = None
+        if projected is not None and projected > 0 and math.isfinite(projected):
+            result["setup_logreg_slope_pct_hour"] = slope_pct
+            aligned = projected > entry if side == "bullish" else projected < entry
+            if aligned:
+                result["setup_take_profit_24h"] = projected
+                result["setup_tp_status"] = "ok"
+            else:
+                result["setup_tp_status"] = "projected_midline_not_in_signal_direction"
+    else:
+        result["setup_tp_status"] = "log_regression_slope_unavailable"
+    return result
+
+
+def _update_signal_archive_first_touch(
+    archive_events: list[dict[str, Any]], client: KrakenPublicClient,
+    token: str, repository: str, cleared_at: str | None = None,
+) -> bool:
+    """Persist the first 1m-candle touch of the report-only 6H SL or 24H TP."""
+    now = utc_now()
+    now_ms = int(now.timestamp() * 1000)
+    cleared_time = parse_time(cleared_at)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for event in archive_events:
+        if not isinstance(event, dict) or event.get("setup_first_touch"):
+            continue
+        if event.get("setup_stop_loss_6h") is None or event.get("setup_take_profit_24h") is None:
+            continue
+        signal_at = parse_time(event.get("signal_at"))
+        if signal_at is None or (cleared_time and signal_at <= cleared_time):
+            continue
+        symbol = str(event.get("symbol") or "").strip().upper()
+        if symbol:
+            grouped.setdefault(symbol, []).append(event)
+
+    changed = False
+    for symbol, records in grouped.items():
+        starts = [
+            parse_time(item.get("setup_last_checked_at"))
+            or parse_time(item.get("signal_at"))
+            for item in records
+        ]
+        starts = [stamp for stamp in starts if stamp is not None]
+        if not starts:
+            continue
+        earliest = min(starts)
+        # One-time recovery is bounded to seven days; after that, record the
+        # historical gap rather than falsely claiming a complete first-touch audit.
+        age_hours = max(1, int(math.ceil((now - earliest).total_seconds() / 3600.0)) + 1)
+        lookback_hours = min(age_hours, 168)
+        try:
+            candles = client.get_candles(symbol, "1m", lookback_hours=lookback_hours)
+        except Exception as exc:
+            print(f"SL/TP touch scan unavailable for {symbol}: {type(exc).__name__}: {exc}", flush=True)
+            continue
+
+        parsed = []
+        for candle in candles:
+            try:
+                stamp = int(float(candle.get("time")))
+                if stamp < 10_000_000_000:
+                    stamp *= 1000
+                high, low = float(candle.get("high")), float(candle.get("low"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            close_ms = stamp + 60_000
+            if low > 0 and high >= low and close_ms <= now_ms:
+                parsed.append((stamp, close_ms, high, low))
+        parsed.sort(key=lambda item: item[0])
+
+        for event in records:
+            signal_at = parse_time(event.get("signal_at"))
+            last_checked = parse_time(event.get("setup_last_checked_at")) or signal_at
+            if signal_at is None or last_checked is None:
+                continue
+            lower_bound = max(signal_at.timestamp() * 1000, last_checked.timestamp() * 1000)
+            side = str(event.get("direction") or "").lower()
+            stop = float(event["setup_stop_loss_6h"])
+            target = float(event["setup_take_profit_24h"])
+            for stamp, close_ms, high, low in parsed:
+                if close_ms <= lower_bound:
+                    continue
+                sl_hit = low <= stop if side == "bullish" else high >= stop
+                tp_hit = high >= target if side == "bullish" else low <= target
+                if sl_hit or tp_hit:
+                    if sl_hit and tp_hit:
+                        outcome = "ambiguous_same_1m_candle"
+                    else:
+                        outcome = "sl" if sl_hit else "tp"
+                    event["setup_first_touch"] = outcome
+                    event["setup_first_touch_at"] = datetime.fromtimestamp(
+                        close_ms / 1000, tz=timezone.utc
+                    ).isoformat()
+                    event["setup_first_touch_candle"] = {
+                        "open_time": datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).isoformat(),
+                        "high": high, "low": low,
+                    }
+                    changed = True
+                    break
+            if lookback_hours < age_hours and not event.get("setup_first_touch"):
+                event["setup_tracking_history_gap"] = True
+            event["setup_last_checked_at"] = now.isoformat()
+            changed = True
+
+    if changed:
+        save_json(
+            ENGINE2_SIGNAL_ARCHIVE_PATH,
+            {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
+             **({"cleared_at": cleared_at} if cleared_at else {})},
+            token, repository, "Track first NEXUS signal SL/TP touch", compress=True,
+        )
+    return changed
+
+
 def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
     """Persist the signal identity and complete decision snapshot for reliable rehydration."""
     fields = (
         "candidate_id", "signal_id", "entry_price", "stop_loss", "targets",
+        "setup_entry_price", "setup_stop_loss_6h", "setup_stop_distance",
+        "setup_stop_distance_pct", "setup_recommended_leverage",
+        "setup_balance_loss_pct", "setup_margin_assumption_pct",
+        "setup_take_profit_24h", "setup_logreg_slope_pct_hour",
+        "setup_stop_status", "setup_tp_status", "setup_first_touch",
+        "setup_first_touch_at", "setup_first_touch_candle",
+        "setup_last_checked_at", "setup_tracking_history_gap",
         "entry_zone", "planned_entry", "planned_entry_zone",
         "swing_low_15m", "swing_high_15m", "stop_structure_timeframe",
         "stop_structure_level_15m", "risk_distance", "risk_pct_price",
@@ -2065,6 +2275,8 @@ def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
         "price_after_6h": None, "price_after_6h_at": None, "price_after_6h_status": "pending",
         "price_after_12h": None, "price_after_12h_at": None, "price_after_12h_status": "pending",
         "price_after_24h": None, "price_after_24h_at": None, "price_after_24h_status": "pending",
+        "setup_first_touch": None, "setup_first_touch_at": None,
+        "setup_last_checked_at": None, "setup_tracking_history_gap": False,
     }
     for field in fields:
         if field in event:
@@ -2523,6 +2735,11 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
 
     # An empty or closed Engine 2 handoff disables Engine 2 immediately:
     # no market client, archive price scan, pending delivery, or entry planning.
+    archive_touch_client = KrakenPublicClient()
+    _update_signal_archive_first_touch(
+        archive_events, archive_touch_client, token, repository, archive_cleared_at,
+    )
+
     if not candidates or btc_gate.get("active") is not True:
         # Reuse the state already loaded for archive reconciliation above.
         # Avoid a redundant repository read and keep closed/empty-cycle paths
@@ -2565,7 +2782,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "reason": inactive_status["reason"], "candidate_count": 0,
         }, ensure_ascii=False), flush=True)
         return
-    market_client = KrakenPublicClient()
+    market_client = archive_touch_client
     live_cycle_gate = None
     if candidates:
         live_cycle_gate = _engine2_signal_live_market_window(market_client, btc_gate)
@@ -3134,6 +3351,10 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "structure_5m": plan.get("structure_5m"),
             "delivery_status": "pending",
         }
+        event.update(_calculate_signal_setup_levels(
+            symbol, str(candidate.get("direction") or ""), live_price, signal_issued_at,
+            candidate.get("asset_1h_log_regression_midline"), market_client,
+        ))
         new_events.append(event)
         cooldown_until_ts = signal_issued_at.timestamp() + 60 * 60
         symbol_signal_cooldowns[symbol] = {
