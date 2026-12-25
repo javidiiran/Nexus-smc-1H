@@ -1950,9 +1950,9 @@ def _signal_message(event: dict[str, Any]) -> str:
          if event.get("stop_structure_timeframe") == "15m"
          else f"حد ضرر ساختاری اعتبارسنجی ورود 1H (جدا از SL ستاپ): {fmt_number(event.get('stop_loss'))} | سطح مبنا: {fmt_number(event.get('stop_structure_level_1h'))}"),
         f"اهداف ساختاری 1H: {target_text}",
-        f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
+        f"ریسک قیمتی حد ضرر ساختاری فعلی (جدا از SL شش‌ساعته SETUP): {fmt_number(event.get('risk_pct_price'), '.2f')}%",
         f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R",
-        f"اهرم محاسباتی: {fmt_number(event.get('recommended_leverage'), '.1f', 'ناموجود')}x | زیان مارجین برآوردی تا SL: {fmt_number(event.get('margin_loss_pct_at_recommended_leverage'), '.1f')}%",
+        f"اهرم و ریسک ساختاری قدیمی (صرفاً تشخیصی؛ مبنای ستاپ نیست): {fmt_number(event.get('recommended_leverage'), '.1f', 'ناموجود')}x | زیان مارجین برآوردی: {fmt_number(event.get('margin_loss_pct_at_recommended_leverage'), '.1f')}%",
          f"شیب دو نوک هیستوگرام MACD 5M: {((event.get('5m_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"شیب دو نوک هیستوگرام MACD 1M: {((event.get('1m_macd_alignment') or {}).get('slope_pattern') or 'نامشخص')}",
         f"وضعیت تأیید ستاپ موتور دوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
