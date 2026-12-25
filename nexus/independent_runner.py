@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from math import isfinite
+from math import ceil, isfinite
 import json
 import os
 from io import BytesIO
@@ -1946,9 +1946,9 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"کف/سقف محاسبه‌شده 5M: کف {fmt_number(event.get('swing_low_5m'), fallback='ناموجود')} | سقف {fmt_number(event.get('swing_high_5m'), fallback='ناموجود')}",
         f"کف/سقف ساختاری 1H: کف {fmt_number(event.get('hourly_structural_floor_1h'))} | سقف {fmt_number(event.get('hourly_structural_ceiling_1h'))}",
         f"قیمت ورود نهایی: {fmt_number(event.get('entry_price'))} | مبنای ورود: قیمت بازار هنگام تکمیل شروط",
-        (f"حد ضرر پشت ساختار 15M: {fmt_number(event.get('stop_loss'))} | کف/سقف مبنا: {fmt_number(event.get('stop_structure_level_15m'))}"
+        (f"حد ضرر ساختاری اعتبارسنجی ورود 15M (جدا از SL ستاپ): {fmt_number(event.get('stop_loss'))} | کف/سقف مبنا: {fmt_number(event.get('stop_structure_level_15m'))}"
          if event.get("stop_structure_timeframe") == "15m"
-         else f"حد ضرر ساختاری 1H: {fmt_number(event.get('stop_loss'))} | سطح مبنا: {fmt_number(event.get('stop_structure_level_1h'))}"),
+         else f"حد ضرر ساختاری اعتبارسنجی ورود 1H (جدا از SL ستاپ): {fmt_number(event.get('stop_loss'))} | سطح مبنا: {fmt_number(event.get('stop_structure_level_1h'))}"),
         f"اهداف ساختاری 1H: {target_text}",
         f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
         f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R",
@@ -2117,7 +2117,7 @@ def _calculate_signal_setup_levels(
             projected = current * (ratio ** 24)
         except (OverflowError, ZeroDivisionError):
             projected = None
-        if projected is not None and projected > 0 and math.isfinite(projected):
+        if projected is not None and projected > 0 and isfinite(projected):
             result["setup_logreg_slope_pct_hour"] = (ratio - 1.0) * 100.0
             aligned = projected > entry if side == "bullish" else projected < entry
             if aligned:
@@ -2130,7 +2130,7 @@ def _calculate_signal_setup_levels(
             projected = current * ((1.0 + slope_pct / 100.0) ** 24)
         except (OverflowError, ValueError):
             projected = None
-        if projected is not None and projected > 0 and math.isfinite(projected):
+        if projected is not None and projected > 0 and isfinite(projected):
             result["setup_logreg_slope_pct_hour"] = slope_pct
             aligned = projected > entry if side == "bullish" else projected < entry
             if aligned:
@@ -2177,7 +2177,7 @@ def _update_signal_archive_first_touch(
         earliest = min(starts)
         # One-time recovery is bounded to seven days; after that, record the
         # historical gap rather than falsely claiming a complete first-touch audit.
-        age_hours = max(1, int(math.ceil((now - earliest).total_seconds() / 3600.0)) + 1)
+        age_hours = max(1, int(ceil((now - earliest).total_seconds() / 3600.0)) + 1)
         lookback_hours = min(age_hours, 168)
         try:
             candles = client.get_candles(symbol, "1m", lookback_hours=lookback_hours)
