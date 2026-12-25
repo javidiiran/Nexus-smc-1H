@@ -1248,6 +1248,8 @@ def send_signal_archive_report() -> None:
             touch_text = "🟥 SL (حد ضرر زودتر لمس شد)"
         elif touch == "ambiguous_same_1m_candle":
             touch_text = "⚠️ هر دو حد در یک کندل یک‌دقیقه‌ای؛ ترتیب دقیق نامشخص"
+        elif event.get("setup_tracking_history_gap"):
+            touch_text = "⏳ در حال پایش؛ سابقه پیش از شروع این قابلیت کامل نیست"
         else:
             touch_text = "⏳ هنوز هیچ‌کدام لمس نشده"
         setup_sl = price_text(event.get("setup_stop_loss_6h"))
@@ -1266,7 +1268,7 @@ def send_signal_archive_report() -> None:
     elif events:
         latest = events[-1]
         latest_touch = str(latest.get("setup_first_touch") or "").lower()
-        latest_status = "🟩 TP" if latest_touch == "tp" else "🟥 SL" if latest_touch == "sl" else "⚠️ مبهم" if latest_touch == "ambiguous_same_1m_candle" else "⏳ باز"
+        latest_status = "🟩 TP" if latest_touch == "tp" else "🟥 SL" if latest_touch == "sl" else "⚠️ مبهم" if latest_touch == "ambiguous_same_1m_candle" else "⏳ پایش با سابقه ناقص" if latest.get("setup_tracking_history_gap") else "⏳ باز"
         lines.extend([
             "", "آخرین سیگنال ذخیره‌شده:",
             f"{str(latest.get('symbol') or '').upper()} | SL: {price_text(latest.get('setup_stop_loss_6h'))} | TP: {price_text(latest.get('setup_take_profit_24h'))} | نتیجه اولین برخورد: {latest_status}",
