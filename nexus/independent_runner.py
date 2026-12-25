@@ -2179,6 +2179,14 @@ def _update_signal_archive_first_touch(
         # historical gap rather than falsely claiming a complete first-touch audit.
         age_hours = max(1, int(ceil((now - earliest).total_seconds() / 3600.0)) + 1)
         lookback_hours = min(age_hours, 168)
+        if lookback_hours < age_hours:
+            # Do not call a later touch the "first" when the initial history
+            # cannot be recovered completely. Begin a clean forward audit now.
+            for event in records:
+                event["setup_tracking_history_gap"] = True
+                event["setup_last_checked_at"] = now.isoformat()
+                changed = True
+            continue
         try:
             candles = client.get_candles(symbol, "1m", lookback_hours=lookback_hours)
         except Exception as exc:
