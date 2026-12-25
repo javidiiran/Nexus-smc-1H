@@ -2081,11 +2081,18 @@ def _calculate_signal_setup_levels(
                 continue
             if high <= 0 or low <= 0 or high < low:
                 continue
-            if signal_ms - 6 * 60 * 60 * 1000 <= stamp and stamp + 60 * 60 * 1000 <= signal_ms:
+            if stamp + 60 * 60 * 1000 <= signal_ms:
                 closed.append((stamp, high, low))
         closed.sort(key=lambda item: item[0])
         closed = closed[-6:]
-        if len(closed) == 6:
+        contiguous = len(closed) == 6 and all(
+            closed[index][0] - closed[index - 1][0] == 60 * 60 * 1000
+            for index in range(1, len(closed))
+        )
+        fresh_last_bar = bool(
+            closed and 0 <= signal_ms - (closed[-1][0] + 60 * 60 * 1000) <= 60 * 60 * 1000
+        )
+        if contiguous and fresh_last_bar:
             stop = min(row[2] for row in closed) if side == "bullish" else max(row[1] for row in closed)
             correctly_placed = stop < entry if side == "bullish" else stop > entry
             if correctly_placed:
