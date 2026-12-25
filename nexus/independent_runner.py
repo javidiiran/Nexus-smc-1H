@@ -57,6 +57,7 @@ API = "https://api.telegram.org"
 ENGINE2_SIGNAL_STATUS_PUBLISH_INTERVAL_SECONDS = 120
 _LAST_ENGINE2_SIGNAL_STATUS_SIGNATURE: str | None = None
 _LAST_ENGINE2_SIGNAL_STATUS_PUBLISHED_AT = 0.0
+_LAST_SIGNAL_TOUCH_SCAN_AT: dict[str, float] = {}
 
 
 def _engine2_signal_status_signature(document: dict[str, Any]) -> str:
@@ -2154,7 +2155,7 @@ def _update_signal_archive_first_touch(
     archive_events: list[dict[str, Any]], client: KrakenPublicClient,
     token: str, repository: str, cleared_at: str | None = None,
 ) -> bool:
-    """Persist the first 1m-candle touch of the report-only 6H SL or 24H TP."""
+    """Persist first 1m-candle touch; avoid a GitHub write on every monitoring cycle."""
     now = utc_now()
     now_ms = int(now.timestamp() * 1000)
     cleared_time = parse_time(cleared_at)
@@ -2173,27 +2174,29 @@ def _update_signal_archive_first_touch(
 
     changed = False
     for symbol, records in grouped.items():
-        starts = [
-            parse_time(item.get("setup_last_checked_at"))
-            or parse_time(item.get("signal_at"))
-            for item in records
+        first_scan_records = [
+            event for event in records
+            if parse_time(event.get("setup_tracking_started_at")) is None
         ]
-        starts = [stamp for stamp in starts if stamp is not None]
-        if not starts:
+        if not first_scan_records and now.timestamp() - _LAST_SIGNAL_TOUCH_SCAN_AT.get(symbol, 0.0) < 55:
             continue
-        earliest = min(starts)
-        # One-time recovery is bounded to seven days; after that, record the
-        # historical gap rather than falsely claiming a complete first-touch audit.
-        age_hours = max(1, int(ceil((now - earliest).total_seconds() / 3600.0)) + 1)
-        lookback_hours = min(age_hours, 168)
-        if lookback_hours < age_hours:
-            # Do not call a later touch the "first" when the initial history
-            # cannot be recovered completely. Begin a clean forward audit now.
-            for event in records:
+
+        # On first scan, recover from signal time (up to seven days). Later
+        # scans use a rolling two-hour overlap, enough for the 30s engine loop
+        # without rewriting the archive on every cycle.
+        recoverable = []
+        for event in first_scan_records:
+            signal_at = parse_time(event.get("signal_at"))
+            if signal_at is None:
+                continue
+            age_hours = max(1, int(ceil((now - signal_at).total_seconds() / 3600.0)) + 1)
+            if age_hours > 168:
                 event["setup_tracking_history_gap"] = True
-                event["setup_last_checked_at"] = now.isoformat()
+                event["setup_tracking_started_at"] = now.isoformat()
                 changed = True
-            continue
+            else:
+                recoverable.append((event, age_hours))
+        lookback_hours = max([2, *(age for _, age in recoverable)])
         try:
             candles = client.get_candles(symbol, "1m", lookback_hours=lookback_hours)
         except Exception as exc:
@@ -2215,11 +2218,16 @@ def _update_signal_archive_first_touch(
         parsed.sort(key=lambda item: item[0])
 
         for event in records:
-            signal_at = parse_time(event.get("signal_at"))
-            last_checked = parse_time(event.get("setup_last_checked_at")) or signal_at
-            if signal_at is None or last_checked is None:
+            if event.get("setup_first_touch"):
                 continue
-            lower_bound = max(signal_at.timestamp() * 1000, last_checked.timestamp() * 1000)
+            signal_at = parse_time(event.get("signal_at"))
+            if signal_at is None:
+                continue
+            first_scan = parse_time(event.get("setup_tracking_started_at")) is None
+            lower_bound = (
+                signal_at.timestamp() * 1000 if first_scan
+                else now_ms - 2 * 60 * 60 * 1000
+            )
             side = str(event.get("direction") or "").lower()
             stop = float(event["setup_stop_loss_6h"])
             target = float(event["setup_take_profit_24h"])
@@ -2229,11 +2237,10 @@ def _update_signal_archive_first_touch(
                 sl_hit = low <= stop if side == "bullish" else high >= stop
                 tp_hit = high >= target if side == "bullish" else low <= target
                 if sl_hit or tp_hit:
-                    if sl_hit and tp_hit:
-                        outcome = "ambiguous_same_1m_candle"
-                    else:
-                        outcome = "sl" if sl_hit else "tp"
-                    event["setup_first_touch"] = outcome
+                    event["setup_first_touch"] = (
+                        "ambiguous_same_1m_candle" if sl_hit and tp_hit
+                        else "sl" if sl_hit else "tp"
+                    )
                     event["setup_first_touch_at"] = datetime.fromtimestamp(
                         close_ms / 1000, tz=timezone.utc
                     ).isoformat()
@@ -2243,10 +2250,10 @@ def _update_signal_archive_first_touch(
                     }
                     changed = True
                     break
-            if lookback_hours < age_hours and not event.get("setup_first_touch"):
-                event["setup_tracking_history_gap"] = True
-            event["setup_last_checked_at"] = now.isoformat()
-            changed = True
+            if first_scan and not event.get("setup_tracking_started_at"):
+                event["setup_tracking_started_at"] = now.isoformat()
+                changed = True
+        _LAST_SIGNAL_TOUCH_SCAN_AT[symbol] = now.timestamp()
 
     if changed:
         save_json(
@@ -2268,7 +2275,7 @@ def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
         "setup_take_profit_24h", "setup_logreg_slope_pct_hour",
         "setup_stop_status", "setup_tp_status", "setup_first_touch",
         "setup_first_touch_at", "setup_first_touch_candle",
-        "setup_last_checked_at", "setup_tracking_history_gap",
+        "setup_tracking_started_at", "setup_tracking_history_gap",
         "entry_zone", "planned_entry", "planned_entry_zone",
         "swing_low_15m", "swing_high_15m", "stop_structure_timeframe",
         "stop_structure_level_15m", "risk_distance", "risk_pct_price",
@@ -2291,7 +2298,7 @@ def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
         "price_after_12h": None, "price_after_12h_at": None, "price_after_12h_status": "pending",
         "price_after_24h": None, "price_after_24h_at": None, "price_after_24h_status": "pending",
         "setup_first_touch": None, "setup_first_touch_at": None,
-        "setup_last_checked_at": None, "setup_tracking_history_gap": False,
+        "setup_tracking_started_at": None, "setup_tracking_history_gap": False,
     }
     for field in fields:
         if field in event:
