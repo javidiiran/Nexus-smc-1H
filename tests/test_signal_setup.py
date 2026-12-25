@@ -20,21 +20,22 @@ class FakeClient:
 class SignalSetupTests(unittest.TestCase):
     def test_six_hour_buy_stop_and_24h_logreg_target_and_leverage(self):
         issued = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
-        hourly = []
-        for i in range(6):
-            start = issued - timedelta(hours=6-i)
-            hourly.append({
-                "time": int(start.timestamp()), "high": 105 + i,
-                "low": 98 - i * 0.1, "close": 102,
+        minute = []
+        for i in range(360):
+            start = issued - timedelta(minutes=360-i)
+            minute.append({
+                "time": int(start.timestamp()), "high": 105 + i * 0.01,
+                "low": 98 - i * 0.01, "close": 102,
             })
-        client = FakeClient({"1h": hourly})
+        client = FakeClient({"1m": minute})
         result = _calculate_signal_setup_levels(
             "PF_TESTUSD", "bullish", 110.0, issued,
             {"previous_midline": 100.0, "current_midline": 101.0, "slope_pct": 1.0},
             client,
         )
-        self.assertEqual(result["setup_stop_loss_6h"], 97.5)
-        self.assertAlmostEqual(result["setup_stop_distance_pct"], (12.5 / 110) * 100)
+        expected_stop = min(row["low"] for row in minute)
+        self.assertEqual(result["setup_stop_loss_6h"], expected_stop)
+        self.assertAlmostEqual(result["setup_stop_distance_pct"], ((110.0 - expected_stop) / 110.0) * 100)
         self.assertAlmostEqual(
             result["setup_recommended_leverage"],
             30.0 / result["setup_stop_distance_pct"],
