@@ -1075,6 +1075,7 @@ class EntryTradePlanner:
                 plans.append({
                     "symbol": symbol, "direction": candidate.get("direction"),
                     "technical_rating": candidate.get("technical_rating") or {},
+                    "asset_1h_log_regression_midline": candidate.get("asset_1h_log_regression_midline") or {},
                     "status": "data_fetch_failed",
                     "reason": "Kraken 1H/15M structural candle data could not be fetched; no provisional plan generated.",
                     "structural_data_fetch_failed": True,
@@ -1099,6 +1100,7 @@ class EntryTradePlanner:
             }
             plan["candidate_score"] = candidate.get("score")
             plan["candidate_phase"] = candidate.get("phase")
+            plan["asset_1h_log_regression_midline"] = candidate.get("asset_1h_log_regression_midline") or {}
             plan["technical_rating"] = candidate.get("technical_rating")
             plan["hourly"] = candidate.get("hourly") or {}
             plan["daily_return_24h_pct"] = candidate.get("daily_return_24h_pct")
