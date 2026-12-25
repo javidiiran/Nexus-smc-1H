@@ -1241,15 +1241,36 @@ def send_signal_archive_report() -> None:
             else:
                 change_square = "🟥"
             change_24h_text = f"{change_square} {price_text(price_24h)} ({change_24h_pct:+.2f}%)"
+        touch = str(event.get("setup_first_touch") or "").lower()
+        if touch == "tp":
+            touch_text = "🟩 TP (حد سود زودتر لمس شد)"
+        elif touch == "sl":
+            touch_text = "🟥 SL (حد ضرر زودتر لمس شد)"
+        elif touch == "ambiguous_same_1m_candle":
+            touch_text = "⚠️ هر دو حد در یک کندل یک‌دقیقه‌ای؛ ترتیب دقیق نامشخص"
+        else:
+            touch_text = "⏳ هنوز هیچ‌کدام لمس نشده"
+        setup_sl = price_text(event.get("setup_stop_loss_6h"))
+        setup_tp = price_text(event.get("setup_take_profit_24h"))
         lines.append(
             f"{circle} {symbol} | صدور: {price_text(signal_price)}"
+            f" | SL: {setup_sl} | TP: {setup_tp}"
             f" | ۱ساعت: {price_text(event.get('price_after_1h'))}"
             f" | ۶ساعت: {price_text(event.get('price_after_6h'))}"
             f" | ۱۲ساعت: {price_text(event.get('price_after_12h'))}"
             f" | ۲۴ساعت: {change_24h_text}"
+            f" | اولین برخورد: {touch_text}"
         )
     if not lines:
         lines.append("هنوز سیگنال نهایی در آرشیو ثبت نشده است.")
+    elif events:
+        latest = events[-1]
+        latest_touch = str(latest.get("setup_first_touch") or "").lower()
+        latest_status = "🟩 TP" if latest_touch == "tp" else "🟥 SL" if latest_touch == "sl" else "⚠️ مبهم" if latest_touch == "ambiguous_same_1m_candle" else "⏳ باز"
+        lines.extend([
+            "", "آخرین سیگنال ذخیره‌شده:",
+            f"{str(latest.get('symbol') or '').upper()} | SL: {price_text(latest.get('setup_stop_loss_6h'))} | TP: {price_text(latest.get('setup_take_profit_24h'))} | نتیجه اولین برخورد: {latest_status}",
+        ])
     send_report("\n".join(lines))
 
 
