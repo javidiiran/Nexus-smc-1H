@@ -82,6 +82,22 @@ def format_asset_summary(
     fatigue_score = fatigue.get("score")
     fatigue_status = {"healthy": "سالم", "caution": "احتیاط/خارج از فهرست", "blocked": "مسدود", "unknown": "نامشخص"}.get(fatigue.get("status"), "نامشخص")
     fatigue_text = (f" | خستگی ۱H: {fatigue_score}/100 ({fatigue_status})" if isinstance(fatigue_score, (int, float)) else " | خستگی ۱H: نامشخص")
+    log_regression = item.get("asset_1h_log_regression_midline") or {}
+    candle_position = log_regression.get("candle_position")
+    position_label = {
+        "above": "بالای محور وسط",
+        "below": "زیر محور وسط",
+        "on": "روی محور وسط",
+    }.get(candle_position, "نامشخص")
+    slope_label = {
+        "bullish": "مثبت و رو به بالا ↗️",
+        "bearish": "منفی و رو به پایین ↘️",
+        "neutral": "تقریباً افقی",
+    }.get(log_regression.get("direction"), "نامشخص")
+    log_regression_text = (
+        f" | کندل ۱H نسبت به محور وسط Log Reg: {position_label}"
+        f" | شیب خط میانی Log Reg: {slope_label}"
+    )
     swing = item.get("swing_setup") or {}
     position = item.get("level_position") or swing.get("level_position") or {}
     position_labels = {
@@ -104,7 +120,7 @@ def format_asset_summary(
         if include_level and isinstance(extension, (int, float)) and extension > 0 else ""
     )
     return (f"{circle}{priority_badges} {symbol}{score_text}{fatigue_text}{level_text}{extension_text} | رشد روزانه: {pct(day_change)} | "
-            f"رشد ساعتی: {pct(hour_change)} | Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
+            f"رشد ساعتی: {pct(hour_change)}{log_regression_text} | Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
 
 
 def format_market_asset_summary(
