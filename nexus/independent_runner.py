@@ -2069,7 +2069,7 @@ def _calculate_signal_setup_levels(
 
     # Six fully closed hourly candles immediately preceding signal issuance.
     try:
-        candles = client.get_candles(symbol, "1h", lookback_hours=8)
+        candles = client.get_candles(symbol, "1m", lookback_hours=7)
         signal_ms = int(signal_at.timestamp() * 1000)
         closed = []
         for candle in candles:
@@ -2082,18 +2082,12 @@ def _calculate_signal_setup_levels(
                 continue
             if high <= 0 or low <= 0 or high < low:
                 continue
-            if stamp + 60 * 60 * 1000 <= signal_ms:
+            if signal_ms - 6 * 60 * 60 * 1000 <= stamp and stamp + 60_000 <= signal_ms:
                 closed.append((stamp, high, low))
         closed.sort(key=lambda item: item[0])
-        closed = closed[-6:]
-        contiguous = len(closed) == 6 and all(
-            closed[index][0] - closed[index - 1][0] == 60 * 60 * 1000
-            for index in range(1, len(closed))
-        )
-        fresh_last_bar = bool(
-            closed and 0 <= signal_ms - (closed[-1][0] + 60 * 60 * 1000) <= 60 * 60 * 1000
-        )
-        if contiguous and fresh_last_bar:
+        # Require at least five hours of valid minute bars; the min/max is
+        # calculated across the exact six-hour window before signal issuance.
+        if len(closed) >= 300:
             stop = min(row[2] for row in closed) if side == "bullish" else max(row[1] for row in closed)
             correctly_placed = stop < entry if side == "bullish" else stop > entry
             if correctly_placed:
@@ -2109,7 +2103,7 @@ def _calculate_signal_setup_levels(
             else:
                 result["setup_stop_status"] = "six_hour_extreme_not_beyond_entry"
         else:
-            result["setup_stop_status"] = "insufficient_six_closed_hourly_candles"
+            result["setup_stop_status"] = "insufficient_six_hour_minute_history"
     except Exception as exc:
         result["setup_stop_status"] = f"market_data_error:{type(exc).__name__}"
 
