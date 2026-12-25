@@ -406,6 +406,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(set(gate), {
             "daily_trend_healthy", "continuation_structure_1h",
             "rsi_1h", "fatigue_1h", "technical_rating_1h",
+            "log_regression_midline_1h",
             "entry_trigger", "daily_adx_er", "passed",
         })
 
