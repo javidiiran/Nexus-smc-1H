@@ -2185,6 +2185,7 @@ def _update_signal_archive_first_touch(
         # scans use a rolling two-hour overlap, enough for the 30s engine loop
         # without rewriting the archive on every cycle.
         recoverable = []
+        history_gap_started_ids: set[int] = set()
         for event in first_scan_records:
             signal_at = parse_time(event.get("signal_at"))
             if signal_at is None:
@@ -2193,6 +2194,7 @@ def _update_signal_archive_first_touch(
             if age_hours > 168:
                 event["setup_tracking_history_gap"] = True
                 event["setup_tracking_started_at"] = now.isoformat()
+                history_gap_started_ids.add(id(event))
                 changed = True
             else:
                 recoverable.append((event, age_hours))
@@ -2218,7 +2220,7 @@ def _update_signal_archive_first_touch(
         parsed.sort(key=lambda item: item[0])
 
         for event in records:
-            if event.get("setup_first_touch"):
+            if event.get("setup_first_touch") or id(event) in history_gap_started_ids:
                 continue
             signal_at = parse_time(event.get("signal_at"))
             if signal_at is None:
@@ -2237,10 +2239,12 @@ def _update_signal_archive_first_touch(
                 sl_hit = low <= stop if side == "bullish" else high >= stop
                 tp_hit = high >= target if side == "bullish" else low <= target
                 if sl_hit or tp_hit:
-                    event["setup_first_touch"] = (
-                        "ambiguous_same_1m_candle" if sl_hit and tp_hit
-                        else "sl" if sl_hit else "tp"
-                    )
+                    if sl_hit and tp_hit:
+                        event["setup_first_touch"] = "ambiguous_same_1m_candle"
+                    elif event.get("setup_tracking_history_gap"):
+                        event["setup_first_touch"] = "sl_after_history_gap" if sl_hit else "tp_after_history_gap"
+                    else:
+                        event["setup_first_touch"] = "sl" if sl_hit else "tp"
                     event["setup_first_touch_at"] = datetime.fromtimestamp(
                         close_ms / 1000, tz=timezone.utc
                     ).isoformat()
