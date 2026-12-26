@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "220607641445-06d352ae2c0b",
+  "sent_at": "2026-12-26T22:06:07.641429+00:00",
+  "source": "independent_runner",
+  "kind": "text",
+  "text": "🚨 NEXUS SMC | شکست جدید بیت‌کوین در ۳۰ دقیقه\nجهت شکست SMC در ۳۰ دقیقه: نزولی / SELL 🔴\nتأیید آخرین شکست SMC در ۱۵ دقیقه: هم‌جهت\nزمان کندل شکست: 2026-12-27 01:00:00 (تهران)\nمحدوده باکس SMC: 49344.0 تا 49716.0\nقیمت بسته‌شدن کندل شکست: 49178.0\nTechnical Rating ALL [5m,15m,30m,1h,4h,1d]: 5m:🟢 | 15m:🔴 | 30m:🟡 | 1h:🟢 | 4h:🟢 | 1d:🔴\nMACD [5m,15m,30m,1h,4h,1d] (MACD/Signal): 5m:⚪ | 15m:⚪ | 30m:⚪ | 1h:⚪ | 4h:⚪ | 1d:⚪\nاین گزارش اطلاع‌رسانی است؛ چرخه اسکن و منطق تعیین جهت را تغییر نمی‌دهد.",
+  "caption": "",
+  "telegram_message_id": 2674,
+  "telegram_date": 1798322767,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}
