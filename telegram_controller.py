@@ -38,15 +38,22 @@ class TelegramAPIError(RuntimeError):
         super().__init__(f"Telegram {method} failed ({error_code}): {description}")
 
 
-def _remember_telegram_menu_message(result: dict[str, Any]) -> None:
+def _remember_telegram_menu_message(result: dict[str, Any], reply_markup: dict[str, Any] | None = None) -> None:
     if not result.get("message_id") or not GITHUB_TOKEN or not REPO:
         return
     try:
+        rows = (reply_markup or {}).get("inline_keyboard", [])
+        asset_buttons = [
+            row[0] for row in rows
+            if row and isinstance(row[0], dict)
+            and str(row[0].get("callback_data") or "").startswith("asset_detail|")
+        ]
         save_json(
             "data/telegram_menu_state.json",
             {"chat_id": CHAT_ID, "message_id": result["message_id"],
+             "asset_buttons": asset_buttons,
              "updated_at": datetime.now(timezone.utc).isoformat()},
-            GITHUB_TOKEN, REPO, "Remember latest NEXUS Telegram menu message",
+            GITHUB_TOKEN, REPO, "Remember latest NEXUS Telegram menu message and asset controls",
         )
     except Exception as exc:
         print(f"Could not persist Telegram menu message id: {type(exc).__name__}: {exc}", flush=True)
@@ -78,7 +85,7 @@ def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
                 for button in row
             ) if isinstance(markup, dict) else False
             if method == "sendMessage" and has_window_button:
-                _remember_telegram_menu_message(result)
+                _remember_telegram_menu_message(result, markup)
             if method == "sendMessage":
                 archive_telegram_delivery(
                     kind="text", text=str(payload.get("text") or ""),
