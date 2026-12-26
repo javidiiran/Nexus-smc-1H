@@ -59,22 +59,29 @@ def format_six_alignment_line(
     return "".join(output)
 
 
+def format_asset_marker(item: dict[str, Any]) -> str:
+    """Canonical leading marker: doubled on the wrong side of LogReg; purple only for directional daily top 10."""
+    direction = str(item.get("direction") or "").lower()
+    base_circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+    log_regression = item.get("asset_1h_log_regression_midline")
+    candle_position = log_regression.get("candle_position") if isinstance(log_regression, dict) else None
+    opposite_side = (
+        (direction == "bullish" and candle_position == "below")
+        or (direction == "bearish" and candle_position == "above")
+    )
+    direction_marker = base_circle * 2 if opposite_side else base_circle
+    priority_badge = "🟣" if item.get("daily_directional_top_10") is True else ""
+    symbol = str(item.get("symbol") or "نامشخص")
+    return f"{direction_marker}{priority_badge} {symbol}"
+
+
 def format_asset_summary(
     item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None,
     include_level: bool = True,
 ) -> str:
     """Canonical row: direction, markers, symbol, score, fatigue, daily/hourly change and six TR-ALL dots."""
     direction = item.get("direction")
-    base_circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
-    log_regression = item.get("asset_1h_log_regression_midline")
-    candle_position = log_regression.get("candle_position") if isinstance(log_regression, dict) else None
-    opposite_side_of_midline = (
-        (direction == "bullish" and candle_position == "below")
-        or (direction == "bearish" and candle_position == "above")
-    )
-    circle = base_circle * 2 if opposite_side_of_midline else base_circle
-    # Purple is reserved for the top 10 daily movers in the signal direction.
-    priority_badges = "🟣" if item.get("daily_directional_top_10") is True else ""
+    marker = format_asset_marker(item)
     symbol = item.get("symbol", "نامشخص")
     hourly = item.get("hourly") or {}
     daily = item.get("daily") or {}
@@ -128,7 +135,7 @@ def format_asset_summary(
         f" ({float(extension):.2f} ATR)"
         if include_level and isinstance(extension, (int, float)) and extension > 0 else ""
     )
-    return (f"{circle}{priority_badges} {symbol}{score_text}{fatigue_text}{level_text}{extension_text} | رشد روزانه: {pct(day_change)} | "
+    return (f"{marker}{score_text}{fatigue_text}{level_text}{extension_text} | رشد روزانه: {pct(day_change)} | "
             f"رشد ساعتی: {pct(hour_change)}{log_regression_text} | Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
 
 
