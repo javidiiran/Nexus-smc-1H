@@ -709,7 +709,8 @@ def send_engine2_filter_report() -> None:
         failed = [item for item in rows if (item.get("asset_gate") or {}).get(field) is not True]
         lines.append(f"\n{label}: عبور {len(passed)} | رد {len(failed)}")
         if failed:
-            symbols = [str(item.get("symbol") or "?") for item in failed]
+            from main import format_asset_marker
+            symbols = [format_asset_marker(item) for item in failed]
             lines.append("ردشده‌ها: " + "، ".join(symbols[:30]) +
                          (f" و {len(symbols) - 30} ارز دیگر" if len(symbols) > 30 else ""))
 
@@ -1211,24 +1212,18 @@ def send_signal_archive_report() -> None:
     for event in events:
         direction = str(event.get("direction") or "").strip().lower()
         if direction in ("bullish", "long", "buy"):
-            base_circle = "🟢"
             normalized_direction = "bullish"
         elif direction in ("bearish", "short", "sell"):
-            base_circle = "🔴"
             normalized_direction = "bearish"
         else:
             continue
-        log_regression = event.get("asset_1h_log_regression_midline")
-        candle_position = log_regression.get("candle_position") if isinstance(log_regression, dict) else None
-        opposite_side_of_midline = (
-            (normalized_direction == "bullish" and candle_position == "below")
-            or (normalized_direction == "bearish" and candle_position == "above")
-        )
-        circle = base_circle * 2 if opposite_side_of_midline else base_circle
-        priority_badge = "🟣" if event.get("daily_directional_top_10") is True else ""
         symbol = str(event.get("symbol") or "").strip().upper()
         if not symbol:
             continue
+        from main import format_asset_marker
+        marker = format_asset_marker({
+            **event, "symbol": symbol, "direction": normalized_direction,
+        })
         signal_price = event.get("signal_price")
         if signal_price is None:
             signal_price = event.get("live_price")
@@ -1269,7 +1264,7 @@ def send_signal_archive_report() -> None:
         setup_sl = price_text(event.get("setup_stop_loss_6h"))
         setup_tp = price_text(event.get("setup_take_profit_24h"))
         lines.append(
-            f"{circle}{priority_badge} {symbol} | صدور: {price_text(signal_price)}"
+            f"{marker} | صدور: {price_text(signal_price)}"
             f" | SL: {setup_sl} | TP: {setup_tp}"
             f" | ۱ساعت: {price_text(event.get('price_after_1h'))}"
             f" | ۶ساعت: {price_text(event.get('price_after_6h'))}"
@@ -1283,9 +1278,11 @@ def send_signal_archive_report() -> None:
         latest = events[-1]
         latest_touch = str(latest.get("setup_first_touch") or "").lower()
         latest_status = "🟩 TP؛ اولین برخورد تأییدشده" if latest_touch == "tp" else "🟥 SL؛ اولین برخورد تأییدشده" if latest_touch == "sl" else "🟩 TP؛ سابقه قبل از پایش نامشخص" if latest_touch == "tp_after_history_gap" else "🟥 SL؛ سابقه قبل از پایش نامشخص" if latest_touch == "sl_after_history_gap" else "⚠️ مبهم" if latest_touch == "ambiguous_same_1m_candle" else "⏳ پایش با سابقه ناقص" if latest.get("setup_tracking_history_gap") else "⏳ باز"
+        from main import format_asset_marker
+        latest_marker = format_asset_marker(latest)
         lines.extend([
             "", "آخرین سیگنال ذخیره‌شده:",
-            f"{str(latest.get('symbol') or '').upper()} | SL: {price_text(latest.get('setup_stop_loss_6h'))} | TP: {price_text(latest.get('setup_take_profit_24h'))} | نتیجه اولین برخورد: {latest_status}",
+            f"{latest_marker} | SL: {price_text(latest.get('setup_stop_loss_6h'))} | TP: {price_text(latest.get('setup_take_profit_24h'))} | نتیجه اولین برخورد: {latest_status}",
         ])
     send_report("\n".join(lines))
 
