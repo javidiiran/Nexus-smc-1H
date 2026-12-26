@@ -2597,6 +2597,22 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(save.call_args.args[0], runner.ENGINE2_SIGNAL_ARCHIVE_PATH)
         self.assertEqual(save.call_args.args[1]["events"][0], event)
 
+    def test_automatic_signal_message_uses_double_and_purple_direction_markers(self):
+        buy_message = _signal_message({
+            "symbol": "PF_BUYUSD", "direction": "bullish",
+            "asset_1h_log_regression_midline": {"candle_position": "below"},
+            "daily_directional_top_10": True,
+            "signal_at": datetime.now(timezone.utc).isoformat(),
+        })
+        sell_message = _signal_message({
+            "symbol": "PF_SELLUSD", "direction": "bearish",
+            "asset_1h_log_regression_midline": {"candle_position": "above"},
+            "daily_directional_top_10": True,
+            "signal_at": datetime.now(timezone.utc).isoformat(),
+        })
+        self.assertIn("🟢🟢🟣 PF_BUYUSD", buy_message)
+        self.assertIn("🔴🔴🟣 PF_SELLUSD", sell_message)
+
     def test_signal_report_formats_asset_and_btc_hourly_rsi(self):
         from nexus.independent_runner import _signal_message
         message = _signal_message({
