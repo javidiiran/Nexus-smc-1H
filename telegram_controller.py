@@ -1211,11 +1211,21 @@ def send_signal_archive_report() -> None:
     for event in events:
         direction = str(event.get("direction") or "").strip().lower()
         if direction in ("bullish", "long", "buy"):
-            circle = "🟢"
+            base_circle = "🟢"
+            normalized_direction = "bullish"
         elif direction in ("bearish", "short", "sell"):
-            circle = "🔴"
+            base_circle = "🔴"
+            normalized_direction = "bearish"
         else:
             continue
+        log_regression = event.get("asset_1h_log_regression_midline")
+        candle_position = log_regression.get("candle_position") if isinstance(log_regression, dict) else None
+        opposite_side_of_midline = (
+            (normalized_direction == "bullish" and candle_position == "below")
+            or (normalized_direction == "bearish" and candle_position == "above")
+        )
+        circle = base_circle * 2 if opposite_side_of_midline else base_circle
+        priority_badge = "🟣" if event.get("daily_directional_top_10") is True else ""
         symbol = str(event.get("symbol") or "").strip().upper()
         if not symbol:
             continue
@@ -1259,7 +1269,7 @@ def send_signal_archive_report() -> None:
         setup_sl = price_text(event.get("setup_stop_loss_6h"))
         setup_tp = price_text(event.get("setup_take_profit_24h"))
         lines.append(
-            f"{circle} {symbol} | صدور: {price_text(signal_price)}"
+            f"{circle}{priority_badge} {symbol} | صدور: {price_text(signal_price)}"
             f" | SL: {setup_sl} | TP: {setup_tp}"
             f" | ۱ساعت: {price_text(event.get('price_after_1h'))}"
             f" | ۶ساعت: {price_text(event.get('price_after_6h'))}"
