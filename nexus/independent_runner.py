@@ -2232,7 +2232,11 @@ def _update_signal_archive_first_touch(
             stop = float(event["setup_stop_loss_6h"])
             target = float(event["setup_take_profit_24h"])
             for stamp, close_ms, high, low in parsed:
-                if close_ms <= lower_bound:
+                # The signal can be issued in the middle of a 1m candle. Its
+                # OHLC range includes trades from before issuance, so it cannot
+                # establish the first post-signal SL/TP touch. On the first
+                # historical scan, only candles opened at/after signal time count.
+                if (stamp < lower_bound if first_scan else close_ms <= lower_bound):
                     continue
                 sl_hit = low <= stop if side == "bullish" else high >= stop
                 tp_hit = high >= target if side == "bullish" else low <= target
