@@ -712,6 +712,7 @@ class TelegramControllerTests(unittest.TestCase):
              "price_after_6h": 106 + i, "price_after_12h": 112 + i,
              "price_after_24h": 124 + i, "live_price": 100 + i,
              "entry_price": 99 + i, "stop_loss": 95 + i,
+             "setup_stop_loss_6h": 95 + i, "setup_take_profit_24h": 110 + i,
              "entry_zone": None,
              "planned_entry": 99 + i,
              "planned_entry_zone": {"low": 98.9 + i, "high": 99.1 + i},
@@ -728,6 +729,12 @@ class TelegramControllerTests(unittest.TestCase):
         events[1]["price_after_24h"] = 90
         events[2]["direction"] = "bearish"
         events[2]["price_after_24h"] = 110
+        events[0]["setup_first_touch"] = "tp"
+        events[1]["setup_first_touch"] = "sl"
+        events[2]["setup_first_touch"] = "ambiguous_same_1m_candle"
+        events[3]["setup_first_touch"] = "tp_after_history_gap"
+        events[4]["setup_first_touch"] = "sl_after_history_gap"
+        events[5]["setup_tracking_history_gap"] = True
         events[0].pop("volume_participation_15m_confirmed")
         events[0]["15m_trigger"] = {"checks": {"volume_participation": True}}
         github_get.return_value = {"content": base64.b64encode(
@@ -743,6 +750,12 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("۱۲ساعت: 112", report)
         self.assertIn("۲۴ساعت: 🟩 124 (+24.00%)", report)
         self.assertIn("۲۴ساعت: 🟩 90 (-10.89%)", report)
+        self.assertIn("اولین برخورد: 🟩 TP (حد سود زودتر لمس شد)", report)
+        self.assertIn("اولین برخورد: 🟥 SL (حد ضرر زودتر لمس شد)", report)
+        self.assertIn("اولین برخورد: ⚠️ هر دو حد در یک کندل یک‌دقیقه‌ای؛ ترتیب دقیق نامشخص", report)
+        self.assertIn("اولین برخورد: 🟩 TP لمس شد؛ ترتیب قبل از شروع پایش نامشخص", report)
+        self.assertIn("اولین برخورد: 🟥 SL لمس شد؛ ترتیب قبل از شروع پایش نامشخص", report)
+        self.assertIn("اولین برخورد: ⏳ در حال پایش؛ سابقه پیش از شروع این قابلیت کامل نیست", report)
         self.assertIn("۲۴ساعت: 🟥 110 (+7.84%)", report)
         self.assertNotIn("تعداد سیگنال", report)
         self.assertNotIn("محدوده مرجع", report)
