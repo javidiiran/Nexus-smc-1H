@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "172413471539-353a5a260ed9",
+  "sent_at": "2026-12-26T17:24:13.471524+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_XBTUSD",
+  "telegram_message_id": 2612,
+  "telegram_date": 1798305853,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/26/172413471539-353a5a260ed9.image.PF_XBTUSD.png"
+}
