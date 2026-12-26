@@ -55,8 +55,7 @@ class SignalSetupTests(unittest.TestCase):
             "setup_take_profit_24h": 110.0,
         }
         client = FakeClient({"1m": candles})
-        with patch("nexus.independent_runner.utc_now", return_value=now), \
-             patch("nexus.independent_runner.save_json") as save:
+        with patch("nexus.independent_runner.utc_now", return_value=now), patch("nexus.independent_runner.save_json"):
             changed = _update_signal_archive_first_touch(
                 [event], client, "token", "owner/repo",
             )
