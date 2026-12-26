@@ -2053,7 +2053,10 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
             save_json(
                 "data/telegram_menu_state.json",
                 {"chat_id": chat_id, "message_id": telegram_result["message_id"],
-                 "asset_buttons": [row[0] for row in rows],
+                 "asset_buttons": [
+                     row[0] for row in rows
+                     if row and str(row[0].get("callback_data") or "").startswith("asset_detail|")
+                 ],
                  "updated_at": utc_now().isoformat()},
                 os.environ.get("GITHUB_TOKEN", ""),
                 os.environ.get("GITHUB_REPOSITORY", ""),
