@@ -65,9 +65,16 @@ def format_asset_summary(
 ) -> str:
     """Canonical row: direction, markers, symbol, score, fatigue, daily/hourly change and six TR-ALL dots."""
     direction = item.get("direction")
-    circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
-    # Purple marker is informational only: top 10 by positive 24h return across the market.
-    priority_badges = "🟣" if item.get("daily_gainer_top_10") is True else ""
+    base_circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+    log_regression = item.get("asset_1h_log_regression_midline")
+    candle_position = log_regression.get("candle_position") if isinstance(log_regression, dict) else None
+    opposite_side_of_midline = (
+        (direction == "bullish" and candle_position == "below")
+        or (direction == "bearish" and candle_position == "above")
+    )
+    circle = base_circle * 2 if opposite_side_of_midline else base_circle
+    # Purple is reserved for the top 10 daily movers in the signal direction.
+    priority_badges = "🟣" if item.get("daily_directional_top_10") is True else ""
     symbol = item.get("symbol", "نامشخص")
     hourly = item.get("hourly") or {}
     daily = item.get("daily") or {}
