@@ -34,6 +34,28 @@ def _number(value: Any) -> float | None:
     return result if result == result and abs(result) != float("inf") else None
 
 
+def _daily_directional_top_10_symbols(
+    assets: dict[str, Any], direction: str, limit: int = 10,
+) -> set[str]:
+    """Return top daily movers only in the permitted direction: gainers for BUY, decliners for SELL."""
+    if direction not in ("bullish", "bearish") or limit <= 0:
+        return set()
+    ranked: list[tuple[float, str]] = []
+    for key, raw_asset in (assets or {}).items():
+        asset = raw_asset if isinstance(raw_asset, dict) else {}
+        symbol = str(asset.get("symbol") or key).strip().upper()
+        daily = asset.get("daily_trend") or {}
+        change = _number(daily.get("return_24h_pct"))
+        if not symbol or change is None:
+            continue
+        if direction == "bullish" and change > 0:
+            ranked.append((change, symbol))
+        elif direction == "bearish" and change < 0:
+            ranked.append((change, symbol))
+    ranked.sort(key=lambda row: (row[0], row[1]), reverse=(direction == "bullish"))
+    return {symbol for _, symbol in ranked[:limit]}
+
+
 def _daily_trend_is_healthy(asset: dict[str, Any], direction: str) -> bool:
     """Require the daily main trend to be healthy and aligned with BTC permission."""
     daily = asset.get("daily_trend") or {}
@@ -1368,6 +1390,7 @@ class TrendIntelligenceEngine:
         gate_active = bool(gate.get("active"))
         evaluations: list[dict[str, Any]] = []
         eligible: list[dict[str, Any]] = []
+        daily_directional_top_10 = _daily_directional_top_10_symbols(assets, direction)
 
         for key, raw_asset in assets.items():
             asset = raw_asset if isinstance(raw_asset, dict) else {}
@@ -1543,6 +1566,7 @@ class TrendIntelligenceEngine:
                     "passed": is_eligible,
                 },
                 "daily_return_24h_pct": daily,
+                "daily_directional_top_10": symbol in daily_directional_top_10,
                 "last_price": price,
                 "quote_volume_24h": _number((asset.get("derivatives") or {}).get("quote_volume_24h")),
                 "technical_rating": technical_rating,
