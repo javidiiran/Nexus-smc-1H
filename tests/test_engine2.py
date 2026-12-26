@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _hourly_continuation_structure, _continuation_opportunity_score, _directional_adx_er_priority, _classify_level_position)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _hourly_continuation_structure, _continuation_opportunity_score, _directional_adx_er_priority, _classify_level_position, _daily_directional_top_10_symbols)
 
 
 def hourly_candles(direction="bullish"):
@@ -161,6 +161,40 @@ def valid_zone(direction="bullish"):
         "level_position": {"eligible": True, "state": "inside_box"},
         "price_position": "inside_box",
     }
+
+
+class DirectionalDailyTopTenTests(unittest.TestCase):
+    def test_buy_marks_only_ten_largest_positive_daily_movers(self):
+        assets = {
+            f"PF_COIN{i}USD": {"daily_trend": {"return_24h_pct": float(20-i)}}
+            for i in range(15)
+        }
+        assets["PF_NEGUSD"] = {"daily_trend": {"return_24h_pct": -30.0}}
+        marked = _daily_directional_top_10_symbols(assets, "bullish")
+        self.assertEqual(len(marked), 10)
+        self.assertIn("PF_COIN0USD", marked)
+        self.assertIn("PF_COIN9USD", marked)
+        self.assertNotIn("PF_COIN10USD", marked)
+        self.assertNotIn("PF_NEGUSD", marked)
+
+    def test_sell_marks_only_ten_largest_negative_daily_movers(self):
+        assets = {
+            f"PF_COIN{i}USD": {"daily_trend": {"return_24h_pct": float(-i-1)}}
+            for i in range(15)
+        }
+        assets["PF_POSUSD"] = {"daily_trend": {"return_24h_pct": 30.0}}
+        marked = _daily_directional_top_10_symbols(assets, "bearish")
+        self.assertEqual(len(marked), 10)
+        self.assertIn("PF_COIN14USD", marked)
+        self.assertIn("PF_COIN5USD", marked)
+        self.assertNotIn("PF_COIN4USD", marked)
+        self.assertNotIn("PF_POSUSD", marked)
+
+    def test_missing_direction_or_daily_return_does_not_get_marked(self):
+        self.assertEqual(_daily_directional_top_10_symbols({}, "unknown"), set())
+        self.assertEqual(_daily_directional_top_10_symbols(
+            {"PF_MISSING": {"daily_trend": {}}}, "bullish"
+        ), set())
 
 
 class HourlySupportResistanceBoxTests(unittest.TestCase):
