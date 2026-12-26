@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "172408719152-e3f038668341",
+  "sent_at": "2026-12-26T17:24:08.719132+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "📊 جزئیات PF_XBTUSD\nاین نماد در گزارش بازار است؛ هنوز برنامهٔ ورود معاملاتی برای آن تعریف نشده است.",
+  "caption": "",
+  "telegram_message_id": 2611,
+  "telegram_date": 1798305847,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}
