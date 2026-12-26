@@ -4,16 +4,16 @@ from main import build_entry_report, build_market_context_header, build_market_s
 
 
 class ReportingRegressionTests(unittest.TestCase):
-    def test_daily_gainer_top10_uses_purple_dot_next_to_direction_only(self):
+    def test_directional_daily_top10_uses_purple_dot_only_when_aligned(self):
         marked = format_asset_summary({
             "symbol": "PF_TESTUSD", "direction": "bearish",
-            "daily_gainer_top_10": True, "daily_return_24h_pct": 12.0,
+            "daily_directional_top_10": True, "daily_return_24h_pct": -12.0,
             "hourly": {"return_1h_pct": -0.5},
             "technical_rating": {"ratings": {}},
         })
         unmarked = format_asset_summary({
             "symbol": "PF_OTHERUSD", "direction": "bullish",
-            "daily_gainer_top_10": False, "daily_return_24h_pct": 1.0,
+            "daily_directional_top_10": False, "daily_return_24h_pct": 1.0,
             "hourly": {"return_1h_pct": 0.5},
             "technical_rating": {"ratings": {}},
         })
