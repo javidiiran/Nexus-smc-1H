@@ -139,11 +139,22 @@ def _refresh_telegram_market_window_button(
         chat_id = (menu_state or {}).get("chat_id") if isinstance(menu_state, dict) else None
         if not message_id or not chat_id:
             return
+        # Older menu-state records did not retain asset buttons. Do not edit
+        # an unknown keyboard: replacing it would silently erase its controls.
+        if "asset_buttons" not in (menu_state or {}):
+            return
+        preserved_asset_buttons = [
+            [button] for button in (menu_state.get("asset_buttons") or [])
+            if isinstance(button, dict)
+            and str(button.get("callback_data") or "").startswith("asset_detail|")
+        ]
+        refreshed_keyboard = _telegram_inline_keyboard(engine2_document)
         response = requests.post(
             f"{API}/bot{telegram_token}/editMessageReplyMarkup",
             json={
                 "chat_id": chat_id, "message_id": message_id,
-                "reply_markup": _telegram_inline_keyboard(engine2_document),
+                "reply_markup": {"inline_keyboard": preserved_asset_buttons
+                                 + refreshed_keyboard.get("inline_keyboard", [])},
             },
             timeout=30,
         )
@@ -682,6 +693,7 @@ def send_telegram(text: str, include_menu: bool = True) -> bool:
             save_json(
                 "data/telegram_menu_state.json",
                 {"chat_id": chat_id, "message_id": telegram_result["message_id"],
+                 "asset_buttons": [],
                  "updated_at": utc_now().isoformat()},
                 os.environ.get("GITHUB_TOKEN", ""),
                 os.environ.get("GITHUB_REPOSITORY", ""),
@@ -2041,10 +2053,11 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
             save_json(
                 "data/telegram_menu_state.json",
                 {"chat_id": chat_id, "message_id": telegram_result["message_id"],
+                 "asset_buttons": [row[0] for row in rows],
                  "updated_at": utc_now().isoformat()},
                 os.environ.get("GITHUB_TOKEN", ""),
                 os.environ.get("GITHUB_REPOSITORY", ""),
-                "Remember latest NEXUS signal asset-button message",
+                "Remember latest NEXUS signal asset-button message and controls",
             )
         except Exception as exc:
             print(f"Could not persist signal asset-button message id: {type(exc).__name__}: {exc}", flush=True)
