@@ -1,1 +1,1 @@
-{"chat_id":"5910093286","message_id":2613,"asset_buttons":[],"updated_at":"2026-12-26T17:24:17.045792+00:00"}
+{"chat_id":"5910093286","message_id":2614,"asset_buttons":[{"text":"📈 ارز | PF_XBTUSD","callback_data":"asset_detail|PF_XBTUSD"},{"text":"📈 ارز | PF_XAUTUSD","callback_data":"asset_detail|PF_XAUTUSD"},{"text":"📈 ارز | PF_RIVERUSD","callback_data":"asset_detail|PF_RIVERUSD"}],"updated_at":"2026-12-26T17:24:42.173076+00:00"}
