@@ -2254,8 +2254,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         post.return_value.raise_for_status.return_value = None
         post.return_value.json.return_value = {"ok": True, "result": {"message_id": 321}}
         with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}), \
-             patch("nexus.independent_runner.archive_telegram_delivery"):
+             patch("nexus.independent_runner.archive_telegram_delivery"), \
+             patch("nexus.independent_runner.save_json") as save_state:
             self.assertTrue(_send_signal_chart_images(event))
+        # Signal-message keyboards are self-contained in Telegram and must
+        # never replace the menu/report message ID used by Engine 2 refresh.
+        save_state.assert_not_called()
         fetch_charts.assert_not_called()
         self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
         self.assertEqual(post.call_count, 1)
