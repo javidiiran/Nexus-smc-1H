@@ -2048,22 +2048,11 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         source="independent_runner_signal_asset_buttons",
     )
     event["chart_delivered_symbols"] = symbols
-    if telegram_result.get("message_id"):
-        try:
-            save_json(
-                "data/telegram_menu_state.json",
-                {"chat_id": chat_id, "message_id": telegram_result["message_id"],
-                 "asset_buttons": [
-                     row[0] for row in rows
-                     if row and str(row[0].get("callback_data") or "").startswith("asset_detail|")
-                 ],
-                 "updated_at": utc_now().isoformat()},
-                os.environ.get("GITHUB_TOKEN", ""),
-                os.environ.get("GITHUB_REPOSITORY", ""),
-                "Remember latest NEXUS signal asset-button message and controls",
-            )
-        except Exception as exc:
-            print(f"Could not persist signal asset-button message id: {type(exc).__name__}: {exc}", flush=True)
+    # This signal message owns its inline keyboard in Telegram. Do not write its
+    # message_id into telegram_menu_state.json: that state belongs exclusively
+    # to the latest report/menu message that Engine 2 refreshes. Keeping the
+    # two message lifecycles separate prevents later refreshes from targeting
+    # this signal message or replacing its asset buttons.
     return True
 
 
