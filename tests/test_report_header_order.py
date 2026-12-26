@@ -5,6 +5,7 @@ from main import (
     build_entry_report,
     build_market_state_change_report,
     build_telegram_report,
+    format_asset_summary,
 )
 
 
@@ -37,6 +38,32 @@ class ReportHeaderOrderTests(unittest.TestCase):
         self.assertIn("روند روزانه BTC: نزولی | مرحله: میانهٔ روند", lines[1])
         self.assertIn("روند چهارساعته BTC: صعودی | مرحله: میانهٔ روند", lines[2])
         self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: ابتدای روند", lines[3])
+
+    def test_asset_rows_double_direction_circle_only_on_wrong_side_of_logreg(self):
+        buy_below = format_asset_summary({
+            "symbol": "PF_BUYUSD", "direction": "bullish",
+            "asset_1h_log_regression_midline": {"candle_position": "below"},
+        })
+        buy_above = format_asset_summary({
+            "symbol": "PF_BUYUSD", "direction": "bullish",
+            "asset_1h_log_regression_midline": {"candle_position": "above"},
+        })
+        sell_above = format_asset_summary({
+            "symbol": "PF_SELLUSD", "direction": "bearish",
+            "asset_1h_log_regression_midline": {"candle_position": "above"},
+            "daily_directional_top_10": True,
+        })
+        sell_below = format_asset_summary({
+            "symbol": "PF_SELLUSD", "direction": "bearish",
+            "asset_1h_log_regression_midline": {"candle_position": "below"},
+            "daily_directional_top_10": False,
+        })
+        self.assertIn("🟢🟢 PF_BUYUSD", buy_below)
+        self.assertIn("🟢 PF_BUYUSD", buy_above)
+        self.assertNotIn("🟢🟢 PF_BUYUSD", buy_above)
+        self.assertIn("🔴🔴🟣 PF_SELLUSD", sell_above)
+        self.assertIn("🔴 PF_SELLUSD", sell_below)
+        self.assertNotIn("🟣", sell_below)
 
     def test_all_report_types_start_with_permission_then_btc_trends(self):
         reports = [
