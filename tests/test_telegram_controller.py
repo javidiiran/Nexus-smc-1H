@@ -729,6 +729,14 @@ class TelegramControllerTests(unittest.TestCase):
         events[1]["price_after_24h"] = 90
         events[2]["direction"] = "bearish"
         events[2]["price_after_24h"] = 110
+        events[6]["asset_1h_log_regression_midline"] = {"candle_position": "below"}
+        events[6]["daily_directional_top_10"] = True
+        events[7]["direction"] = "bearish"
+        events[7]["asset_1h_log_regression_midline"] = {"candle_position": "above"}
+        events[7]["daily_directional_top_10"] = True
+        events[8]["direction"] = "bearish"
+        events[8]["asset_1h_log_regression_midline"] = {"candle_position": "below"}
+        events[8]["daily_directional_top_10"] = False
         events[0]["setup_first_touch"] = "tp"
         events[1]["setup_first_touch"] = "sl"
         events[2]["setup_first_touch"] = "ambiguous_same_1m_candle"
@@ -745,6 +753,10 @@ class TelegramControllerTests(unittest.TestCase):
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
         self.assertIn("🟢 PF_SIGNAL0USD | صدور: 100", report)
+        self.assertIn("🟢🟢🟣 PF_SIGNAL6USD | صدور: 106", report)
+        self.assertIn("🔴🔴🟣 PF_SIGNAL7USD | صدور: 107", report)
+        self.assertIn("🔴 PF_SIGNAL8USD | صدور: 108", report)
+        self.assertNotIn("🟣 PF_SIGNAL8USD", report)
         self.assertIn("۱ساعت: 101", report)
         self.assertIn("۶ساعت: 106", report)
         self.assertIn("۱۲ساعت: 112", report)
