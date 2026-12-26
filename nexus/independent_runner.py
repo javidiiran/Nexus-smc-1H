@@ -1870,6 +1870,8 @@ def _signal_message(event: dict[str, Any]) -> str:
         "hourly_fatigue_guard": event.get("hourly_fatigue_guard") or {},
         "hourly": event.get("hourly") or {},
         "daily_return_24h_pct": event.get("daily_return_24h_pct"),
+        "asset_1h_log_regression_midline": event.get("asset_1h_log_regression_midline"),
+        "daily_directional_top_10": event.get("daily_directional_top_10") is True,
     }
     from main import format_asset_summary
     risk_reward = event.get("risk_reward") or {}
@@ -2292,6 +2294,7 @@ def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
         "btc_direction_current", "btc_gate", "btc_final_check",
         "source_engine1_generated_at", "source_engine2_generated_at",
         "technical_rating", "hourly", "daily_return_24h_pct",
+        "asset_1h_log_regression_midline", "daily_directional_top_10",
         "signal_at_tehran", "delivery_status", "chart_delivered_symbols",
     )
     record = {
@@ -3320,6 +3323,8 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
             "technical_rating": candidate.get("technical_rating") or {},
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
+            "asset_1h_log_regression_midline": candidate.get("asset_1h_log_regression_midline"),
+            "daily_directional_top_10": candidate.get("daily_directional_top_10") is True,
             "hourly_fatigue_guard": plan.get("hourly_fatigue_guard") or {},
             "asset_live_final_gate": asset_live_gate,
             "signal_at": signal_issued_at.isoformat(),
