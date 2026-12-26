@@ -66,5 +66,38 @@ class SignalSetupTests(unittest.TestCase):
         save.assert_called_once()
 
 
+    def test_first_touch_ignores_the_partial_minute_candle_before_signal_issuance(self):
+        now = datetime(2026, 1, 1, 12, 3, tzinfo=timezone.utc)
+        signal = now - timedelta(minutes=2, seconds=30)
+        candles = [
+            # This candle opened before the signal. Its range may include a
+            # pre-signal touch and must not determine the post-signal outcome.
+            {"time": int((now - timedelta(minutes=3)).timestamp()), "high": 112, "low": 90},
+            {"time": int((now - timedelta(minutes=2)).timestamp()), "high": 108, "low": 96},
+            {"time": int((now - timedelta(minutes=1)).timestamp()), "high": 111, "low": 96},
+        ]
+        event = {
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "signal_at": signal.isoformat(), "setup_stop_loss_6h": 95.0,
+            "setup_take_profit_24h": 110.0,
+        }
+        client = FakeClient({"1m": candles})
+        with patch("nexus.independent_runner.utc_now", return_value=now), \\
+             patch("nexus.independent_runner.save_json"):
+            changed = _update_signal_archive_first_touch(
+                [event], client, "token", "owner/repo",
+            )
+        self.assertTrue(changed)
+        self.assertEqual(event["setup_first_touch"], "tp")
+        self.assertEqual(
+            event["setup_first_touch_at"],
+            (now).isoformat(),
+        )
+        self.assertEqual(
+            event["setup_first_touch_candle"]["open_time"],
+            (now - timedelta(minutes=1)).isoformat(),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
