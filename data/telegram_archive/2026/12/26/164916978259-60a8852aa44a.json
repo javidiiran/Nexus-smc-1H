@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "164916978259-60a8852aa44a",
+  "sent_at": "2026-12-26T16:49:16.978243+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_MORPHOUSD",
+  "telegram_message_id": 2602,
+  "telegram_date": 1798303756,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/26/164916978259-60a8852aa44a.image.PF_MORPHOUSD.png"
+}
