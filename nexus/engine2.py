@@ -2,7 +2,7 @@
 
 Asset admission requires a healthy directional daily trend, a completed 1H
 pullback/base with an initial return toward the main trend, direction-aligned
-1H RSI and non-exhausted 1H fatigue. ADX/ER on 1D receive extra ranking weight.
+1H RSI and non-exhausted 1H fatigue. Hourly ADX, hourly ER and 24h price position receive equal ranking weight.
 At most 10 candidates are monitored for 60 minutes using the original
 5M entry trigger; every selected candidate has a 60-minute signal-search window.
 """
@@ -1134,6 +1134,48 @@ def _directional_adx_er_priority(asset: dict[str, Any], direction: str) -> dict[
     }
 
 
+
+def _directional_24h_price_position(
+    candles: list[dict[str, Any]], price: float | None, direction: str,
+) -> dict[str, Any]:
+    """Score current price location in the prior 24 closed 1H bars.
+
+    BUY favors the 24h low; SELL favors the 24h high. The normalized score
+    is 1 at the preferred extreme and 0 at the opposite extreme.
+    """
+    result = {
+        "score": None, "score_0_100": None, "price": price,
+        "low_24h": None, "high_24h": None, "position": None,
+        "direction": direction, "candle_count": 0,
+        "timeframe": "1h", "lookback_closed_candles": 24,
+        "reason": "insufficient_24h_closed_1h_candles",
+    }
+    if direction not in ("bullish", "bearish") or price is None or price <= 0:
+        return {**result, "reason": "invalid_price_or_direction"}
+    recent = candles[-24:]
+    if len(recent) != 24:
+        return result
+    highs = [_number(row.get("high")) for row in recent]
+    lows = [_number(row.get("low")) for row in recent]
+    if any(value is None for value in highs + lows):
+        return {**result, "candle_count": len(recent), "reason": "invalid_24h_closed_1h_candles"}
+    low_24h, high_24h = min(lows), max(highs)
+    width = high_24h - low_24h
+    if width <= 0:
+        return {
+            **result, "low_24h": low_24h, "high_24h": high_24h,
+            "candle_count": len(recent), "reason": "zero_24h_price_range",
+        }
+    position = _clamp((price - low_24h) / width)
+    score = 1.0 - position if direction == "bullish" else position
+    return {
+        "score": round(score, 6), "score_0_100": round(score * 100.0, 3),
+        "price": price, "low_24h": low_24h, "high_24h": high_24h,
+        "position": round(position, 6), "direction": direction,
+        "candle_count": len(recent), "timeframe": "1h",
+        "lookback_closed_candles": 24, "reason": None,
+    }
+
 def _historical_hourly_range_pct(asset: dict[str, Any], lookback: int = 168) -> float | None:
     """Median hourly true-range percentage over closed 1H candles."""
     candles = _hourly_candles(asset)[-lookback:]
@@ -1216,7 +1258,7 @@ def _continuation_opportunity_score(
     asset: dict[str, Any], direction: str, zone: dict[str, Any],
     max_quote_volume: float, universe_median_range_pct: float | None,
 ) -> dict[str, Any]:
-    """Rank qualified candidates by healthy-trend strength and remaining continuation opportunity.
+    """Rank qualified candidates by healthy-trend strength, equal-weight 1H ADX/ER and 24h price position, plus remaining continuation opportunity.
 
     This is an uncalibrated ranking score, not a forecast or a probability.
     """
@@ -1268,26 +1310,16 @@ def _continuation_opportunity_score(
     target_space_score = 0.0
     risk_reward_score = 0.0
     unused_move_score = 0.0
+    price_24h_position = _directional_24h_price_position(candles, price, direction)
+    price_24h_position_score = (
+        15.0 * _clamp(price_24h_position["score"])
+        if price_24h_position.get("score") is not None else 0.0
+    )
     if room_pct is not None and hourly_range_pct and hourly_range_pct > 0:
         target_space_score = 10.0 * _clamp(room_pct / max(hourly_range_pct * 3.0, 0.25))
     if reward_risk is not None:
         risk_reward_score = 5.0 * _clamp(reward_risk / 3.0)
-    recent = candles[-24:]
-    if price and price > 0 and recent:
-        recent_lows = [_number(row.get("low")) for row in recent]
-        recent_highs = [_number(row.get("high")) for row in recent]
-        valid_lows = [value for value in recent_lows if value is not None]
-        valid_highs = [value for value in recent_highs if value is not None]
-        if valid_lows and valid_highs:
-            low_24h, high_24h = min(valid_lows), max(valid_highs)
-            range_24h_pct = max(0.0, (high_24h - low_24h) / price * 100.0)
-            consumed_move_pct = (
-                max(0.0, (price - low_24h) / price * 100.0)
-                if direction == "bullish" else
-                max(0.0, (high_24h - price) / price * 100.0)
-            )
-            if range_24h_pct > 0:
-                unused_move_score = 5.0 * _clamp(1.0 - consumed_move_pct / range_24h_pct)
+    unused_move_score = price_24h_position_score
 
     range_pct = _historical_hourly_range_pct(asset, 168)
     low_range_penalty = 0.0
@@ -1327,6 +1359,7 @@ def _continuation_opportunity_score(
         "trend_quality_score": round(trend_score, 3),
         "adx_er_priority_score": adx_er_priority.get("score"),
         "adx_er_priority": adx_er_priority,
+        "price_24h_position": price_24h_position,
         "forward_opportunity_score": round(forward_score, 3),
         "historical_low_range_penalty": round(low_range_penalty, 3),
         "historical_hourly_range_pct": round(range_pct, 5) if range_pct is not None else None,
@@ -1341,19 +1374,19 @@ def _continuation_opportunity_score(
         "minimum_potential_reward_risk": 1.0,
         "components": {
             "daily_trend_base": round(structure, 3),
-            "daily_adx": round(adx_score, 3),
-            "daily_efficiency_ratio": round(er_score, 3),
+            "hourly_adx": round(adx_score, 3),
+            "hourly_efficiency_ratio": round(er_score, 3),
             "slope_acceleration": round(slope_score, 3),
             "volume_pressure_cmf": round(cmf_score, 3),
             "daily_directional_momentum": round(daily_momentum_score, 3),
             "macd_pre_cross": round(macd_score, 3),
             "structural_room": round(target_space_score, 3),
-            "unused_directional_move": round(unused_move_score, 3),
+            "price_24h_position": round(price_24h_position_score, 3),
             "potential_reward_risk": round(risk_reward_score, 3),
             "liquidity": round(liquidity_score, 3),
             "turn_confirmation": round(reversal_score, 3),
         },
-        "selection_priority": "weighted_hourly_adx_er_then_1h_continuation_opportunity_score",
+        "selection_priority": "equal_weight_1h_adx_er_24h_price_position_then_continuation_opportunity_score",
     }
 
 
