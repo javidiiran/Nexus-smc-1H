@@ -2818,6 +2818,35 @@ class Engine2LiveWindowGuardTests(unittest.TestCase):
 
 
 class Engine2MarketWindowPublicationTests(unittest.TestCase):
+    @patch.object(runner.requests, "post")
+    @patch.object(runner, "load_json")
+    def test_live_market_window_refresh_edits_existing_menu_and_retries_transient_error(self, load, post):
+        load.return_value = ({
+            "chat_id": "12345", "message_id": 987,
+            "asset_buttons": [{"text": "📈 ارز | PF_TESTUSD",
+                               "callback_data": "asset_detail|PF_TESTUSD"}],
+        }, "state-sha")
+        unavailable = Mock(status_code=503, ok=False, text="temporary unavailable")
+        success = Mock(status_code=200, ok=True, text="", json=Mock(return_value={"ok": True, "result": True}))
+        post.side_effect = [unavailable, success]
+        snapshot = {
+            "schema_version": "nexus.engine2.candidates.v3",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "source_engine1_fresh": True,
+            "btc_gate": {"active": True, "direction": "bullish"},
+        }
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "test-token"}), \\
+             patch.object(runner.time, "sleep"):
+            runner._refresh_telegram_market_window_button(snapshot, "github-token", "owner/repo")
+        self.assertEqual(post.call_count, 2)
+        self.assertTrue(post.call_args.args[0].endswith("/editMessageReplyMarkup"))
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["chat_id"], "12345")
+        self.assertEqual(payload["message_id"], 987)
+        rows = payload["reply_markup"]["inline_keyboard"]
+        self.assertEqual(rows[0][0]["callback_data"], "asset_detail|PF_TESTUSD")
+        self.assertIn("🟢 پنجره باز | BUY مجاز", rows[-1][0]["text"])
+
     def test_closed_btc_gate_clears_retained_candidates_and_refreshes_menu(self):
         context = {"generated_at": datetime.now(timezone.utc).isoformat(), "assets": {}}
         raw_result = {
