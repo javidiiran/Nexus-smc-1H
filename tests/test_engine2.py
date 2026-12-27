@@ -471,7 +471,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             "daily_trend_healthy", "continuation_structure_1h",
             "rsi_1h", "fatigue_1h", "technical_rating_1h",
             "log_regression_midline_1h",
-            "entry_trigger", "daily_adx_er", "passed",
+            "entry_trigger", "hourly_adx_er", "passed",
         })
 
     def test_asset_1h_trend_alignment_is_informational_during_pullback(self):
@@ -699,7 +699,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             self.assertTrue(selected[0]["asset_gate"]["daily_trend_healthy"])
             self.assertEqual(
                 selected[0]["selection_priority"],
-                "healthy_daily_trend_then_1h_pullback_base_continuation_then_weighted_daily_adx_er_and_continuation_score",
+                "healthy_daily_trend_then_1h_pullback_base_continuation_then_equal_weight_hourly_adx_er_24h_price_position_and_continuation_score",
             )
 
     def test_range_or_late_daily_trends_are_mandatory_rejections(self):
