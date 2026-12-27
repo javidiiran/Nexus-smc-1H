@@ -171,20 +171,23 @@ def _log_regression_midline_value(closes: list[float], length: int = 150) -> flo
 def _hourly_log_regression_midline(
     asset: dict[str, Any], direction: str, length: int = 150,
 ) -> dict[str, Any]:
-    """Require the 1H Log Regression Channel midline to slope with market direction.
+    """Require an aligned 1H midline slope and a recent candle on the pullback side.
 
-    The archived indicator fits a linear regression to log(close), then maps
-    the fitted midline back into price space. Compare adjacent rolling midline
-    endpoints so temporary candle pullbacks do not override the channel slope.
+    BUY requires at least one of the last three closed candles below its own
+    rolling Log Regression midline and a rising midline. SELL requires at
+    least one above its own rolling midline and a falling midline.
+    The regression fits log(close) and maps the fitted value to price space.
     """
     candles = _hourly_candles(asset)
     closes = [_number(row.get("close")) for row in candles]
-    if len(closes) < length + 1 or any(value is None or value <= 0 for value in closes):
+    if len(closes) < length + 2 or any(value is None or value <= 0 for value in closes):
         return {
             "status": "unknown", "timeframe": "1h", "length": length,
             "direction": "unknown", "slope": None, "slope_pct": None,
             "previous_midline": None, "current_midline": None,
             "last_closed_candle_close": None, "candle_position": "unknown",
+            "recent_candle_positions": [], "matching_candle_count": 0,
+            "slope_allowed": False, "recent_candle_position_allowed": False,
             "expected_direction": direction if direction in ("bullish", "bearish") else None,
             "allowed": False, "reason": "insufficient_or_invalid_1h_log_regression_data",
         }
@@ -197,6 +200,8 @@ def _hourly_log_regression_midline(
             "direction": "unknown", "slope": None, "slope_pct": None,
             "previous_midline": previous_midline, "current_midline": current_midline,
             "last_closed_candle_close": numeric_closes[-1], "candle_position": "unknown",
+            "recent_candle_positions": [], "matching_candle_count": 0,
+            "slope_allowed": False, "recent_candle_position_allowed": False,
             "expected_direction": direction if direction in ("bullish", "bearish") else None,
             "allowed": False, "reason": "invalid_1h_log_regression_midline",
         }
@@ -206,25 +211,53 @@ def _hourly_log_regression_midline(
         "bullish" if slope > tolerance else
         "bearish" if slope < -tolerance else "neutral"
     )
-    allowed = direction in ("bullish", "bearish") and slope_direction == direction
-    last_closed_candle_close = numeric_closes[-1]
-    position_tolerance = max(abs(last_closed_candle_close), abs(current_midline), 1.0) * 1e-12
-    candle_position = (
-        "above" if last_closed_candle_close > current_midline + position_tolerance else
-        "below" if last_closed_candle_close < current_midline - position_tolerance else "on"
-    )
+    slope_allowed = direction in ("bullish", "bearish") and slope_direction == direction
+
+    recent_positions = []
+    for offset in (-3, -2, -1):
+        end = len(numeric_closes) + offset + 1
+        window = numeric_closes[end-length:end]
+        midline = _log_regression_midline_value(window, length)
+        close = numeric_closes[end-1]
+        if midline is None:
+            position = "unknown"
+        else:
+            pos_tolerance = max(abs(close), abs(midline), 1.0) * 1e-12
+            position = (
+                "above" if close > midline + pos_tolerance else
+                "below" if close < midline - pos_tolerance else "on"
+            )
+        recent_positions.append({
+            "offset": offset, "close": close, "midline": midline,
+            "position": position,
+        })
+    required_position = "below" if direction == "bullish" else "above" if direction == "bearish" else None
+    matching_candle_count = sum(
+        1 for row in recent_positions if row["position"] == required_position
+    ) if required_position else 0
+    recent_candle_position_allowed = matching_candle_count >= 1
+    allowed = bool(slope_allowed and recent_candle_position_allowed)
+    if not slope_allowed:
+        reason = "log_regression_midline_slope_misaligned_or_flat"
+    elif not recent_candle_position_allowed:
+        reason = "no_required_candle_position_in_last_three_closed_1h_candles"
+    else:
+        reason = None
     return {
         "status": "ok", "timeframe": "1h", "length": length,
         "direction": slope_direction, "slope": slope,
         "slope_pct": (slope / previous_midline * 100.0) if previous_midline else None,
         "previous_midline": previous_midline, "current_midline": current_midline,
-        "last_closed_candle_close": last_closed_candle_close,
-        "candle_position": candle_position,
+        "last_closed_candle_close": numeric_closes[-1],
+        "candle_position": recent_positions[-1]["position"],
+        "recent_candle_positions": recent_positions,
+        "required_recent_candle_position": required_position,
+        "matching_candle_count": matching_candle_count,
+        "slope_allowed": bool(slope_allowed),
+        "recent_candle_position_allowed": bool(recent_candle_position_allowed),
         "expected_direction": direction if direction in ("bullish", "bearish") else None,
-        "allowed": bool(allowed),
-        "reason": None if allowed else "log_regression_midline_slope_misaligned_or_flat",
+        "allowed": allowed, "reason": reason,
     }
-
 
 
 def _quarter_hour_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1493,7 +1526,7 @@ class TrendIntelligenceEngine:
                 if not technical_rating_1h_ok:
                     rejection_reasons.append("asset_hourly_technical_rating_misaligned_or_unknown")
                 if not log_regression_midline_ok:
-                    rejection_reasons.append("asset_hourly_log_regression_midline_slope_misaligned_or_unknown")
+                    rejection_reasons.append("asset_hourly_log_regression_midline_slope_or_recent_candle_position_misaligned_or_unknown")
             symbol = str(asset.get("symbol") or key).upper()
             daily = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
             momentum = ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct") or {}

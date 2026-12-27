@@ -560,12 +560,24 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                     "high": close * 1.001, "low": close * 0.999,
                     "close": close, "volume": 1000.0,
                 })
+            if multiplier > 0:
+                rows[-2]["close"] *= 0.97
+                rows[-2]["high"] = max(rows[-2]["open"], rows[-2]["close"]) * 1.001
+                rows[-2]["low"] = min(rows[-2]["open"], rows[-2]["close"]) * 0.999
+            elif multiplier < 0:
+                rows[-2]["close"] *= 1.03
+                rows[-2]["high"] = max(rows[-2]["open"], rows[-2]["close"]) * 1.001
+                rows[-2]["low"] = min(rows[-2]["open"], rows[-2]["close"]) * 0.999
             return rows
 
         bullish = _hourly_log_regression_midline({"discovery_1h_candles": candles_for(1)}, "bullish")
         bearish = _hourly_log_regression_midline({"discovery_1h_candles": candles_for(-1)}, "bearish")
         flat = _hourly_log_regression_midline({"discovery_1h_candles": candles_for(0)}, "bullish")
         missing = _hourly_log_regression_midline({"discovery_1h_candles": []}, "bullish")
+        self.assertTrue(bullish["slope_allowed"], bullish)
+        self.assertTrue(bearish["slope_allowed"], bearish)
+        self.assertTrue(bullish["recent_candle_position_allowed"], bullish)
+        self.assertTrue(bearish["recent_candle_position_allowed"], bearish)
         self.assertTrue(bullish["allowed"], bullish)
         self.assertTrue(bearish["allowed"], bearish)
         self.assertEqual(flat["direction"], "neutral")
@@ -589,7 +601,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         evaluation = result["all_asset_evaluations"][0]
         self.assertFalse(evaluation["asset_gate"]["log_regression_midline_1h"])
         self.assertIn(
-            "asset_hourly_log_regression_midline_slope_misaligned_or_unknown",
+            "asset_hourly_log_regression_midline_slope_or_recent_candle_position_misaligned_or_unknown",
             evaluation["rejection_reasons"],
         )
 
