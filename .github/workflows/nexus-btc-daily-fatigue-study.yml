@@ -1,0 +1,34 @@
+name: NEXUS 1H BTC Hourly Fatigue Gate Study
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/study_btc_daily_fatigue.py"
+      - "nexus/fatigue_guard.py"
+      - ".github/workflows/nexus-btc-daily-fatigue-study.yml"
+permissions:
+  contents: read
+concurrency:
+  group: nexus-btc-daily-fatigue-study
+  cancel-in-progress: false
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compare BTC 1H fatigue with aligned coins across the live Kraken universe over 7 days
+        run: python scripts/study_btc_daily_fatigue.py
+      - name: Upload BTC daily fatigue study
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-1h-btc-hourly-fatigue-study
+          path: artifacts/btc-1h-fatigue-study/
+          if-no-files-found: error
+          retention-days: 30

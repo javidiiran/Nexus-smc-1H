@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "125331961285-8b038d6d5f1b",
+  "sent_at": "2026-12-24T12:53:31.961267+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "📊 جزئیات PF_XAUTUSD\nاین نماد در گزارش بازار است؛ هنوز برنامهٔ ورود معاملاتی برای آن تعریف نشده است.",
+  "caption": "",
+  "telegram_message_id": 1700,
+  "telegram_date": 1798116810,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

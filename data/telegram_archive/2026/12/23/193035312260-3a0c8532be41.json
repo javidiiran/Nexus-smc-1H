@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "193035312260-3a0c8532be41",
+  "sent_at": "2026-12-23T19:30:35.312247+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "جزئیات PF_COOKIEUSD | پنج باکس آخر شکست SMC نیم‌ساعته | PF_COOKIEUSD",
+  "telegram_message_id": 1126,
+  "telegram_date": 1798054235,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/23/193035312260-3a0c8532be41.image.PF_COOKIEUSD.png"
+}

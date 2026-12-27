@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "140109311458-6980574beaa1",
+  "sent_at": "2026-12-22T14:01:09.311442+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و پنج باکس آخر SMC پانزده‌دقیقه‌ای | PF_MNTUSD",
+  "telegram_message_id": 202,
+  "telegram_date": 1797948069,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/140109311458-6980574beaa1.image.PF_MNTUSD.png"
+}

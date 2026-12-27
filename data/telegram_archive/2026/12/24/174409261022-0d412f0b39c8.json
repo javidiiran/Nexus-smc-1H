@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "174409261022-0d412f0b39c8",
+  "sent_at": "2026-12-24T17:44:09.261005+00:00",
+  "source": "independent_runner_signal_asset_buttons",
+  "kind": "text",
+  "text": "📊 نمودارهای مربوط به سیگنال PF_VIRTUALUSD\nبرای مشاهدهٔ نمودار BTC، XAUT یا ارز سیگنال، دکمهٔ همان ارز را بزنید. هیچ تصویری به‌صورت خودکار ارسال نمی‌شود.",
+  "caption": "",
+  "telegram_message_id": 1947,
+  "telegram_date": 1798134249,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "033551207655-a86f92248e86",
+  "sent_at": "2026-12-25T03:35:51.207638+00:00",
+  "source": "independent_runner_signal_asset_buttons",
+  "kind": "text",
+  "text": "📊 نمودارهای مربوط به سیگنال PF_ZKUSD\nبرای مشاهدهٔ نمودار BTC، XAUT یا ارز سیگنال، دکمهٔ همان ارز را بزنید. هیچ تصویری به‌صورت خودکار ارسال نمی‌شود.",
+  "caption": "",
+  "telegram_message_id": 2326,
+  "telegram_date": 1798169751,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

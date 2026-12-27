@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "172351691685-a6c65067e5d0",
+  "sent_at": "2026-12-21T17:23:51.691668+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها | PF_LPTUSD",
+  "telegram_message_id": 23192,
+  "telegram_date": 1797873831,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/21/172351691685-a6c65067e5d0.image.PF_LPTUSD.png"
+}

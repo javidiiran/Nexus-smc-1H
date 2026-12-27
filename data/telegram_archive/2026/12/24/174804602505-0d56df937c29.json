@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "174804602505-0d56df937c29",
+  "sent_at": "2026-12-24T17:48:04.602490+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_PEPEUSD",
+  "telegram_message_id": 1996,
+  "telegram_date": 1798134484,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/174804602505-0d56df937c29.image.PF_PEPEUSD.png"
+}

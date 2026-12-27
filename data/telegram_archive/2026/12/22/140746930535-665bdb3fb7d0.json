@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "140746930535-665bdb3fb7d0",
+  "sent_at": "2026-12-22T14:07:46.930519+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "⚠️ برای بعضی ارزها تصویر ارسال نشد؛ گزارش در چرخه بعدی قابل بررسی است:\nPF_EIGENUSD: ConnectionError: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer')) | PF_BATUSD: ConnectionError: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer')) | PF_PORTALUSD: ConnectionError: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer')) | PF_CROUSD: ConnectionError: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))",
+  "caption": "",
+  "telegram_message_id": 238,
+  "telegram_date": 1797948466,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

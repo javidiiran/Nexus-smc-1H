@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "223034214152-519cceffba3f",
+  "sent_at": "2026-12-17T22:30:34.214135+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "⚠️ تأیید پاک‌سازی آرشیو سیگنال‌های نهایی\nبا تأیید، تمام سیگنال‌های ذخیره‌شده در آرشیو حذف می‌شوند. این کار قابل بازگشت نیست و روی منطق اسکن، فهرست ارزها یا وضعیت موتورها اثری ندارد.",
+  "caption": "",
+  "telegram_message_id": 21658,
+  "telegram_date": 1797546634,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

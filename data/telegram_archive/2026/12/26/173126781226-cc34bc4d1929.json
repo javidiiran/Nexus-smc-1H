@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "173126781226-cc34bc4d1929",
+  "sent_at": "2026-12-26T17:31:26.781208+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "آخرین سیگنال ذخیره‌شده:\n🟢🟢 PF_ENAUSD | SL: 0.12775 | TP: 0.1326804181 | نتیجه اولین برخورد: ⏳ باز",
+  "caption": "",
+  "telegram_message_id": 2642,
+  "telegram_date": 1798306285,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

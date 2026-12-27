@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "200812651424-6e1c2a01a74e",
+  "sent_at": "2026-12-18T20:08:12.651388+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_ARBUSD | PF_ARBUSD",
+  "telegram_message_id": 21884,
+  "telegram_date": 1797624492,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/18/200812651424-6e1c2a01a74e.image.PF_ARBUSD.png"
+}

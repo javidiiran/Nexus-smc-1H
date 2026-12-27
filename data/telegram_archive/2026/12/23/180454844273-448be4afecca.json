@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "180454844273-448be4afecca",
+  "sent_at": "2026-12-23T18:04:54.844255+00:00",
+  "source": "independent_runner",
+  "kind": "text",
+  "text": "⚠️ بخشی از تصاویر سیگنال هنوز ارسال نشده است؛ ارسال تصویر در چرخه بعدی تکرار می‌شود.\nPF_ICPUSD: ConnectionError: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))",
+  "caption": "",
+  "telegram_message_id": 937,
+  "telegram_date": 1798049094,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

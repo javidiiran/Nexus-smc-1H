@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "144818796904-8ee90ea29557",
+  "sent_at": "2026-12-23T14:48:18.796887+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "نقطه ورود ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر SMC پانزده‌دقیقه‌ای | PF_XBTUSD",
+  "telegram_message_id": 632,
+  "telegram_date": 1798037298,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/23/144818796904-8ee90ea29557.image.PF_XBTUSD.png"
+}

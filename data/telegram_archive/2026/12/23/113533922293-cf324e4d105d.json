@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "113533922293-cf324e4d105d",
+  "sent_at": "2026-12-23T11:35:33.922278+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "📊 NEXUS FUTURES | لیست ۲۰ ارز\n⚠️ خستگی بیت‌کوین در جهت BUY/صعودی در وضعیت احتیاط است؛ این وضعیت به‌تنهایی مانع نیست. | امتیاز: 37/100\n⛔ RSI یک‌ساعته BTC: 56.57 | خط سیگنال SMA9: 57.99 | RSI بالای خط سیگنال | رد؛ پنجره بازار بسته است\nمجوز BTC بسته است: هر سه شرط شکست SMC نیم‌ساعته، نبود خستگی جهت‌دار در یک‌ساعته و موقعیت صحیح RSI نسبت به خط سیگنال باید هم‌زمان برقرار باشند.",
+  "caption": "",
+  "telegram_message_id": 603,
+  "telegram_date": 1798025732,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

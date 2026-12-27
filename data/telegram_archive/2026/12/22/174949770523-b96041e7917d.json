@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "174949770523-b96041e7917d",
+  "sent_at": "2026-12-22T17:49:49.770505+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_LTCUSD | PF_LTCUSD",
+  "telegram_message_id": 412,
+  "telegram_date": 1797961789,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/174949770523-b96041e7917d.image.PF_LTCUSD.png"
+}

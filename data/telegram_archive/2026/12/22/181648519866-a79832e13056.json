@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "181648519866-a79832e13056",
+  "sent_at": "2026-12-22T18:16:48.519847+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "NEXUS SMC | منوی کنترل ربات\\nبرای گزارش وضعیت فعلی بیت‌کوین، دکمه اول را انتخاب کنید:",
+  "caption": "",
+  "telegram_message_id": 437,
+  "telegram_date": 1797963408,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

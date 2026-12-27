@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "162435411738-9242ddddc2fc",
+  "sent_at": "2026-12-22T16:24:35.411729+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "جزئیات PF_AAVEUSD | پنج باکس آخر SMC پانزده‌دقیقه‌ای | PF_AAVEUSD",
+  "telegram_message_id": 311,
+  "telegram_date": 1797956675,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/162435411738-9242ddddc2fc.image.PF_AAVEUSD.png"
+}

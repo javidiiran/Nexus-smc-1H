@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "175248528697-0cc6ebffd4d0",
+  "sent_at": "2026-12-22T17:52:48.528683+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_SHIBUSD | PF_SHIBUSD",
+  "telegram_message_id": 427,
+  "telegram_date": 1797961968,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/175248528697-0cc6ebffd4d0.image.PF_SHIBUSD.png"
+}

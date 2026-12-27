@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "193649796703-2aa02828b377",
+  "sent_at": "2026-12-22T19:36:49.796686+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "جزئیات PF_SUSHIUSD | پنج باکس آخر SMC پانزده‌دقیقه‌ای | PF_SUSHIUSD",
+  "telegram_message_id": 486,
+  "telegram_date": 1797968209,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/193649796703-2aa02828b377.image.PF_SUSHIUSD.png"
+}

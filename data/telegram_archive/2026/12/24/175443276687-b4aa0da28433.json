@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "175443276687-b4aa0da28433",
+  "sent_at": "2026-12-24T17:54:43.276672+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_RIVERUSD",
+  "telegram_message_id": 2047,
+  "telegram_date": 1798134883,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/175443276687-b4aa0da28433.image.PF_RIVERUSD.png"
+}

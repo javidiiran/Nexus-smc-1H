@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "174417037879-240a1c96e54d",
+  "sent_at": "2026-12-24T17:44:17.037865+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_ALGOUSD",
+  "telegram_message_id": 1948,
+  "telegram_date": 1798134256,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/174417037879-240a1c96e54d.image.PF_ALGOUSD.png"
+}

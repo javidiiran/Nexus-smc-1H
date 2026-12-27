@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "181749898024-fefce42ce264",
+  "sent_at": "2026-12-24T18:17:49.898009+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_OPENUSD",
+  "telegram_message_id": 2182,
+  "telegram_date": 1798136269,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/181749898024-fefce42ce264.image.PF_OPENUSD.png"
+}

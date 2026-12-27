@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "160835598688-9ca7ef4ce618",
+  "sent_at": "2026-12-24T16:08:35.598671+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "⚠️ اجرای درخواست ناموفق بود. خطا: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))\nلطفاً دوباره دکمه را بزنید.",
+  "caption": "",
+  "telegram_message_id": 1744,
+  "telegram_date": 1798128514,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

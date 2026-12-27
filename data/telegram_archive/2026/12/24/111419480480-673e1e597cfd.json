@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "111419480480-673e1e597cfd",
+  "sent_at": "2026-12-24T11:14:19.480462+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "لیست ۲۰ ارز | وضعیت بیت‌کوین | پنج باکس آخر شکست SMC نیم‌ساعته\nبرای مشاهدهٔ نمودار هر نماد، دکمهٔ همان ارز را بزنید. هیچ تصویری به‌صورت خودکار ارسال نمی‌شود.",
+  "caption": "",
+  "telegram_message_id": 1649,
+  "telegram_date": 1798110857,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

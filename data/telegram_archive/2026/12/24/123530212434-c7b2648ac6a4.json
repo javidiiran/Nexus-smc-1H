@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "123530212434-c7b2648ac6a4",
+  "sent_at": "2026-12-24T12:35:30.212414+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "🔎 NEXUS SMC | گزارش تفکیکی فیلترهای موتور دوم\nزمان آخرین چرخه: 2026-12-24 16:04:47 (وقت تهران)\nوضعیت پنجره BTC: باز\nتعداد ارزهای ارزیابی‌شده: 139\n\nتریگر SQZMOM پانزده‌دقیقه‌ای: عبور 5 | رد 134\nردشده‌ها: PF_AAVEUSD، PF_ADAUSD، PF_ALGOUSD، PF_ALICEUSD، PF_APEUSD، PF_APTUSD، PF_ARBUSD، PF_ARCUSD، PF_ASTERUSD، PF_ATOMUSD، PF_AVAXUSD، PF_AXSUSD، PF_BATUSD، PF_BCHUSD، PF_BICOUSD، PF_BIOUSD، PF_BNBUSD، PF_BONKUSD، PF_C98USD، PF_CAKEUSD، PF_CFXUSD، PF_CHZUSD، PF_COMPUSD، PF_COOKIEUSD، PF_CROUSD، PF_CRVUSD، PF_CSPRUSD، PF_CTSIUSD، PF_CVXUSD، PF_DASHUSD و 104 ارز دیگر\n\nهم‌جهتی RSI یک‌ساعته: عبور 106 | رد 33\nردشده‌ها: PF_ALGOUSD، PF_BCHUSD، PF_BICOUSD، PF_BIOUSD، PF_CFGUSD، PF_CFXUSD، PF_COOKIEUSD، PF_EIGENUSD، PF_GOATUSD، PF_HYPEUSD، PF_LTCUSD، PF_LUNA2USD، PF_MELANIAUSD، PF_MNTUSD، PF_MONUSD، PF_MORPHOUSD، PF_NEIROUSD، PF_NIGHTUSD، PF_NOTUSD، PF_ONDOUSD، PF_OPENUSD، PF_PAXGUSD، PF_POPCATUSD، PF_PORTALUSD، PF_RSRUSD، PF_TAOUSD، PF_TLMUSD، PF_TRUMPUSD، PF_TRXUSD، PF_UNIUSD و 3 ارز دیگر\n\nغیرمسدود بودن خستگی یک‌ساعته: عبور 139 | رد 0\n\nهم‌جهتی شکست‌های SMC پانزده و سی‌دقیقه‌ای: عبور 113 | رد 26\nردشده‌ها: PF_APEUSD، PF_ARCUSD، PF_CFGUSD، PF_CSPRUSD، PF_CVXUSD، PF_EIGENUSD، PF_ETHFIUSD، PF_HYPEUSD، PF_JASMYUSD، PF_JTOUSD، PF_LTCUSD، PF_MORPHOUSD، PF_MOVRUSD، PF_NIGHTUSD، PF_ONDOUSD، PF_OPENUSD، PF_OPNUSD، PF_PAXGUSD، PF_PORTALUSD، PF_SAGAUSD، PF_TAOUSD، PF_TLMUSD، PF_UNIUSD، PF_XAUTUSD، PF_XMRUSD، PF_ZIGUSD\n\nجزئیات علت‌های رد (ممکن است یک ارز در چند مورد شمرده شود):\n• نبود الگوی برگشت معتبر SQZMOM در پنج کندل بسته: 133\n• عدم هم‌جهتی RSI یک‌ساعته: 33\n• شکست‌های SMC هم‌جهت نیستند یا موجود نیستند: 26\n• پیوت SQZMOM تأیید نشده یا خارج از پنجره پنج‌کندلی است: 1\n\nعبور از هر چهار شرط ورود: 0\nردشده در کنترل کیفیت فرصت ۱۲ساعته: 0\nعبور از کنترل کیفیت فرصت ۱۲ساعته: 0\nتعداد نهایی فهرست پس از ماندگاری نامزدها: 0\n\nتوجه: آمار رد هر فیلتر مستقل است و هم‌پوشانی دارد؛ بنابراین جمع ردها الزاماً برابر تعداد کل ارزها نیست.",
+  "caption": "",
+  "telegram_message_id": 1680,
+  "telegram_date": 1798115728,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

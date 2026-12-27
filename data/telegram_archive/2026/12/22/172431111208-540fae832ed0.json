@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "172431111208-540fae832ed0",
+  "sent_at": "2026-12-22T17:24:31.111194+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_LUNA2USD | PF_LUNA2USD",
+  "telegram_message_id": 395,
+  "telegram_date": 1797960271,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/172431111208-540fae832ed0.image.PF_LUNA2USD.png"
+}

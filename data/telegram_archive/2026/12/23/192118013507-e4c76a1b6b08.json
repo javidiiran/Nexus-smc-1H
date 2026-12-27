@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "192118013507-e4c76a1b6b08",
+  "sent_at": "2026-12-23T19:21:18.013493+00:00",
+  "source": "independent_runner",
+  "kind": "photo",
+  "text": "",
+  "caption": "NEXUS FUTURES | سیگنال PF_FARTCOINUSD | PF_XBTUSD",
+  "telegram_message_id": 1092,
+  "telegram_date": 1798053677,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/23/192118013507-e4c76a1b6b08.image.PF_XBTUSD.png"
+}

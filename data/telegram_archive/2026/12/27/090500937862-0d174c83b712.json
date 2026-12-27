@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "090500937862-0d174c83b712",
+  "sent_at": "2026-12-27T09:05:00.937847+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "برای بازگشت به کنترل‌ها:",
+  "caption": "",
+  "telegram_message_id": 2822,
+  "telegram_date": 1798362299,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "170041581403-190b64248da3",
+  "sent_at": "2026-12-18T17:00:41.581386+00:00",
+  "source": "independent_runner",
+  "kind": "text",
+  "text": "🟡 ₿ NEXUS FUTURES | گزارش مستقل تغییر روند بیت‌کوین (1H)\nجهت فعلی BTC: خنثی\nتغییر جهت: نزولی ← خنثی\nاین گزارش صرفاً اطلاع‌رسانی است؛ هیچ اثری بر جهت مجاز، فیلترها، فهرست ارزها یا صدور سیگنال ندارد.",
+  "caption": "",
+  "telegram_message_id": 21851,
+  "telegram_date": 1797613241,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

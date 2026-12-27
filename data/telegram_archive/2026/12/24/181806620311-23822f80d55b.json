@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "181806620311-23822f80d55b",
+  "sent_at": "2026-12-24T18:18:06.620296+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_LTCUSD",
+  "telegram_message_id": 2185,
+  "telegram_date": 1798136286,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/181806620311-23822f80d55b.image.PF_LTCUSD.png"
+}

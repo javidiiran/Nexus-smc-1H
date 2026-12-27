@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "150327100060-94d77d2b32fb",
+  "sent_at": "2026-12-22T15:03:27.100041+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "⚠️ برای بعضی ارزها تصویر ارسال نشد؛ گزارش در چرخه بعدی قابل بررسی است:\nPF_XBTUSD: ConnectionError: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))",
+  "caption": "",
+  "telegram_message_id": 263,
+  "telegram_date": 1797951807,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}

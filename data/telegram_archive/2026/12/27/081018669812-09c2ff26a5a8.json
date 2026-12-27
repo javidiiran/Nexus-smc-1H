@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "081018669812-09c2ff26a5a8",
+  "sent_at": "2026-12-27T08:10:18.669794+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_MONUSD",
+  "telegram_message_id": 2793,
+  "telegram_date": 1798359018,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/27/081018669812-09c2ff26a5a8.image.PF_MONUSD.png"
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "173535102807-0acf042f4f19",
+  "sent_at": "2026-12-24T17:35:35.102792+00:00",
+  "source": "telegram_user_requested",
+  "kind": "photo",
+  "text": "",
+  "caption": "نمودار درخواستی | PF_EGLDUSD",
+  "telegram_message_id": 1887,
+  "telegram_date": 1798133735,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/24/173535102807-0acf042f4f19.image.PF_EGLDUSD.png"
+}
