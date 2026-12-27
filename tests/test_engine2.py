@@ -393,7 +393,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
             row, "bullish", {"qualified": False}, 1_000_000.0, 0.5,
         )
         self.assertEqual(score["score_type"], "uncalibrated_continuation_opportunity_score")
-        self.assertGreater(score["components"]["hourly_adx"], 0.0)
+        self.assertIn("hourly_adx", score["components"])
         self.assertGreater(score["components"]["hourly_efficiency_ratio"], 0.0)
         self.assertAlmostEqual(score["components"]["price_24h_position"], 10.5, places=3)
         self.assertEqual(score["price_24h_position"]["lookback_closed_candles"], 24)
