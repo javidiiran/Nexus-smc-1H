@@ -1277,7 +1277,7 @@ def _merge_level_box_candidate_retention(
             structure.get("qualified") is not True
             or rsi.get("allowed") is not True
             or fresh.get("asset_1h_fatigue_allowed") is not True
-            or fatigue.get("status") == "unknown" or fatigue.get("blocked") is True
+            or fatigue.get("status") != "healthy" or fatigue.get("blocked") is True
             or (fresh.get("asset_gate") or {}).get("daily_trend_healthy") is not True
         ):
             continue
@@ -1723,7 +1723,7 @@ def _live_asset_fatigue_gate(
         if not _hourly_candles_fresh(candles, now_ms):
             return {"allowed": False, "reason": "asset_1h_fatigue_data_stale_or_missing"}
         fatigue = evaluate_hourly_fatigue(candles, direction)
-        if fatigue.get("status") == "unknown" or fatigue.get("blocked") is True:
+        if fatigue.get("status") != "healthy" or fatigue.get("blocked") is True:
             return {
                 "allowed": False, "reason": "asset_1h_fatigue_blocked_or_unknown",
                 "fatigue": fatigue,
@@ -3222,7 +3222,7 @@ def run_engine2_signal_cycle(token: str, repository: str) -> None:
         # MACD histogram slope trigger passes.
         fatigue_guard = plan.get("hourly_fatigue_guard") or {}
         fatigue_status = str(fatigue_guard.get("status") or "unknown").lower()
-        if fatigue_status == "unknown" or fatigue_guard.get("blocked") is True:
+        if fatigue_status != "healthy" or fatigue_guard.get("blocked") is True:
             plan.update({
                 "status": "blocked_fatigue",
                 "signal_gate_status": "asset_1h_fatigue_guard_blocked_or_unknown",

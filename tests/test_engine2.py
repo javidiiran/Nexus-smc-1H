@@ -594,11 +594,21 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         )
 
     def test_asset_hourly_fatigue_is_a_mandatory_admission_gate(self):
-        result = self._run(context("bullish", {"PF_TIRED": asset("PF_TIRED")}),
-                           fatigue={"status": "blocked", "blocked": True, "score": 90})
-        self.assertEqual(result["selected_top_10"], [])
-        self.assertIn("asset_hourly_fatigue_blocked_or_unknown",
-                      result["all_asset_evaluations"][0]["rejection_reasons"])
+        for fatigue in (
+            {"status": "blocked", "blocked": True, "score": 90},
+            {"status": "caution", "blocked": False, "score": 42},
+            {"status": "unknown", "blocked": False, "score": None},
+        ):
+            with self.subTest(status=fatigue["status"]):
+                result = self._run(
+                    context("bullish", {"PF_TIRED": asset("PF_TIRED")}),
+                    fatigue=fatigue,
+                )
+                self.assertEqual(result["selected_top_10"], [])
+                self.assertIn(
+                    "asset_hourly_fatigue_blocked_or_unknown",
+                    result["all_asset_evaluations"][0]["rejection_reasons"],
+                )
 
     def test_top_ten_rank_by_continuation_score_with_daily_adx_er_priority(self):
         assets = {

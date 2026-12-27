@@ -2564,12 +2564,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
              "volume": 1000.0}
             for i in range(100)
         ]
-        with patch("nexus.independent_runner._hourly_candles_fresh", return_value=True), \
-             patch("nexus.independent_runner.evaluate_hourly_fatigue",
-                   return_value={"status": "blocked", "blocked": True}):
-            result = _live_asset_fatigue_gate(client, {"symbol": "PF_TESTUSD"}, "bullish")
-        self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "asset_1h_fatigue_blocked_or_unknown")
+        for fatigue in (
+            {"status": "blocked", "blocked": True},
+            {"status": "caution", "blocked": False},
+            {"status": "unknown", "blocked": False},
+        ):
+            with self.subTest(status=fatigue["status"]):
+                with patch("nexus.independent_runner._hourly_candles_fresh", return_value=True), \
+                     patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue):
+                    result = _live_asset_fatigue_gate(client, {"symbol": "PF_TESTUSD"}, "bullish")
+                self.assertFalse(result["allowed"])
+                self.assertEqual(result["reason"], "asset_1h_fatigue_blocked_or_unknown")
 
     def test_signal_archive_records_first_closed_minute_price_at_each_checkpoint(self):
         now = datetime(2026, 12, 18, 17, 0, tzinfo=timezone.utc)

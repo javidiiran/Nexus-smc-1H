@@ -1433,7 +1433,7 @@ class TrendIntelligenceEngine:
             }
             asset_fatigue_ok = (
                 gate_active and hourly_data_fresh
-                and asset_fatigue.get("status") != "unknown" and not asset_fatigue.get("blocked")
+                and asset_fatigue.get("status") == "healthy" and not asset_fatigue.get("blocked")
             )
             asset_rsi, asset_rsi_signal = _rsi_signal_pair(candles_1h)
             asset_rsi_available = asset_rsi is not None and asset_rsi_signal is not None
