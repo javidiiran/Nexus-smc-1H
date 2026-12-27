@@ -1353,7 +1353,7 @@ def _continuation_opportunity_score(
             "liquidity": round(liquidity_score, 3),
             "turn_confirmation": round(reversal_score, 3),
         },
-        "selection_priority": "weighted_daily_adx_er_then_1h_continuation_opportunity_score",
+        "selection_priority": "weighted_hourly_adx_er_then_1h_continuation_opportunity_score",
     }
 
 
@@ -1612,7 +1612,7 @@ class TrendIntelligenceEngine:
                     "technical_rating_1h": technical_rating_1h_ok,
                     "log_regression_midline_1h": log_regression_midline_ok,
                     "entry_trigger": "5m_signal_monitor_only",
-                    "daily_adx_er": "weighted_ranking_only",
+                    "hourly_adx_er": "weighted_ranking_only",
                     "passed": is_eligible,
                 },
                 "daily_return_24h_pct": daily,
@@ -1669,7 +1669,7 @@ class TrendIntelligenceEngine:
         )
         for rank, item in enumerate(ranked_eligible, 1):
             item["rank"] = rank
-            item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_continuation_then_weighted_daily_adx_er_and_continuation_score"
+            item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_continuation_then_weighted_hourly_adx_er_and_continuation_score"
         selected = ranked_eligible[:MAX_CANDIDATES]
 
         rejection_counts = {
@@ -1704,9 +1704,9 @@ class TrendIntelligenceEngine:
                 "asset_hourly_fatigue_rule": "mandatory_admission_gate; hourly fatigue must be known and not blocked",
                 "asset_smc_alignment_rule": "Asset 15m/30m SMC breakouts are diagnostics only and are not asset-admission gates.",
                 "candidate_retention": "Retain only while BTC window, healthy daily trend, 1H pullback/base structure, 1H RSI and 1H fatigue remain valid; every candidate has a fixed 60-minute signal-search window.",
-                "ranking_priority": ["healthy_daily_trend", "1h_pullback_base_and_initial_continuation", "weighted_daily_adx_er_descending", "continuation_opportunity_score", "remaining_structural_room", "liquidity"],
+                "ranking_priority": ["healthy_daily_trend", "1h_pullback_base_and_initial_continuation", "weighted_hourly_adx_er_descending", "continuation_opportunity_score", "remaining_structural_room", "liquidity"],
                 "score_type": "uncalibrated_continuation_opportunity_proxy_not_a_calibrated_probability",
-                "score_weights": {"trend_quality": 59, "continuation_opportunity": 42, "daily_adx_er_weight": 30},
+                "score_weights": {"trend_quality": 59, "continuation_opportunity": 42, "hourly_adx_er_weight": 30},
                 "quality_floor": {"minimum_structural_room_pct": 0.0,
                                   "minimum_potential_reward_risk": 1.0,
                                   "role": "ranking_diagnostic_only_not_an_admission_gate"},
