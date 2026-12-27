@@ -119,7 +119,7 @@ def _hourly_candles_fresh(candles: list[dict[str, Any]], now_ms: int) -> bool:
 
 
 def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
-    """Validated, deduplicated and contiguous closed 1H OHLCV supplied by Engine 1."""
+    """Validated, deduplicated chronological closed 1H OHLCV supplied by Engine 1."""
     raw = asset.get("discovery_1h_candles")
     if not isinstance(raw, list):
         return []
@@ -142,12 +142,11 @@ def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
     ordered = [unique[key] for key in sorted(unique)][-240:]
     if not ordered:
         return []
-    contiguous = [ordered[-1]]
-    for row in reversed(ordered[:-1]):
-        if contiguous[-1]["time"] - row["time"] != ONE_HOUR_MS:
-            break
-        contiguous.append(row)
-    return list(reversed(contiguous))
+    # A missing hourly bar must not discard every older valid candle.
+    # Fatigue/RSI/MACD need a usable chronological sample, not a perfectly
+    # gap-free series. Keep validated bars and let the freshness gate inspect
+    # the newest candle separately.
+    return ordered
 
 
 def _log_regression_midline_value(closes: list[float], length: int = 150) -> float | None:
