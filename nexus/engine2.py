@@ -139,7 +139,7 @@ def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
         row["volume"] = max(0.0, row["volume"] or 0.0)
         rows.append(row)
     unique = {row["time"]: row for row in rows}
-    ordered = [unique[key] for key in sorted(unique)][-240:]
+    ordered = [unique[key] for key in sorted(unique)][-360:]
     if not ordered:
         return []
     # A missing hourly bar must not discard every older valid candle.
