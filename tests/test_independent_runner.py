@@ -1767,6 +1767,43 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(statuses[-1]["plans"][0]["status"], "blocked_fatigue")
         self.assertIn("fatigue", statuses[-1]["plans"][0]["signal_gate_status"])
 
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_BLOCKEDUSD": 100.0})
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_engine2_signal_blocks_candidate_when_asset_fatigue_is_blocked(
+        self, send, save, planner_class, confirmed, prices
+    ):
+        candidate = {"candidate_id": "fatigue-blocked-1", "symbol": "PF_BLOCKEDUSD",
+                     "direction": "bullish",
+                     "hourly_fatigue_guard": {"status": "blocked", "blocked": True}}
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_BLOCKEDUSD", "direction": "bullish", "status": "setup_ready",
+            "hourly_fatigue_guard": {"status": "blocked", "blocked": True},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+        }]}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": datetime.now(timezone.utc).isoformat(),
+              "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+              "source_engine1_fresh": True, "selected_top_10": [candidate],
+              "btc_gate": {"active": True, "direction": "bullish",
+                           "hourly_fatigue_guard": {"status": "healthy", "blocked": False}}}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"events": []}, "pending"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "state"),
+        ]):
+            with patch("nexus.independent_runner._live_asset_fatigue_gate",
+                       return_value={"allowed": True, "reason": "unit_test_live_asset_gate_passed"}):
+                run_engine2_signal_cycle("token", "owner/repo")
+        send.assert_not_called()
+        statuses = [call.args[1] for call in save.call_args_list
+                    if call.args[0] == "data/engine3_status.json"]
+        self.assertEqual(statuses[-1]["plans"][0]["status"], "blocked_fatigue")
+        self.assertIn("fatigue", statuses[-1]["plans"][0]["signal_gate_status"])
+
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
