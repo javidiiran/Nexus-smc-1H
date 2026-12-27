@@ -2835,7 +2835,7 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
             "source_engine1_fresh": True,
             "btc_gate": {"active": True, "direction": "bullish"},
         }
-        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "test-token"}), \\
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "test-token"}), \
              patch.object(runner.time, "sleep"):
             runner._refresh_telegram_market_window_button(snapshot, "github-token", "owner/repo")
         self.assertEqual(post.call_count, 2)
