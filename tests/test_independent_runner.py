@@ -2826,8 +2826,8 @@ class Engine2MarketWindowPublicationTests(unittest.TestCase):
             "asset_buttons": [{"text": "📈 ارز | PF_TESTUSD",
                                "callback_data": "asset_detail|PF_TESTUSD"}],
         }, "state-sha")
-        unavailable = Mock(status_code=503, ok=False, text="temporary unavailable")
-        success = Mock(status_code=200, ok=True, text="", json=Mock(return_value={"ok": True, "result": True}))
+        unavailable = MagicMock(status_code=503, ok=False, text="temporary unavailable")
+        success = MagicMock(status_code=200, ok=True, text="", json=MagicMock(return_value={"ok": True, "result": True}))
         post.side_effect = [unavailable, success]
         snapshot = {
             "schema_version": "nexus.engine2.candidates.v3",
