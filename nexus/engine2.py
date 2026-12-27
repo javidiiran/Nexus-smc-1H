@@ -1106,32 +1106,29 @@ def _hourly_continuation_structure(
 
 
 def _directional_adx_er_priority(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Daily directional ADX/ER score; deliberately no 6H or intraday substitute."""
-    daily = asset.get("daily_trend") or {}
+    """Directional ADX/ER ranking calculated exclusively from closed 1H candles."""
+    candles = _hourly_candles(asset)
+    dmi = _e2_dmi_adx(candles, 14)
+    adx = _number(dmi.get("adx"))
+    plus = _number(dmi.get("plus_di"))
+    minus = _number(dmi.get("minus_di"))
+    closes = [_number(row.get("close")) for row in candles]
+    closes = [value for value in closes if value is not None]
+    er = _e2_efficiency_ratio(closes, 14) if len(closes) >= 15 else None
     sign = 1 if direction == "bullish" else -1
-    adx = _number(daily.get("adx14"))
-    plus = _number(daily.get("plus_di14"))
-    minus = _number(daily.get("minus_di14"))
-    er = _number(daily.get("efficiency_ratio_14d"))
-    if er is None:
-        er = _number(daily.get("efficiency_ratio_7d"))
-    move = _number(daily.get("return_7d_pct"))
-    if move is None:
-        move = _number(daily.get("return_5d_pct"))
     di_aligned = (plus > minus if sign > 0 else minus > plus) if plus is not None and minus is not None else None
-    move_aligned = (move * sign > 0) if move is not None else None
     di_factor = 1.0 if di_aligned is True else 0.35 if di_aligned is False else 0.60
-    er_factor = 1.0 if move_aligned is True else 0.35 if move_aligned is False else 0.60
     adx_score = 50.0 * _clamp((adx or 0.0) / 40.0) * di_factor
-    er_score = 50.0 * _clamp(er or 0.0) * er_factor
+    er_score = 50.0 * _clamp(er or 0.0) * di_factor
     return {
         "score": round(adx_score + er_score, 3),
         "weights": {"adx": 0.50, "er": 0.50},
-        "1d": {
+        "1h": {
             "adx": adx, "plus_di": plus, "minus_di": minus, "er": er,
-            "di_aligned": di_aligned, "directional_efficiency_aligned": move_aligned,
+            "di_aligned": di_aligned,
             "adx_score": round(adx_score, 3), "er_score": round(er_score, 3),
             "score": round(adx_score + er_score, 3),
+            "candle_count": len(candles),
         },
         "is_ranking_only": True, "mandatory_minimum": None,
     }
@@ -1227,9 +1224,9 @@ def _continuation_opportunity_score(
     closes = [float(row["close"]) for row in candles if _number(row.get("close")) is not None]
     adx_er_priority = _directional_adx_er_priority(asset, direction)
     structure = 10.0
-    daily_adx_er = adx_er_priority.get("1d") or {}
-    adx_score = 15.0 * _clamp((daily_adx_er.get("adx_score") or 0.0) / 50.0)
-    er_score = 15.0 * _clamp((daily_adx_er.get("er_score") or 0.0) / 50.0)
+    hourly_adx_er = adx_er_priority.get("1h") or {}
+    adx_score = 15.0 * _clamp((hourly_adx_er.get("adx_score") or 0.0) / 50.0)
+    er_score = 15.0 * _clamp((hourly_adx_er.get("er_score") or 0.0) / 50.0)
     daily_return = _number((asset.get("daily_trend") or {}).get("return_24h_pct"))
     direction_sign = 1.0 if direction == "bullish" else -1.0
     daily_momentum_score = 8.0 * _clamp((daily_return or 0.0) * direction_sign / 12.0)
