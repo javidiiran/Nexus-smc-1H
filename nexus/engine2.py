@@ -1702,7 +1702,7 @@ class TrendIntelligenceEngine:
         )
         for rank, item in enumerate(ranked_eligible, 1):
             item["rank"] = rank
-            item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_continuation_then_weighted_hourly_adx_er_and_continuation_score"
+            item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_continuation_then_equal_weight_hourly_adx_er_24h_price_position_and_continuation_score"
         selected = ranked_eligible[:MAX_CANDIDATES]
 
         rejection_counts = {
