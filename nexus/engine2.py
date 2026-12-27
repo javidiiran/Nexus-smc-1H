@@ -1309,7 +1309,6 @@ def _continuation_opportunity_score(
     reward_risk = structural.get("reward_risk")
     target_space_score = 0.0
     risk_reward_score = 0.0
-    unused_move_score = 0.0
     price_24h_position = _directional_24h_price_position(candles, price, direction)
     price_24h_position_score = (
         15.0 * _clamp(price_24h_position["score"])
@@ -1319,7 +1318,6 @@ def _continuation_opportunity_score(
         target_space_score = 10.0 * _clamp(room_pct / max(hourly_range_pct * 3.0, 0.25))
     if reward_risk is not None:
         risk_reward_score = 5.0 * _clamp(reward_risk / 3.0)
-    unused_move_score = price_24h_position_score
 
     range_pct = _historical_hourly_range_pct(asset, 168)
     low_range_penalty = 0.0
@@ -1351,11 +1349,12 @@ def _continuation_opportunity_score(
     )
     reversal_score = 5.0 * _clamp((reversal.get("confirmation_count") or 0) / 4.0)
     trend_score = structure + adx_score + er_score + slope_score + cmf_score + daily_momentum_score
-    forward_score = macd_score + target_space_score + unused_move_score + risk_reward_score + liquidity_score + reversal_score
-    total = max(0.0, min(100.0, trend_score + forward_score - low_range_penalty))
+    forward_score = macd_score + target_space_score + price_24h_position_score + risk_reward_score + liquidity_score + reversal_score
+    total = 100.0 * _clamp((trend_score + forward_score - low_range_penalty) / 111.0)
     return {
         "score": round(total, 3),
         "score_type": "uncalibrated_continuation_opportunity_score",
+        "score_normalization_max_raw": 111.0,
         "trend_quality_score": round(trend_score, 3),
         "adx_er_priority_score": adx_er_priority.get("score"),
         "adx_er_priority": adx_er_priority,
