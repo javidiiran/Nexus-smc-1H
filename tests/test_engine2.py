@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _hourly_continuation_structure, _continuation_opportunity_score, _directional_adx_er_priority, _classify_level_position, _daily_directional_top_10_symbols)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _hourly_continuation_structure, _continuation_opportunity_score, _directional_adx_er_priority, _directional_24h_price_position, _classify_level_position, _daily_directional_top_10_symbols)
 
 
 def hourly_candles(direction="bullish"):
@@ -622,6 +622,30 @@ class Engine2LevelSelectionTests(unittest.TestCase):
                     result["all_asset_evaluations"][0]["rejection_reasons"],
                 )
 
+    def test_24h_price_position_ranking_rewards_buy_near_low_and_sell_near_high(self):
+        candles = [
+            {"high": 110.0, "low": 90.0, "close": 100.0}
+            for _ in range(24)
+        ]
+        buy_low = _directional_24h_price_position(candles, 90.0, "bullish")
+        buy_high = _directional_24h_price_position(candles, 110.0, "bullish")
+        sell_high = _directional_24h_price_position(candles, 110.0, "bearish")
+        sell_low = _directional_24h_price_position(candles, 90.0, "bearish")
+        self.assertEqual(buy_low["score"], 1.0)
+        self.assertEqual(buy_high["score"], 0.0)
+        self.assertEqual(sell_high["score"], 1.0)
+        self.assertEqual(sell_low["score"], 0.0)
+        self.assertEqual(buy_low["candle_count"], 24)
+
+    def test_24h_price_position_fails_closed_for_incomplete_or_flat_range(self):
+        candles = [{"high": 100.0, "low": 100.0} for _ in range(24)]
+        flat = _directional_24h_price_position(candles, 100.0, "bullish")
+        short = _directional_24h_price_position(candles[:-1], 100.0, "bullish")
+        self.assertIsNone(flat["score"])
+        self.assertEqual(flat["reason"], "zero_24h_price_range")
+        self.assertIsNone(short["score"])
+        self.assertEqual(short["reason"], "insufficient_24h_closed_1h_candles")
+
     def test_top_ten_rank_by_continuation_score_with_daily_adx_er_priority(self):
         assets = {
             f"PF_A{i:02d}": asset(f"PF_A{i:02d}", float(25 - i), float(i))
@@ -644,7 +668,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in selected],
                          [f"PF_A{i:02d}" for i in range(24, 14, -1)])
         self.assertTrue(all(x["asset_gate"]["daily_trend_healthy"] for x in selected))
-        self.assertTrue(all(x["selection_priority"] == "healthy_daily_trend_then_1h_pullback_base_continuation_then_weighted_daily_adx_er_and_continuation_score"
+        self.assertTrue(all(x["selection_priority"] == "healthy_daily_trend_then_1h_pullback_base_continuation_then_equal_weight_hourly_adx_er_24h_price_position_and_continuation_score"
                             for x in selected))
 
     def test_market_aligned_trend_leader_in_directional_daily_top10_gets_first_priority(self):
