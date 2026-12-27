@@ -373,25 +373,30 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertLess(sell["target"], 100.0)
         self.assertGreater(sell["stop"], 100.0)
 
-    def test_continuation_score_uses_daily_adx_er_only_and_has_no_12h_horizon(self):
-        row = asset("PF_DAILY_WEIGHT")
+    def test_continuation_score_uses_closed_hourly_adx_er_and_equal_24h_position_weight(self):
+        row = asset("PF_HOURLY_WEIGHT")
+        row["discovery_1h_candles"] = hourly_candles("bullish")
+        row["last_price"] = 99.65
         row["daily_trend"].update({
-            "adx14": 32.0, "plus_di14": 35.0, "minus_di14": 12.0,
-            "efficiency_ratio_14d": 0.55, "return_7d_pct": 4.0,
+            "adx14": 1.0, "plus_di14": 1.0, "minus_di14": 99.0,
+            "efficiency_ratio_14d": 0.0, "return_7d_pct": 4.0,
         })
         row["timeframes"]["6h"] = {
             "adx14": 99.0, "plus_di14": 1.0, "minus_di14": 99.0,
             "efficiency_ratio_14d": 1.0, "direction": "bearish",
         }
         priority = _directional_adx_er_priority(row, "bullish")
-        self.assertIn("1d", priority)
+        self.assertIn("1h", priority)
+        self.assertNotIn("1d", priority)
         self.assertNotIn("6h", priority)
         score = _continuation_opportunity_score(
             row, "bullish", {"qualified": False}, 1_000_000.0, 0.5,
         )
         self.assertEqual(score["score_type"], "uncalibrated_continuation_opportunity_score")
-        self.assertGreater(score["components"]["daily_adx"], 0.0)
-        self.assertGreater(score["components"]["daily_efficiency_ratio"], 0.0)
+        self.assertGreater(score["components"]["hourly_adx"], 0.0)
+        self.assertGreater(score["components"]["hourly_efficiency_ratio"], 0.0)
+        self.assertEqual(score["components"]["price_24h_position"], 15.0)
+        self.assertEqual(score["price_24h_position"]["lookback_closed_candles"], 24)
         self.assertNotIn("12h_range_capacity", score["components"])
         self.assertNotIn("expected_12h_range_pct", score)
 
