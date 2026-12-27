@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from nexus.engine2 import (TrendIntelligenceEngine, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _hourly_continuation_structure, _continuation_opportunity_score, _directional_adx_er_priority, _classify_level_position, _daily_directional_top_10_symbols)
+from nexus.engine2 import (TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh, _hourly_swing_zone, _quarter_hour_swing_zone, _hourly_structural_room_and_risk, _hourly_continuation_structure, _continuation_opportunity_score, _directional_adx_er_priority, _classify_level_position, _daily_directional_top_10_symbols)
 
 
 def hourly_candles(direction="bullish"):
@@ -161,6 +161,31 @@ def valid_zone(direction="bullish"):
         "level_position": {"eligible": True, "state": "inside_box"},
         "price_position": "inside_box",
     }
+
+
+class HourlyCandleNormalizationTests(unittest.TestCase):
+    def test_single_missing_hour_does_not_discard_older_valid_history(self):
+        rows = hourly_candles()
+        # Simulate one missing Kraken hourly bar in the middle of the history.
+        del rows[35]
+        normalized = _hourly_candles({"discovery_1h_candles": rows})
+        self.assertEqual(len(normalized), 89)
+        self.assertGreaterEqual(len(normalized), 60)
+        self.assertEqual(normalized[34]["time"] - normalized[33]["time"], 2 * 3600000)
+        self.assertTrue(_hourly_candles_fresh(
+            normalized, int(datetime.now(timezone.utc).timestamp() * 1000)
+        ))
+
+    def test_hourly_history_is_sorted_and_duplicate_timestamps_are_deduplicated(self):
+        rows = hourly_candles()
+        rows.insert(10, dict(rows[9]))
+        rows.reverse()
+        normalized = _hourly_candles({"discovery_1h_candles": rows})
+        self.assertEqual(len(normalized), 90)
+        self.assertEqual(
+            [row["time"] for row in normalized],
+            sorted({row["time"] for row in normalized}),
+        )
 
 
 class DirectionalDailyTopTenTests(unittest.TestCase):
