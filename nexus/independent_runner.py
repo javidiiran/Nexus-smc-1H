@@ -1338,13 +1338,12 @@ def _merge_level_box_candidate_retention(
         item["signal_search_window_minutes"] = 60
         item["selection_policy_version"] = SELECTION_POLICY_VERSION
         item["btc_direction"] = direction
-        item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_then_weighted_hourly_adx_er_and_continuation_score"
+        item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_then_equal_weight_hourly_adx_er_24h_price_position_and_continuation_score"
         pool[symbol] = item
     selected = sorted(
         pool.values(),
         key=lambda item: (
             -float(item.get("score") or 0.0),
-            -float((item.get("opportunity") or {}).get("adx_er_priority_score") or 0.0),
             -float((item.get("opportunity") or {}).get("forward_opportunity_score") or 0.0),
             str(item.get("symbol") or ""),
         ),
