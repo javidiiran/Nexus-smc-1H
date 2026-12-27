@@ -16,7 +16,7 @@ from .fatigue_guard import evaluate_hourly_fatigue
 from .engine1 import _rsi_signal_pair
 
 
-SCHEMA_VERSION = "nexus.engine2.smc-selection.v12"
+SCHEMA_VERSION = "nexus.engine2.smc-selection.v13"
 MAX_CANDIDATES = 10
 ONE_HOUR_MS = 3_600_000
 FIFTEEN_MINUTES_MS = 15 * 60_000
