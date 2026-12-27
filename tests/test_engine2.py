@@ -552,8 +552,8 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         from nexus.engine2 import _hourly_log_regression_midline
         def candles_for(multiplier):
             rows = []
-            start = int(datetime.now(timezone.utc).timestamp() * 1000) - 180 * 3600000
-            for index in range(180):
+            start = int(datetime.now(timezone.utc).timestamp() * 1000) - 320 * 3600000
+            for index in range(320):
                 close = 100.0 * (1.001 ** (index * multiplier))
                 rows.append({
                     "time": start + index * 3600000, "open": close,
