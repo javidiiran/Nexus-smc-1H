@@ -171,7 +171,7 @@ class HourlyCandleNormalizationTests(unittest.TestCase):
         normalized = _hourly_candles({"discovery_1h_candles": rows})
         self.assertEqual(len(normalized), 89)
         self.assertGreaterEqual(len(normalized), 60)
-        self.assertEqual(normalized[34]["time"] - normalized[33]["time"], 2 * 3600000)
+        self.assertEqual(normalized[35]["time"] - normalized[34]["time"], 2 * 3600000)
         self.assertTrue(_hourly_candles_fresh(
             normalized, int(datetime.now(timezone.utc).timestamp() * 1000)
         ))
