@@ -49,7 +49,7 @@ INTERVALS = {"engine1": 10 * 60, "engine2": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 10
-SELECTION_POLICY_VERSION = "healthy_daily_trend_1h_pullback_base_daily_adx_er_top10_60m_v2"
+SELECTION_POLICY_VERSION = "healthy_daily_trend_1h_pullback_base_hourly_adx_er_top10_60m_v3"
 MAX_SIGNAL_LEVEL_EXTENSION_ATR = 0.75
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -1338,7 +1338,7 @@ def _merge_level_box_candidate_retention(
         item["signal_search_window_minutes"] = 60
         item["selection_policy_version"] = SELECTION_POLICY_VERSION
         item["btc_direction"] = direction
-        item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_then_weighted_daily_adx_er_and_continuation_score"
+        item["selection_priority"] = "healthy_daily_trend_then_1h_pullback_base_then_weighted_hourly_adx_er_and_continuation_score"
         pool[symbol] = item
     selected = sorted(
         pool.values(),
@@ -1679,8 +1679,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "continuation_structure_count": sum(1 for x in selected if ((x.get("discovery_setup") or {}).get("continuation_structure") or {}).get("qualified") is True),
             "rsi_1h_gate_count": sum(1 for x in selected if (x.get("asset_1h_rsi") or {}).get("allowed") is True),
             "fatigue_1h_gate_count": sum(1 for x in selected if x.get("asset_1h_fatigue_allowed") is True),
-            "daily_adx_er_ranking_weight": 0.30,
-            "adx_er_ranking_timeframes": ["1d"],
+            "hourly_adx_er_ranking_weight": 0.30,
+            "adx_er_ranking_timeframes": ["1h"],
             "signal_search_window_minutes": 60,
             "ranked_candidate_count": len(selected),
             "selected_quality_passed_count": selected_quality_passed_count,
@@ -1689,7 +1689,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "ranking_priority": (raw_result.get("selection_policy") or {}).get("ranking_priority", []),
         },
         "candidate_set_hash": _candidate_set_hash(selected, gate),
-        "policy": "BTC market-window permission and final signal controls remain unchanged. Candidate selection is replaced: require a healthy daily trend aligned with BTC, a completed 1H pullback/base with initial return toward the main trend, direction-aligned 1H RSI and non-blocked 1H fatigue. Rank the best 10 by continuation opportunity with extra weight on daily ADX/ER only. Remove daily-mover top-10 priority, all 6H ADX/ER ranking, legacy 15M SQZMOM admission and 4H asset-trend selection gates. Every candidate has a fixed 60-minute signal-search window. Entry uses the original 5M formula. No standalone Engine 3 process or order execution is used.",
+        "policy": "BTC market-window permission and final signal controls remain unchanged. Candidate selection is replaced: require a healthy daily trend aligned with BTC, a completed 1H pullback/base with initial return toward the main trend, direction-aligned 1H RSI and non-blocked 1H fatigue. Rank the best 10 by continuation opportunity with extra weight on 1H ADX/ER only. Remove daily-mover top-10 priority, all 6H ADX/ER ranking, legacy 15M SQZMOM admission and 4H asset-trend selection gates. Every candidate has a fixed 60-minute signal-search window. Entry uses the original 5M formula. No standalone Engine 3 process or order execution is used.",
         "automatic_telegram_report": "BTC 30m breakout alerts are sent by Engine 1; Engine 2 refreshes the window button and does not duplicate breakout alerts.",
     }
     _record_btc_market_window_transition(document, token, repository)
