@@ -124,7 +124,7 @@ def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
     rows = []
-    for item in raw[-240:]:
+    for item in raw[-360:]:
         if not isinstance(item, dict):
             continue
         row = {key: _number(item.get(key)) for key in
@@ -169,18 +169,17 @@ def _log_regression_midline_value(closes: list[float], length: int = 150) -> flo
 
 
 def _hourly_log_regression_midline(
-    asset: dict[str, Any], direction: str, length: int = 150,
+    asset: dict[str, Any], direction: str, length: int = 300,
 ) -> dict[str, Any]:
-    """Require an aligned 1H midline slope and a recent candle on the pullback side.
+    """Match the chart's fixed-window 300-candle log-regression midline exactly.
 
-    BUY requires at least one of the last three closed candles below its own
-    rolling Log Regression midline and a rising midline. SELL requires at
-    least one above its own rolling midline and a falling midline.
-    The regression fits log(close) and maps the fitted value to price space.
+    The chart fits log(close) over its latest 300 closed 1H candles, then draws
+    the fitted exponential midline across that same window. Compare each of
+    the last three closes with its corresponding fitted point on that one line.
     """
     candles = _hourly_candles(asset)
     closes = [_number(row.get("close")) for row in candles]
-    if len(closes) < length + 2 or any(value is None or value <= 0 for value in closes):
+    if len(closes) < length or any(value is None or value <= 0 for value in closes[-length:]):
         return {
             "status": "unknown", "timeframe": "1h", "length": length,
             "direction": "unknown", "slope": None, "slope_pct": None,
@@ -191,47 +190,69 @@ def _hourly_log_regression_midline(
             "expected_direction": direction if direction in ("bullish", "bearish") else None,
             "allowed": False, "reason": "insufficient_or_invalid_1h_log_regression_data",
         }
-    numeric_closes = [float(value) for value in closes]
-    previous_midline = _log_regression_midline_value(numeric_closes[-length-1:-1], length)
-    current_midline = _log_regression_midline_value(numeric_closes[-length:], length)
+
+    sample = [float(value) for value in closes[-length:]]
+    logs = [log(value) for value in sample]
+    n = len(logs)
+    x_mean = (n - 1) / 2.0
+    y_mean = sum(logs) / n
+    denominator = sum((index - x_mean) ** 2 for index in range(n))
+    if denominator <= 0:
+        slope_log = 0.0
+    else:
+        slope_log = sum(
+            (index - x_mean) * (value - y_mean)
+            for index, value in enumerate(logs)
+        ) / denominator
+    intercept = y_mean - slope_log * x_mean
+
+    def midline_at(index: int) -> float | None:
+        try:
+            return exp(intercept + slope_log * index)
+        except OverflowError:
+            return None
+
+    recent_positions = []
+    for index in range(n - 3, n):
+        close = sample[index]
+        midline = midline_at(index)
+        if midline is None:
+            position = "unknown"
+        else:
+            tolerance = max(abs(close), abs(midline), 1.0) * 1e-12
+            position = (
+                "above" if close > midline + tolerance else
+                "below" if close < midline - tolerance else "on"
+            )
+        recent_positions.append({
+            "offset": index - (n - 1), "close": close,
+            "midline": midline, "position": position,
+        })
+
+    previous_midline = midline_at(n - 2)
+    current_midline = midline_at(n - 1)
     if previous_midline is None or current_midline is None:
         return {
             "status": "unknown", "timeframe": "1h", "length": length,
             "direction": "unknown", "slope": None, "slope_pct": None,
             "previous_midline": previous_midline, "current_midline": current_midline,
-            "last_closed_candle_close": numeric_closes[-1], "candle_position": "unknown",
-            "recent_candle_positions": [], "matching_candle_count": 0,
+            "last_closed_candle_close": sample[-1], "candle_position": "unknown",
+            "recent_candle_positions": recent_positions, "matching_candle_count": 0,
             "slope_allowed": False, "recent_candle_position_allowed": False,
             "expected_direction": direction if direction in ("bullish", "bearish") else None,
             "allowed": False, "reason": "invalid_1h_log_regression_midline",
         }
+
     slope = current_midline - previous_midline
-    tolerance = max(abs(current_midline), abs(previous_midline), 1.0) * 1e-12
     slope_direction = (
-        "bullish" if slope > tolerance else
-        "bearish" if slope < -tolerance else "neutral"
+        "bullish" if slope_log > 1e-12 else
+        "bearish" if slope_log < -1e-12 else "neutral"
     )
     slope_allowed = direction in ("bullish", "bearish") and slope_direction == direction
-
-    recent_positions = []
-    for offset in (-3, -2, -1):
-        end = len(numeric_closes) + offset + 1
-        window = numeric_closes[end-length:end]
-        midline = _log_regression_midline_value(window, length)
-        close = numeric_closes[end-1]
-        if midline is None:
-            position = "unknown"
-        else:
-            pos_tolerance = max(abs(close), abs(midline), 1.0) * 1e-12
-            position = (
-                "above" if close > midline + pos_tolerance else
-                "below" if close < midline - pos_tolerance else "on"
-            )
-        recent_positions.append({
-            "offset": offset, "close": close, "midline": midline,
-            "position": position,
-        })
-    required_position = "below" if direction == "bullish" else "above" if direction == "bearish" else None
+    required_position = (
+        "below" if direction == "bullish" else
+        "above" if direction == "bearish" else None
+    )
     matching_candle_count = sum(
         1 for row in recent_positions if row["position"] == required_position
     ) if required_position else 0
@@ -246,9 +267,9 @@ def _hourly_log_regression_midline(
     return {
         "status": "ok", "timeframe": "1h", "length": length,
         "direction": slope_direction, "slope": slope,
-        "slope_pct": (slope / previous_midline * 100.0) if previous_midline else None,
+        "slope_pct": slope_log * 100.0,
         "previous_midline": previous_midline, "current_midline": current_midline,
-        "last_closed_candle_close": numeric_closes[-1],
+        "last_closed_candle_close": sample[-1],
         "candle_position": recent_positions[-1]["position"],
         "recent_candle_positions": recent_positions,
         "required_recent_candle_position": required_position,
@@ -1491,7 +1512,7 @@ class TrendIntelligenceEngine:
             log_regression_midline = (
                 _hourly_log_regression_midline(asset, direction)
                 if gate_active and hourly_data_fresh else {
-                    "status": "unknown", "timeframe": "1h", "length": 150,
+                    "status": "unknown", "timeframe": "1h", "length": 300,
                     "direction": "unknown", "slope": None, "slope_pct": None,
                     "previous_midline": None, "current_midline": None,
                     "expected_direction": direction, "allowed": False,
