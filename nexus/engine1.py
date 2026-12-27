@@ -660,7 +660,7 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
         "closed_1h_candles": len(c1), "closed_4h_candles": len(c4),
         "timeframes": {}, "daily_trend": daily_profile, "relative_strength_vs_btc": {},
         # Bounded closed 1h OHLCV history for Engine 2 RSI/fatigue gates and true 6h aggregation.
-        "discovery_1h_candles": [dict(row) for row in c1[-240:]],
+        "discovery_1h_candles": [dict(row) for row in c1[-360:]],
         "derivatives": {
             "quote_volume_24h": vol_quote, "open_interest": oi, "funding_rate": funding,
             "funding_context": "positive" if funding is not None and funding > 0 else
@@ -737,7 +737,7 @@ class MarketIntelligenceEngine:
         ticker_map = {str(t["symbol"]).upper(): t for t in tickers if t.get("symbol")}
         universe = sorted(ticker_map)
         symbols = sorted(set(universe) | {BTC_SYMBOL})
-        candles1, fail1 = self.client.get_many_1h(symbols, lookback_hours=240)
+        candles1, fail1 = self.client.get_many_1h(symbols, lookback_hours=360)
         candles4, fail4 = self.client.get_many_4h(symbols, lookback_hours=24*60)
         candles1d, fail1d = self.client.get_many_1d(symbols, lookback_days=60)
         btc1 = _closed_candles(candles1.get(BTC_SYMBOL, []), 3600, now_ms)
