@@ -92,7 +92,9 @@ def format_asset_summary(
     dots = format_six_alignment_line(item, six_tf)
     score = item.get("score")
     score_text = f" | امتیاز: {float(score):.1f}" if isinstance(score, (int, float)) else ""
-    fatigue = item.get("hourly_fatigue_guard") or {}
+    # Engine 2 candidates persist this field under asset_1h_fatigue_guard;
+    # entry plans and older snapshots use hourly_fatigue_guard.
+    fatigue = item.get("hourly_fatigue_guard") or item.get("asset_1h_fatigue_guard") or {}
     fatigue_score = fatigue.get("score")
     fatigue_status = {"healthy": "سالم", "caution": "احتیاط/خارج از فهرست", "blocked": "مسدود", "unknown": "نامشخص"}.get(fatigue.get("status"), "نامشخص")
     fatigue_text = (f" | خستگی ۱H: {fatigue_score}/100 ({fatigue_status})" if isinstance(fatigue_score, (int, float)) else " | خستگی ۱H: نامشخص")
@@ -157,6 +159,7 @@ def format_market_asset_summary(
         "technical_rating": snapshot.get("technical_rating") or {},
         "hourly": {"return_1h_pct": (h1.get("momentum_pct") or {}).get("1bar")},
         "daily_return_24h_pct": daily.get("return_24h_pct"),
+        "hourly_fatigue_guard": snapshot.get("hourly_fatigue_guard"),
     }
     raw_stage = (btc_hourly.get("stage") or h1.get("trend_lifecycle_stage") or h1.get("trend_stage")) if is_btc else daily.get("trend_stage")
     stage_fa = {
