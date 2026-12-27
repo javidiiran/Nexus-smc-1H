@@ -149,15 +149,37 @@ def _refresh_telegram_market_window_button(
             and str(button.get("callback_data") or "").startswith("asset_detail|")
         ]
         refreshed_keyboard = _telegram_inline_keyboard(engine2_document)
-        response = requests.post(
-            f"{API}/bot{telegram_token}/editMessageReplyMarkup",
-            json={
-                "chat_id": chat_id, "message_id": message_id,
-                "reply_markup": {"inline_keyboard": preserved_asset_buttons
-                                 + refreshed_keyboard.get("inline_keyboard", [])},
-            },
-            timeout=30,
-        )
+        payload = {
+            "chat_id": chat_id, "message_id": message_id,
+            "reply_markup": {"inline_keyboard": preserved_asset_buttons
+                             + refreshed_keyboard.get("inline_keyboard", [])},
+        }
+        # The listener and Engine 2 are independent runners. Retry transient
+        # Telegram/network failures so a single brief API hiccup cannot leave
+        # the visible market-window button stale for the next whole cycle.
+        response = None
+        for attempt in range(3):
+            try:
+                response = requests.post(
+                    f"{API}/bot{telegram_token}/editMessageReplyMarkup",
+                    json=payload, timeout=30,
+                )
+                if response.status_code == 429 or response.status_code >= 500:
+                    if attempt < 2:
+                        retry_after = 1
+                        try:
+                            retry_after = int((response.json().get("parameters") or {}).get("retry_after", 1))
+                        except (TypeError, ValueError, AttributeError):
+                            pass
+                        time.sleep(min(5, max(1, retry_after)))
+                        continue
+                break
+            except requests.RequestException:
+                if attempt >= 2:
+                    raise
+                time.sleep(2 ** attempt)
+        if response is None:
+            raise RuntimeError("Telegram market-window keyboard edit returned no response.")
         # Telegram returns HTTP 400 when the requested keyboard is already
         # identical; that is a successful no-op, not a failed refresh.
         if response.status_code == 400 and "message is not modified" in str(response.text).lower():
@@ -170,6 +192,10 @@ def _refresh_telegram_market_window_button(
         result = response.json()
         if not result.get("ok"):
             raise RuntimeError(f"Telegram rejected live menu refresh: {result}")
+        print(
+            f"Telegram market-window button refreshed on message {message_id}.",
+            flush=True,
+        )
     except Exception as exc:
         print(f"Telegram market-window button refresh skipped: {type(exc).__name__}: {exc}", flush=True)
 
