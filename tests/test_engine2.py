@@ -646,7 +646,7 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertIsNone(short["score"])
         self.assertEqual(short["reason"], "insufficient_24h_closed_1h_candles")
 
-    def test_top_ten_rank_by_continuation_score_with_daily_adx_er_priority(self):
+    def test_top_ten_rank_by_continuation_score_with_equal_weight_hourly_adx_er_and_24h_position(self):
         assets = {
             f"PF_A{i:02d}": asset(f"PF_A{i:02d}", float(25 - i), float(i))
             for i in range(25)
