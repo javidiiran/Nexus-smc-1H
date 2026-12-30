@@ -1584,7 +1584,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         result = self._run_btc_final_gate(direction="bullish", smc_direction="bullish")
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
-        self.assertEqual(result["direction_source"], "latest_aligned_BTC_15m_30m_SMC_breakouts")
+        self.assertEqual(result["direction_source"], "latest_valid_BTC_30m_SMC_breakout")
 
     def test_btc_final_gate_rejects_opposite_latest_15m_smc_breakout(self):
         result = self._run_btc_final_gate(
