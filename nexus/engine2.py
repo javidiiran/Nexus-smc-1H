@@ -1433,24 +1433,23 @@ class TrendIntelligenceEngine:
         candles_1h = _hourly_candles(btc)
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         hourly_data_fresh = _hourly_candles_fresh(candles_1h, now_ms)
-        fatigue = evaluate_hourly_fatigue(candles_1h, direction) if hourly_data_fresh else {
-            "status": "unknown", "blocked": False, "reason": "stale_or_missing_1h_candles"
-        }
-        fatigue_ok = hourly_data_fresh and fatigue.get("status") != "unknown" and not fatigue.get("blocked")
         breakout_time_ms = _smc_breakout_time_ms(event)
         breakout_age_ms = now_ms - breakout_time_ms if breakout_time_ms is not None else None
         window_time_valid = (
             breakout_age_ms is not None
             and -5 * 60 * 1000 <= breakout_age_ms <= BTC_PERMISSION_WINDOW_MS
         )
-        # Evaluate RSI on the latest fully closed 1H candle available at the
-        # moment the 30m SMC breakout candle closed; later RSI movement cannot
-        # revoke an already-open seven-hour permission window.
+        # All breakout-time BTC secondary checks use only 1H candles that had
+        # fully closed by the 30m SMC breakout candle's close.
         rsi_candles_at_break = (
             [row for row in candles_1h
              if int(row.get("time") or 0) + ONE_HOUR_MS <= breakout_time_ms]
             if breakout_time_ms is not None else []
         )
+        fatigue = evaluate_hourly_fatigue(rsi_candles_at_break, direction) if hourly_data_fresh else {
+            "status": "unknown", "blocked": False, "reason": "stale_or_missing_1h_candles"
+        }
+        fatigue_ok = hourly_data_fresh and fatigue.get("status") != "unknown" and not fatigue.get("blocked")
         rsi_value, rsi_signal = _rsi_signal_pair(rsi_candles_at_break)
         rsi_available = rsi_value is not None
         rsi_threshold_ok = bool(
