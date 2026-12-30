@@ -25,7 +25,8 @@ from .engine1 import MarketIntelligenceEngine
 from .engine2 import (
     TrendIntelligenceEngine, _hourly_candles, _hourly_candles_fresh,
     _quarter_hour_candles, _quarter_hour_candles_fresh, _hourly_trend_direction,
-    _continuation_opportunity_score, _number,
+    _continuation_opportunity_score, _number, _smc_breakout_time_ms,
+    BTC_PERMISSION_WINDOW_MS, ONE_HOUR_MS,
 )
 from .engine2_signals import EntryTradePlanner, _valid_entry_zone
 from .fatigue_guard import evaluate_hourly_fatigue
@@ -2592,7 +2593,7 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Revalidate aligned live BTC 15m/30m SMC breaks, directional 1H fatigue and RSI."""
+    """Revalidate the seven-hour BTC 30m SMC window, 15m confirmation and breakout-time RSI(14)."""
     checked_at = utc_now().isoformat()
     direction = str(direction or "").strip().lower()
     if direction not in ("bullish", "bearish"):
@@ -2601,8 +2602,8 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         now_ms = int(utc_now().timestamp() * 1000)
 
         # Re-read the BTC 30m structure immediately before signal issuance.
-        # The Engine 2 handoff is short-lived; its direction alone
-        # must not authorize a signal after a newer opposite SMC breakout.
+        # The latest confirmed 30m break owns a seven-hour window; a newer
+        # opposite break replaces it and therefore invalidates the old handoff.
         from .smc_breakout import candles_from_rows, latest_smc_breakout
         raw_30m = client.get_candles(BTC_SYMBOL, "30m", lookback_hours=240)
         closed_30m = _closed_candles(raw_30m, 30 * 60, now_ms)
@@ -2634,6 +2635,17 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
                 "btc_direction": live_direction, "breakout_color": live_color or "unknown",
                 "expected_breakout_color": expected_color,
                 "latest_smc_breakout": latest_breakout, "checked_at": checked_at,
+            }
+        breakout_event = (latest_breakout or {}).get("event") or latest_breakout or {}
+        breakout_time_ms = _smc_breakout_time_ms(breakout_event)
+        breakout_age_ms = now_ms - breakout_time_ms if breakout_time_ms is not None else None
+        if breakout_age_ms is None or breakout_age_ms < -5 * 60 * 1000 or breakout_age_ms > BTC_PERMISSION_WINDOW_MS:
+            return {
+                "allowed": False, "reason": "btc_30m_smc_seven_hour_window_expired_or_unknown",
+                "btc_direction": live_direction, "latest_smc_breakout": latest_breakout,
+                "window": {"duration_hours": 7, "started_at_ms": breakout_time_ms,
+                           "expires_at_ms": breakout_time_ms + BTC_PERMISSION_WINDOW_MS if breakout_time_ms is not None else None},
+                "checked_at": checked_at,
             }
 
         # A second, independent 15m SMC break must agree with the 30m break.
@@ -2686,28 +2698,38 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
             return {"allowed": False, "reason": "btc_hourly_fatigue_blocked",
                     "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
                     "latest_smc_breakout": latest_breakout, "checked_at": checked_at}
-        rsi_value, rsi_signal = _rsi_signal_pair(closed_1h)
-        if rsi_value is None or rsi_signal is None:
-            return {"allowed": False, "reason": "btc_hourly_rsi_signal_unavailable",
+        # RSI is checked against the 1H candle that had closed by the
+        # 30m breakout candle's close. Its later movement cannot terminate
+        # the seven-hour permission window.
+        rsi_candles_at_break = [
+            row for row in closed_1h
+            if int(row.get("time") or 0) + ONE_HOUR_MS <= breakout_time_ms
+        ]
+        rsi_value, rsi_signal = _rsi_signal_pair(rsi_candles_at_break)
+        if rsi_value is None:
+            return {"allowed": False, "reason": "btc_hourly_rsi_at_breakout_unavailable",
                     "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
                     "rsi_1h": {"status": "unknown", "value": rsi_value, "signal": rsi_signal},
                     "latest_smc_breakout": latest_breakout, "checked_at": checked_at}
-        rsi_aligned = rsi_value > rsi_signal if direction == "bullish" else rsi_value < rsi_signal
+        rsi_threshold_ok = rsi_value < 50.0 if direction == "bullish" else rsi_value > 50.0
         rsi_state = {"status": "ok", "value": round(rsi_value, 4),
-                     "signal": round(rsi_signal, 4), "allowed": bool(rsi_aligned),
-                     "timeframe": "1h",
-                     "rule": "BUY: RSI above SMA9 signal; SELL: RSI below SMA9 signal"}
-        if not rsi_aligned:
-            return {"allowed": False, "reason": "btc_hourly_rsi_signal_misaligned",
+                     "signal": round(rsi_signal, 4) if rsi_signal is not None else None,
+                     "allowed": bool(rsi_threshold_ok), "timeframe": "1h",
+                     "rule": "BUY: RSI below 50 at the SMC breakout; SELL: RSI above 50 at the SMC breakout"}
+        if not rsi_threshold_ok:
+            return {"allowed": False, "reason": "btc_hourly_rsi_not_on_required_side_of_50_at_breakout",
                     "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
                     "rsi_1h": rsi_state, "latest_smc_breakout": latest_breakout,
                     "checked_at": checked_at}
 
         return {
-            "allowed": True, "reason": "btc_15m_30m_smc_fatigue_and_rsi_confirmed",
+            "allowed": True, "reason": "btc_30m_smc_seven_hour_window_15m_fatigue_and_rsi50_confirmed",
             "btc_direction": direction,
-            "direction_source": "latest_aligned_BTC_15m_30m_SMC_breakouts",
+            "direction_source": "latest_valid_BTC_30m_SMC_breakout",
             "hourly_fatigue_guard": btc_fatigue, "rsi_1h": rsi_state,
+            "window": {"duration_hours": 7, "started_at_ms": breakout_time_ms,
+                       "expires_at_ms": breakout_time_ms + BTC_PERMISSION_WINDOW_MS,
+                       "remaining_seconds": max(0, int((breakout_time_ms + BTC_PERMISSION_WINDOW_MS - now_ms) / 1000))},
             "latest_smc_breakout": latest_breakout,
             "latest_15m_smc_breakout": latest_15m_breakout,
             "checked_at": checked_at,
