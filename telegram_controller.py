@@ -482,7 +482,7 @@ def send_current_assets_report() -> None:
         # Explicitly report all four mandatory BTC market-window conditions
         # for BOTH directions, using the same closed-candle calculations as Engine 2.
         from nexus.engine1 import _rsi_signal_pair
-        from nexus.engine2 import _hourly_candles
+        from nexus.engine2 import _hourly_candles, _smc_breakout_time_ms, BTC_PERMISSION_WINDOW_MS, ONE_HOUR_MS
         from nexus.fatigue_guard import evaluate_hourly_fatigue
 
         smc30 = btc.get("smc_30m_latest_breakout") or {}
@@ -490,10 +490,18 @@ def send_current_assets_report() -> None:
         smc_direction = str(smc30.get("direction") or smc_event.get("direction") or "").lower()
         smc_color = str(smc30.get("color") or smc_event.get("color") or "").lower()
         expected_smc_color = "green" if smc_direction == "bullish" else "red" if smc_direction == "bearish" else ""
+        breakout_time_ms = _smc_breakout_time_ms(smc_event)
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        breakout_age_ms = now_ms - breakout_time_ms if breakout_time_ms is not None else None
+        window_time_valid = (
+            breakout_age_ms is not None
+            and -5 * 60 * 1000 <= breakout_age_ms <= BTC_PERMISSION_WINDOW_MS
+        )
         smc_valid = (
             smc30.get("status") == "ok"
             and smc_direction in ("bullish", "bearish")
             and smc_color == expected_smc_color
+            and window_time_valid
         )
         smc15 = btc.get("smc_15m_latest_breakout") or {}
         smc15_event = smc15.get("event") or {}
@@ -505,18 +513,23 @@ def send_current_assets_report() -> None:
         )
         box_color = "🟢 سبز" if smc_color == "green" else "🔴 قرمز" if smc_color == "red" else "نامشخص"
         candles_1h = _hourly_candles(btc)
-        rsi_value, rsi_signal = _rsi_signal_pair(candles_1h)
-        rsi_available = rsi_value is not None and rsi_signal is not None
-        fatigue_buy = evaluate_hourly_fatigue(candles_1h, "bullish")
-        fatigue_sell = evaluate_hourly_fatigue(candles_1h, "bearish")
+        candles_at_break = (
+            [row for row in candles_1h
+             if int(row.get("time") or 0) + ONE_HOUR_MS <= breakout_time_ms]
+            if breakout_time_ms is not None else []
+        )
+        rsi_value, rsi_signal = _rsi_signal_pair(candles_at_break)
+        rsi_available = rsi_value is not None
+        fatigue_buy = evaluate_hourly_fatigue(candles_at_break, "bullish")
+        fatigue_sell = evaluate_hourly_fatigue(candles_at_break, "bearish")
 
         def fatigue_allowed(item: dict[str, Any]) -> bool:
             return item.get("status") != "unknown" and not item.get("blocked")
 
         smc_buy_ok = smc_valid and smc15_valid and smc_direction == "bullish"
         smc_sell_ok = smc_valid and smc15_valid and smc_direction == "bearish"
-        rsi_buy_ok = bool(rsi_available and rsi_value > rsi_signal)
-        rsi_sell_ok = bool(rsi_available and rsi_signal > rsi_value)
+        rsi_buy_ok = bool(rsi_available and rsi_value < 50.0)
+        rsi_sell_ok = bool(rsi_available and rsi_value > 50.0)
         fatigue_buy_ok = fatigue_allowed(fatigue_buy)
         fatigue_sell_ok = fatigue_allowed(fatigue_sell)
         snapshot_fresh = age_seconds is not None and -5 * 60 <= age_seconds <= 15 * 60
@@ -570,14 +583,14 @@ def send_current_assets_report() -> None:
         ])
         if rsi_available:
             lines.append(
-                f"۳) RSI یک‌ساعته BTC: {rsi_value:.2f} | خط سیگنال RSI(14)/SMA9: {rsi_signal:.2f}"
+                f"۳) RSI یک‌ساعته BTC در زمان شکست: {rsi_value:.2f}"
             )
             lines.append(
-                f"   BUY: {'✅ RSI بالای خط سیگنال' if rsi_buy_ok else '⛔ RSI بالای خط سیگنال نیست'} | "
-                f"SELL: {'✅ خط سیگنال بالای RSI' if rsi_sell_ok else '⛔ خط سیگنال بالای RSI نیست'}"
+                f"   BUY: {'✅ RSI زیر ۵۰' if rsi_buy_ok else '⛔ RSI زیر ۵۰ نیست'} | "
+                f"SELL: {'✅ RSI بالای ۵۰' if rsi_sell_ok else '⛔ RSI بالای ۵۰ نیست'}"
             )
         else:
-            lines.append("۳) RSI یک‌ساعته یا خط سیگنال: ⚠️ داده نامعتبر/ناقص؛ هر دو جهت رد.")
+            lines.append("۳) RSI یک‌ساعته در زمان شکست: ⚠️ داده نامعتبر/ناقص؛ پنجره باز نمی‌شود.")
 
         def fatigue_report(label: str, item: dict[str, Any], allowed: bool) -> str:
             status = str(item.get("status") or "unknown").lower()
@@ -661,17 +674,17 @@ def _btc_fatigue_status_line(gate: dict[str, Any]) -> str:
 
 def _btc_rsi_status_line(gate: dict[str, Any]) -> str:
     rsi = gate.get("rsi_1h") or {}
-    value, signal = rsi.get("value"), rsi.get("signal")
-    if rsi.get("status") != "ok" or value is None or signal is None:
-        return "⚠️ RSI یک‌ساعته بیت‌کوین یا خط سیگنال آن در دسترس نیست؛ پنجره بازار بسته است."
+    value = rsi.get("value")
+    if rsi.get("status") != "ok" or value is None:
+        return "⚠️ RSI یک‌ساعته بیت‌کوین در زمان شکست در دسترس نیست؛ پنجره بازار بسته است."
     direction = str(gate.get("direction") or "").lower()
     aligned = (
-        value > signal if direction == "bullish" else
-        value < signal if direction == "bearish" else False
+        value < 50.0 if direction == "bullish" else
+        value > 50.0 if direction == "bearish" else False
     )
-    relation = "RSI بالای خط سیگنال" if direction == "bullish" else "RSI پایین خط سیگنال" if direction == "bearish" else "جهت نامشخص"
+    relation = "RSI زیر ۵۰ در زمان شکست" if direction == "bullish" else "RSI بالای ۵۰ در زمان شکست" if direction == "bearish" else "جهت نامشخص"
     state = "تأیید" if aligned and rsi.get("allowed") is True else "رد؛ پنجره بازار بسته است"
-    return f"{'✅' if state == 'تأیید' else '⛔'} RSI یک‌ساعته BTC: {value:.2f} | خط سیگنال SMA9: {signal:.2f} | {relation} | {state}"
+    return f"{'✅' if state == 'تأیید' else '⛔'} RSI یک‌ساعته BTC: {value:.2f} | {relation} | {state}"
 
 
 def send_engine2_filter_report() -> None:
