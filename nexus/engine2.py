@@ -24,6 +24,33 @@ MAX_HOURLY_CANDLE_AGE_MS = 3 * ONE_HOUR_MS
 MAX_15M_CANDLE_AGE_MS = 3 * FIFTEEN_MINUTES_MS
 
 
+BTC_PERMISSION_WINDOW_MS = 7 * ONE_HOUR_MS
+
+def _smc_breakout_time_ms(event: dict[str, Any] | None) -> int | None:
+    """Read the confirmed SMC candle timestamp as Unix milliseconds."""
+    event = event if isinstance(event, dict) else {}
+    raw = event.get("candle_time") or event.get("time") or event.get("timestamp")
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        value = int(raw)
+        return value * 1000 if 0 < value < 10_000_000_000 else value if value > 0 else None
+    if isinstance(raw, str):
+        try:
+            numeric = float(raw)
+            value = int(numeric)
+            return value * 1000 if 0 < value < 10_000_000_000 else value if value > 0 else None
+        except (ValueError, OverflowError):
+            try:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return int(parsed.timestamp() * 1000)
+            except (ValueError, OverflowError):
+                return None
+    return None
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool):
         return None
@@ -1410,35 +1437,58 @@ class TrendIntelligenceEngine:
             "status": "unknown", "blocked": False, "reason": "stale_or_missing_1h_candles"
         }
         fatigue_ok = hourly_data_fresh and fatigue.get("status") != "unknown" and not fatigue.get("blocked")
-        rsi_value, rsi_signal = _rsi_signal_pair(candles_1h)
-        rsi_available = rsi_value is not None and rsi_signal is not None
-        rsi_aligned = bool(
+        breakout_time_ms = _smc_breakout_time_ms(event)
+        breakout_age_ms = now_ms - breakout_time_ms if breakout_time_ms is not None else None
+        window_time_valid = (
+            breakout_age_ms is not None
+            and -5 * 60 * 1000 <= breakout_age_ms <= BTC_PERMISSION_WINDOW_MS
+        )
+        # Evaluate RSI on the latest fully closed 1H candle available at the
+        # moment the 30m SMC breakout candle closed; later RSI movement cannot
+        # revoke an already-open seven-hour permission window.
+        rsi_candles_at_break = (
+            [row for row in candles_1h
+             if int(row.get("time") or 0) + ONE_HOUR_MS <= breakout_time_ms]
+            if breakout_time_ms is not None else []
+        )
+        rsi_value, rsi_signal = _rsi_signal_pair(rsi_candles_at_break)
+        rsi_available = rsi_value is not None
+        rsi_threshold_ok = bool(
             rsi_available and (
-                rsi_value > rsi_signal if direction == "bullish" else
-                rsi_signal > rsi_value if direction == "bearish" else False
+                rsi_value < 50.0 if direction == "bullish" else
+                rsi_value > 50.0 if direction == "bearish" else False
             )
         )
         smc_ok = (
             smc.get("status") == "ok" and direction in ("bullish", "bearish")
-            and breakout_color == expected_color
+            and breakout_color == expected_color and window_time_valid
         )
         smc_15m_aligned = (
             smc_15m.get("status") == "ok"
             and direction_15m in ("bullish", "bearish")
             and direction_15m == direction
         )
-        valid = smc_ok and smc_15m_aligned and fatigue_ok and rsi_aligned
+        valid = smc_ok and smc_15m_aligned and fatigue_ok and rsi_threshold_ok
+        expires_at_ms = breakout_time_ms + BTC_PERMISSION_WINDOW_MS if breakout_time_ms is not None else None
         return {
             "active": valid, "direction": direction if smc_ok else None,
+            "direction_source": "latest_valid_BTC_30m_SMC_breakout",
             "hourly_fatigue_guard": fatigue, "fatigue_allowed": fatigue_ok, "hourly_data_fresh": hourly_data_fresh,
             "rsi_1h": {"status": "ok" if rsi_available else "unknown",
                        "value": round(rsi_value, 4) if rsi_value is not None else None,
                        "signal": round(rsi_signal, 4) if rsi_signal is not None else None,
-                       "allowed": rsi_aligned, "timeframe": "1h",
-                       "rule": "BUY: RSI above SMA9 signal; SELL: RSI below SMA9 signal"},
-            "stage": "smc_15m_30m_aligned_breakout" if valid else "unknown",
-            "stage_fa": "شکست‌های هم‌جهت SMC در ۱۵ و ۳۰ دقیقه" if valid else "نامشخص",
-            "timeframe": "15m+30m", "source": "Scanner-1 LuxAlgo SMC latest aligned BTC 15m/30m breakouts",
+                       "allowed": rsi_threshold_ok, "timeframe": "1h",
+                       "rule": "BUY: RSI below 50 at the SMC breakout; SELL: RSI above 50 at the SMC breakout"},
+            "window": {
+                "duration_hours": 7,
+                "started_at_ms": breakout_time_ms,
+                "expires_at_ms": expires_at_ms,
+                "remaining_seconds": max(0, int((expires_at_ms - now_ms) / 1000)) if expires_at_ms is not None else 0,
+                "active_by_time": window_time_valid,
+            },
+            "stage": "smc_30m_breakout_7h_window" if valid else "unknown",
+            "stage_fa": "پنجره هفت‌ساعته شکست معتبر SMC سی‌دقیقه‌ای" if valid else "نامشخص",
+            "timeframe": "30m", "source": "BTC 30m SMC breakout; RSI(14) 1h threshold at breakout",
             "breakout_color": breakout_color,
             "smc_15m_confirmation": {
                 "status": smc_15m.get("status", "unavailable"),
@@ -1449,18 +1499,12 @@ class TrendIntelligenceEngine:
             },
             "event": event if valid else None,
             "last_closed_candle_time": event.get("candle_time"),
-            # Preserve every independently failed mandatory BTC gate condition.
-            # Direction-dependent RSI/fatigue checks are only meaningful after a
-            # valid directional 30m SMC breakout has been identified.
             "rejection_reasons": (
-                []
-                if valid else
-                (
-                    (["btc_30m_smc_breakout_unavailable"] if not smc_ok else [])
-                    + (["btc_15m_smc_breakout_missing_or_misaligned_with_30m"] if smc_ok and not smc_15m_aligned else [])
-                    + (["btc_hourly_fatigue_blocked_or_unknown"] if smc_ok and not fatigue_ok else [])
-                    + (["btc_hourly_rsi_signal_misaligned_or_unknown"] if smc_ok and not rsi_aligned else [])
-                )
+                [] if valid else
+                ([ "btc_30m_smc_breakout_unavailable"] if not smc_ok else [])
+                + ([ "btc_15m_smc_breakout_missing_or_misaligned_with_30m"] if smc_ok and not smc_15m_aligned else [])
+                + ([ "btc_hourly_fatigue_blocked_or_unknown"] if smc_ok and not fatigue_ok else [])
+                + ([ "btc_hourly_rsi_not_on_required_side_of_50_at_breakout"] if smc_ok and not rsi_threshold_ok else [])
             ),
             "confidence": None,
         }
