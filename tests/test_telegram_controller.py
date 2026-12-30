@@ -514,7 +514,7 @@ class TelegramControllerTests(unittest.TestCase):
         send_engine2_filter_report()
         report = send.call_args.args[0]
         self.assertIn("ارزیابی ارزها انجام نشده", report)
-        self.assertIn("RSI یک‌ساعته BTC با خط سیگنال هم‌جهت نیست", report)
+        self.assertIn("RSI یک‌ساعته BTC هنگام شکست در سمت مجاز سطح ۵۰ نیست", report)
 
     @patch("telegram_controller.send_asset_chart_photos")
     @patch("telegram_controller.send_report")
