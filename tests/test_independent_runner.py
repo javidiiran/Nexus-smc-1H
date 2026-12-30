@@ -1568,9 +1568,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "event_id": "btc-live-15m-breakout",
         } if smc_event else None)
         if rsi_aligned:
-            rsi_pair = (60.0, 50.0) if direction == "bullish" else (40.0, 50.0)
-        else:
             rsi_pair = (40.0, 50.0) if direction == "bullish" else (60.0, 50.0)
+        else:
+            rsi_pair = (60.0, 50.0) if direction == "bullish" else (40.0, 50.0)
+        breakout_time_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - 30 * 60 * 1000
+        if breakout is not None:
+            breakout["candle_time"] = breakout_time_ms
         with patch("nexus.independent_runner._closed_candles", side_effect=lambda raw, interval, now: raw):
             with patch("nexus.smc_breakout.latest_smc_breakout", side_effect=[breakout, breakout_15m]):
                 with patch("nexus.independent_runner.evaluate_hourly_fatigue", return_value=fatigue_result):
@@ -1633,13 +1636,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_direction"], "bullish")
 
-    def test_btc_final_gate_requires_directional_1h_rsi_signal_alignment(self):
+    def test_btc_final_gate_requires_rsi_below_or_above_50_at_breakout(self):
         for direction in ("bullish", "bearish"):
             allowed = self._run_btc_final_gate(direction=direction, rsi_aligned=True)
             blocked = self._run_btc_final_gate(direction=direction, rsi_aligned=False)
             self.assertTrue(allowed["allowed"], allowed)
             self.assertFalse(blocked["allowed"], blocked)
-            self.assertEqual(blocked["reason"], "btc_hourly_rsi_signal_misaligned")
+            self.assertEqual(blocked["reason"], "btc_hourly_rsi_not_on_required_side_of_50_at_breakout")
 
     def test_btc_final_gate_rejects_blocked_unknown_and_stale_1h_fatigue(self):
         blocked = self._run_btc_final_gate(fatigue_result={
