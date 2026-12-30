@@ -714,6 +714,9 @@ def _telegram_inline_keyboard(status_document: dict[str, Any] | None = None) -> 
                 "btc_hourly_rsi_signal_misaligned": "RSI 1h",
                 "btc_hourly_rsi_signal_misaligned_or_unknown": "RSI 1h",
                 "btc_hourly_rsi_signal_unavailable": "داده RSI 1h",
+                "btc_hourly_rsi_at_breakout_unavailable": "RSI 1h در زمان شکست",
+                "btc_hourly_rsi_not_on_required_side_of_50_at_breakout": "RSI 1h خارج از شرط ۵۰",
+                "btc_30m_smc_seven_hour_window_expired_or_unknown": "پنجره ۷ساعته منقضی",
                 "engine1_snapshot_missing": "داده موتور 1",
                 "engine1_snapshot_stale": "داده موتور 1 قدیمی",
                 "engine2_handoff_stale": "داده موتور 2 قدیمی",
@@ -868,6 +871,9 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "btc_1h_trend_is_late": "بیت‌کوین در انتهای روند یک‌ساعته است",
         "btc_1h_trend_stage_unavailable": "مرحله روند یک‌ساعته بیت‌کوین نامشخص است",
         "btc_hourly_rsi_signal_misaligned_or_unknown": "RSI یک‌ساعته بیت‌کوین نسبت به خط سیگنال در جهت مجاز نیست یا داده آن موجود نیست",
+        "btc_hourly_rsi_not_on_required_side_of_50_at_breakout": "RSI یک‌ساعته بیت‌کوین هنگام شکست در سمت مجاز سطح ۵۰ نیست",
+        "btc_hourly_rsi_at_breakout_unavailable": "RSI یک‌ساعته بیت‌کوین در زمان شکست موجود نیست",
+        "btc_30m_smc_seven_hour_window_expired_or_unknown": "پنجره هفت‌ساعته شکست SMC بیت‌کوین منقضی یا نامشخص است",
         "btc_hourly_fatigue_blocked_or_unknown": "بیت‌کوین در جهت مجاز در یک‌ساعته خسته است یا داده خستگی موجود نیست",
     }
     frames = btc.get("timeframes") or {}
