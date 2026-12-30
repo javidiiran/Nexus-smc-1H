@@ -763,30 +763,53 @@ class Engine2LevelSelectionTests(unittest.TestCase):
         self.assertEqual(sell["state"], "counter_correction")
         self.assertEqual(sell["reason"], "directional_departure_already_correcting")
 
-    def test_btc_four_condition_gate_requires_aligned_latest_15m_and_30m_breaks(self):
+    def test_btc_seven_hour_gate_requires_rsi_below_50_for_buy_and_aligned_15m(self):
         data = context("bullish")
-        with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \
+        with patch("nexus.engine2._rsi_signal_pair", return_value=(40.0, 50.0)), \
              patch("nexus.engine2.evaluate_hourly_fatigue",
                    return_value={"status": "healthy", "blocked": False}):
             gate = TrendIntelligenceEngine._btc_gate(data)
         self.assertTrue(gate["active"])
         self.assertEqual(gate["direction"], "bullish")
-        data["btc"]["smc_15m_latest_breakout"]["event"]["direction"] = "bearish"
+        self.assertEqual(gate["window"]["duration_hours"], 7)
+        self.assertGreater(gate["window"]["remaining_seconds"], 0)
+
         with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \
+             patch("nexus.engine2.evaluate_hourly_fatigue",
+                   return_value={"status": "healthy", "blocked": False}):
+            wrong_buy_rsi = TrendIntelligenceEngine._btc_gate(data)
+        self.assertFalse(wrong_buy_rsi["active"])
+        self.assertIn("btc_hourly_rsi_not_on_required_side_of_50_at_breakout",
+                      wrong_buy_rsi["rejection_reasons"])
+
+        data["btc"]["smc_15m_latest_breakout"]["event"]["direction"] = "bearish"
+        with patch("nexus.engine2._rsi_signal_pair", return_value=(40.0, 50.0)), \
              patch("nexus.engine2.evaluate_hourly_fatigue",
                    return_value={"status": "healthy", "blocked": False}):
             misaligned_15m = TrendIntelligenceEngine._btc_gate(data)
         self.assertFalse(misaligned_15m["active"])
         self.assertIn("btc_15m_smc_breakout_missing_or_misaligned_with_30m",
                       misaligned_15m["rejection_reasons"])
-        data["btc"]["smc_15m_latest_breakout"]["event"]["direction"] = "bullish"
-        data["btc"]["smc_30m_latest_breakout"]["color"] = "red"
-        data["btc"]["smc_30m_latest_breakout"]["event"]["color"] = "red"
+
+    def test_btc_sell_window_requires_rsi_above_50_at_breakout(self):
+        data = context("bearish")
         with patch("nexus.engine2._rsi_signal_pair", return_value=(60.0, 50.0)), \
              patch("nexus.engine2.evaluate_hourly_fatigue",
                    return_value={"status": "healthy", "blocked": False}):
-            closed = TrendIntelligenceEngine._btc_gate(data)
-        self.assertFalse(closed["active"])
+            gate = TrendIntelligenceEngine._btc_gate(data)
+        self.assertTrue(gate["active"])
+        self.assertEqual(gate["direction"], "bearish")
+
+    def test_btc_window_expires_after_seven_hours(self):
+        data = context("bullish")
+        data["btc"]["smc_30m_latest_breakout"]["event"]["candle_time"] -= 8 * 3600000
+        with patch("nexus.engine2._rsi_signal_pair", return_value=(40.0, 50.0)), \
+             patch("nexus.engine2.evaluate_hourly_fatigue",
+                   return_value={"status": "healthy", "blocked": False}):
+            gate = TrendIntelligenceEngine._btc_gate(data)
+        self.assertFalse(gate["active"])
+        self.assertFalse(gate["window"]["active_by_time"])
+        self.assertIn("btc_30m_smc_breakout_unavailable", gate["rejection_reasons"])
 
     def test_candidate_does_not_require_30m_asset_smc_alignment(self):
         data = context("bullish", {"PF_MISALIGNED_30M": asset("PF_MISALIGNED_30M")})
