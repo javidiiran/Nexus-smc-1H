@@ -539,15 +539,32 @@ ENGINE2_WINDOW_HISTORY_PATH = "data/btc_market_window_history.json"
 def _record_btc_market_window_transition(
     document: dict[str, Any], token: str, repository: str,
 ) -> None:
-    """Persist each contiguous BTC permission window once, across workflow runs."""
+    """Persist exact seven-hour BTC SMC windows and direction-change transitions."""
     now = utc_now()
     gate = document.get("btc_gate") or {}
+    window = gate.get("window") or {}
+    raw_direction = str(gate.get("direction") or "").lower()
     active = bool(
         document.get("source_engine1_fresh") is True
         and gate.get("active") is True
-        and str(gate.get("direction") or "").lower() in ("bullish", "bearish")
+        and raw_direction in ("bullish", "bearish")
     )
-    direction = str(gate.get("direction") or "").lower() if active else None
+    direction = raw_direction if active else None
+
+    def timestamp_from_ms(value: Any) -> datetime | None:
+        try:
+            number = float(value)
+            if number <= 0:
+                return None
+            return datetime.fromtimestamp(number / 1000.0, tz=timezone.utc)
+        except (TypeError, ValueError, OverflowError, OSError):
+            return None
+
+    breakout_start = timestamp_from_ms(window.get("started_at_ms"))
+    expiry = timestamp_from_ms(window.get("expires_at_ms"))
+    event = gate.get("event") or {}
+    event_id = str(event.get("event_id") or "") or None
+
     history, _ = load_json(ENGINE2_WINDOW_HISTORY_PATH, token, repository, default={})
     if not isinstance(history, dict):
         history = {}
@@ -555,16 +572,46 @@ def _record_btc_market_window_transition(
     last = intervals[-1] if intervals else None
     last_open = bool(isinstance(last, dict) and last.get("end_at") is None)
     last_direction = str(last.get("direction") or "").lower() if last_open else None
+    last_event_id = str(last.get("event_id") or "") or None if last_open else None
+
+    # A new SMC event restarts the seven-hour timer even when its direction
+    # matches the previous window. The same event across repeated cycles does not.
+    new_event = bool(
+        active and (
+            not last_open
+            or direction != last_direction
+            or (event_id and event_id != last_event_id)
+            or (breakout_start and parse_time(last.get("start_at")) and
+                breakout_start > parse_time(last.get("start_at")))
+        )
+    )
     changed = False
-    if last_open and (not active or direction != last_direction):
-        last["end_at"] = now.isoformat()
-        last["end_reason"] = "window_closed_or_direction_changed"
+    if last_open and (
+        not active or new_event
+    ):
+        if new_event and breakout_start is not None:
+            end_at = breakout_start
+            end_reason = "new_smc_breakout_replaced_previous_window"
+        elif not window.get("active_by_time", True) and expiry is not None:
+            end_at = expiry
+            end_reason = "seven_hour_window_expired"
+        elif raw_direction in ("bullish", "bearish") and raw_direction != last_direction and breakout_start is not None:
+            end_at = breakout_start
+            end_reason = "opposite_smc_breakout_cancelled_previous_window"
+        else:
+            end_at = now
+            end_reason = "window_closed_or_secondary_condition_failed"
+        last["end_at"] = end_at.isoformat()
+        last["end_reason"] = end_reason
         changed = True
         last_open = False
-    if active and (not last_open or direction != last_direction):
+
+    if active and not last_open:
+        start_at = breakout_start or now
         intervals.append({
-            "start_at": now.isoformat(), "end_at": None,
-            "direction": direction,
+            "start_at": start_at.isoformat(), "end_at": None,
+            "direction": direction, "event_id": event_id,
+            "expires_at": expiry.isoformat() if expiry is not None else None,
         })
         changed = True
     if not changed:
@@ -577,16 +624,15 @@ def _record_btc_market_window_transition(
         if start is not None and (end is None or end >= cutoff):
             retained.append(item)
     history = {
-        "schema_version": "nexus.btc_market_window_history.v1",
+        "schema_version": "nexus.btc_market_window_history.v2",
         "updated_at": now.isoformat(),
         "tracking_started_at": history.get("tracking_started_at") or now.isoformat(),
         "intervals": retained,
     }
     save_json(
         ENGINE2_WINDOW_HISTORY_PATH, history, token, repository,
-        "Record NEXUS BTC market-window open/close intervals",
+        "Record NEXUS BTC seven-hour SMC permission windows",
     )
-
 
 def _close_engine2_handoff(
     document: dict[str, Any], token: str, repository: str,
