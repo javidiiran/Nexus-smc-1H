@@ -2689,7 +2689,11 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
             return {"allowed": False, "reason": "btc_hourly_fatigue_data_stale",
                     "btc_direction": direction, "latest_smc_breakout": latest_breakout,
                     "checked_at": checked_at}
-        btc_fatigue = evaluate_hourly_fatigue(closed_1h, direction)
+        rsi_candles_at_break = [
+            row for row in closed_1h
+            if int(row.get("time") or 0) + ONE_HOUR_MS <= breakout_time_ms
+        ]
+        btc_fatigue = evaluate_hourly_fatigue(rsi_candles_at_break, direction)
         if btc_fatigue.get("status") == "unknown":
             return {"allowed": False, "reason": "btc_hourly_fatigue_data_unavailable",
                     "btc_direction": direction, "hourly_fatigue_guard": btc_fatigue,
@@ -2701,10 +2705,6 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         # RSI is checked against the 1H candle that had closed by the
         # 30m breakout candle's close. Its later movement cannot terminate
         # the seven-hour permission window.
-        rsi_candles_at_break = [
-            row for row in closed_1h
-            if int(row.get("time") or 0) + ONE_HOUR_MS <= breakout_time_ms
-        ]
         rsi_value, rsi_signal = _rsi_signal_pair(rsi_candles_at_break)
         if rsi_value is None:
             return {"allowed": False, "reason": "btc_hourly_rsi_at_breakout_unavailable",
