@@ -20,6 +20,12 @@ Send these commands in the configured HUB destination chat:
 - `/balance`: live Futures wallet equity, wallet balance, available balance, margin balance, and frozen amount by currency.
 - `/positions`: current LBank Futures positions, entry/mark prices, exchange SL/TP, unrealized PnL, and initial margin.
 - `/signals`: latest 20 received signals and their explicit lifecycle status.
+- `/contracts [page|SYMBOL]`: live linear-contract metadata; 25 contracts per page, or one requested symbol.
+- `/candidates PF_SYMBOL`: informational base-asset matches for a Kraken Futures source symbol. This is not an approved mapping.
+- `/openorders [SYMBOL]`: currently open LBank Futures orders.
+- `/orders`: historical orders from the last seven days.
+- `/trades SYMBOL`: actual execution records for a symbol over the last seven days.
+- `/order ORDER_ID`: order detail by LBank order ID.
 - `/report`: balance, positions, and signal ledger.
 
 A BTC-Log signal is initially recorded as `received` / `not_submitted`. The bot does not claim that it was traded. TP/SL completion is not inferred from BTC-Log portfolio commentary; it must be reconciled against LBank order/position history before a signal can be marked `closed_tp` or `closed_sl`.
@@ -46,7 +52,7 @@ For LBank API keys, use read-only/query permissions only. Never grant withdrawal
 
 ## LBank API and live-trading gate
 
-The adapter follows LBank's V3 signed-request format and implements read-only Futures wallet balance, positions, contract metadata, seven-day order history, and trade-history queries by an explicit symbol or order ID. POST request bodies are serialized once and the exact transmitted bytes are used for signature generation. LBank's current V3 documentation states that order placement is beta-gated and may return `1710018` unless LBank enables endpoint access. In addition, BTC-Log symbols such as `PF_XBTUSD` are not automatically mapped to LBank V3 contract symbols. Source-to-LBank symbol mappings must be explicitly configured and checked against online contract metadata; the code deliberately does not infer mappings such as PF_XBTUSD to BTCUSDT. Quantity precision, minimum notional, account mode, margin mode, leverage, order placement, fill reconciliation, TP/SL closure classification, and end-to-end sandbox/live verification remain mandatory before any real order feature can be enabled.
+The adapter follows LBank's V3 signed-request format and implements read-only Futures wallet balance, positions, contract metadata, current open orders, order details, historical orders, and trade-history queries. The Telegram interface exposes contract pagination, candidate base-asset matching, open orders, seven-day executions, and individual order details. POST request bodies are serialized once and the exact transmitted bytes are used for signature generation. LBank's current V3 documentation states that order placement is beta-gated and may return `1710018` unless LBank enables endpoint access. In addition, BTC-Log symbols such as `PF_XBTUSD` are not automatically mapped to LBank V3 contract symbols. The `/candidates PF_XBTUSD` helper only suggests online linear contracts with the same base asset (normalizing Kraken XBT to BTC); it does not approve a mapping. Quote/settlement currency, contract specification, quantity unit, and economic equivalence still require manual review. Source-to-LBank mappings must be explicitly configured and checked against online contract metadata; the code deliberately does not infer mappings such as PF_XBTUSD to BTCUSDT. Quantity precision, minimum notional, account mode, margin mode, leverage, order placement, fill reconciliation, TP/SL closure classification, and end-to-end sandbox/live verification remain mandatory before any real order feature can be enabled.
 
 No order is sent by this repository. The `place_order` method intentionally fails closed.
 
