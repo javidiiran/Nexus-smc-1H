@@ -42,7 +42,7 @@ class LBankV3Tests(unittest.TestCase):
     def test_signature_uses_v3_newline_payload(self):
         timestamp = "1700000000000000000"
         nonce = "001122"
-        payload = f"GET\\n/api/v3/position/list\\ncategory=linear&limit=100\\n\\n{timestamp}\\n{nonce}"
+        payload = f"GET\n/api/v3/position/list\ncategory=linear&limit=100\n\n{timestamp}\n{nonce}"
         expected = hmac.new(b"secret", payload.encode(), hashlib.sha256).hexdigest()
         actual = LBankClient._signature(
             "secret", "GET", "/api/v3/position/list",
@@ -61,7 +61,7 @@ class LBankV3Tests(unittest.TestCase):
         self.assertEqual(len(kwargs["headers"]["ex-signature"]), 64)
         timestamp = kwargs["headers"]["ex-timestamp"]
         nonce = kwargs["headers"]["ex-nonce"]
-        payload = f"POST\\n/api/v3/order/user/history\\n\\n{hashlib.sha256(sent).hexdigest()}\\n{timestamp}\\n{nonce}"
+        payload = f"POST\n/api/v3/order/user/history\n\n{hashlib.sha256(sent).hexdigest()}\n{timestamp}\n{nonce}"
         expected = hmac.new(b"secret", payload.encode(), hashlib.sha256).hexdigest()
         self.assertEqual(kwargs["headers"]["ex-signature"], expected)
 
