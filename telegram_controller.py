@@ -61,19 +61,109 @@ def send_balance(lbank: LBankClient) -> None:
     notify("\n".join(lines))
 
 
-def send_contracts(lbank: LBankClient, symbol: str | None = None) -> None:
+def send_contracts(lbank: LBankClient, argument: str | None = None) -> None:
+    page = 1
+    symbol = argument
+    if argument and argument.isdigit():
+        page = max(1, int(argument))
+        symbol = None
     instruments = lbank.get_instruments("linear", symbol=symbol)
     if not instruments:
         notify("برای این نماد قرارداد خطی فعالی در فهرست LBank پیدا نشد.")
         return
-    lines = ["📚 مشخصات قراردادهای LBank Futures", "این فهرست فقط اطلاعات بازار است؛ هیچ نمادی خودکار به سیگنال متصل نمی‌شود."]
-    for item in instruments[:25]:
+    page_size = 25
+    total_pages = max(1, (len(instruments) + page_size - 1) // page_size)
+    if page > total_pages:
+        notify(f"صفحه نامعتبر است؛ تعداد صفحات موجود: {total_pages}")
+        return
+    start = (page - 1) * page_size
+    lines = [f"📚 مشخصات قراردادهای LBank Futures | صفحه {page}/{total_pages}",
+             "این فهرست فقط اطلاعات بازار است؛ هیچ نمادی خودکار به سیگنال متصل نمی‌شود."]
+    for item in instruments[start:start + page_size]:
         lines.append(
             f"\n{item.get('symbol', '?')} | {item.get('status', '?')} | state={item.get('state', '?')}"
             f"\nحداقل مقدار: {item.get('minOrderQty', '?')} | حداقل ارزش: {item.get('minOrderAmount', '?')}"
             f"\nگام مقدار: {item.get('quantityPrecision', '?')} | دقت قیمت: {item.get('pricePrecision', '?')}"
         )
     notify("\n".join(lines))
+
+
+def send_mapping_candidates(lbank: LBankClient, source_symbol: str | None) -> None:
+    if not source_symbol:
+        notify("نماد منبع را مشخص کن؛ نمونه: /candidates PF_XBTUSD")
+        return
+    instruments = lbank.get_instruments("linear")
+    candidates = lbank.candidate_contracts(source_symbol, instruments)
+    if not candidates:
+        notify(f"برای {source_symbol} قرارداد خطی آنلاین با دارایی پایه هم‌نام پیدا نشد.")
+        return
+    lines = [f"🔎 نامزدهای احتمالی برای {source_symbol}",
+             "هشدار: تطبیق فقط بر اساس دارایی پایه است؛ این نتیجه تأیید نهایی نماد، نوع قرارداد یا ارز تسویه نیست."]
+    for item in candidates:
+        lines.append(
+            f"\\n{item.get('symbol')} | base={item.get('baseCoin')} | quote={item.get('quoteCoin')}"
+            f"\\nحداقل مقدار: {item.get('minOrderQty')} | حداقل ارزش: {item.get('minOrderAmount')}"
+            f" | گام مقدار: {item.get('quantityPrecision')}"
+        )
+    notify("\\n".join(lines))
+
+
+def send_open_orders(lbank: LBankClient, symbol: str | None = None) -> None:
+    orders = lbank.get_current_orders(symbol=symbol)
+    if not orders:
+        notify("در حال حاضر سفارش باز Futures در LBank پیدا نشد.")
+        return
+    lines = ["📋 سفارش‌های باز LBank"]
+    for order in orders[:15]:
+        lines.append(
+            f"\\n{order.get('symbol', '?')} | {order.get('side', '?')} | {order.get('orderStatus', '?')}"
+            f"\\nنوع: {order.get('orderType', '?')} | مقدار: {order.get('orderQty', '?')}"
+            f" | اجراشده: {order.get('cumExecQty', '?')} | باقی‌مانده: {order.get('leavesQty', '?')}"
+            f"\\nOrder ID: {order.get('orderId', '?')}"
+        )
+    notify("\\n".join(lines))
+
+
+def send_trade_history(lbank: LBankClient, symbol: str | None) -> None:
+    if not symbol:
+        notify("نماد قرارداد را مشخص کن؛ نمونه: /trades BTCUSDT")
+        return
+    end_time = time.time_ns() // 1_000_000
+    start_time = end_time - 7 * 24 * 60 * 60 * 1000
+    trades = lbank.get_trade_history(start_time, end_time, symbol=symbol, page_size=100)
+    if not trades:
+        notify(f"برای {symbol} در هفت روز اخیر اجرای سفارشی پیدا نشد.")
+        return
+    lines = [f"🧾 اجراهای واقعی LBank | {symbol} | هفت روز اخیر"]
+    for trade in trades[:15]:
+        lines.append(
+            f"\\n{trade.get('action', '?')} | {trade.get('side', '?')} | قیمت: {trade.get('execPrice', '?')}"
+            f"\\nمقدار: {trade.get('execQty', '?')} | کارمزد: {trade.get('execFee', '?')} {trade.get('settleCoin', '')}"
+            f" | PnL تحقق‌یافته: {trade.get('cumClosedPnl', '?')}"
+            f"\\nOrder: {trade.get('orderId', '?')} | Exec: {trade.get('execId', '?')}"
+        )
+    notify("\\n".join(lines))
+
+
+def send_order_detail(lbank: LBankClient, order_id: str | None) -> None:
+    if not order_id:
+        notify("شناسه سفارش را مشخص کن؛ نمونه: /order ORDER_ID")
+        return
+    items = lbank.get_order_details(order_id=order_id)
+    if not items:
+        notify("جزئیات سفارشی برای این شناسه پیدا نشد.")
+        return
+    lines = ["🔍 جزئیات سفارش LBank"]
+    for item in items[:10]:
+        lines.append(
+            f"\\n{item.get('symbol', '?')} | {item.get('side', '?')} | {item.get('orderStatus', '?')}"
+            f"\\nمقدار: {item.get('orderQty', '?')} | اجرا: {item.get('cumExecQty', '?')}"
+            f" | میانگین: {item.get('avgPrice', '?')}"
+            f"\\nاهرم: {item.get('leverage', '?')}x | Margin: {item.get('isolated', '?')}"
+            f" | SL: {item.get('slTriggerPrice', '?')} | TP: {item.get('tpTriggerPrice', '?')}"
+            f"\\nOrder ID: {item.get('orderId', '?')} | Link: {item.get('orderLinkId', '?')}"
+        )
+    notify("\\n".join(lines))
 
 
 def send_order_history(lbank: LBankClient) -> None:
@@ -152,7 +242,8 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
             "/signals — آخرین سیگنال‌ها و وضعیت ثبت‌شده\n"
             "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها"
         )
-    elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders"}:
+    elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders",
+                     "/candidates", "/openorders", "/trades", "/order"}:
         try:
             if command in {"/balance", "/report"}:
                 send_balance(lbank)
@@ -164,6 +255,14 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
                 send_contracts(lbank, argument)
             if command == "/orders":
                 send_order_history(lbank)
+            if command == "/candidates":
+                send_mapping_candidates(lbank, argument)
+            if command == "/openorders":
+                send_open_orders(lbank, argument)
+            if command == "/trades":
+                send_trade_history(lbank, argument)
+            if command == "/order":
+                send_order_detail(lbank, argument)
         except Exception as exc:
             # Keep polling alive when exchange credentials or API access are unavailable.
             notify(f"⚠️ دریافت اطلاعات ناموفق بود: {exc}")
