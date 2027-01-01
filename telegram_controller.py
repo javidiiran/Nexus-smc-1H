@@ -61,6 +61,41 @@ def send_balance(lbank: LBankClient) -> None:
     notify("\n".join(lines))
 
 
+def send_contracts(lbank: LBankClient, symbol: str | None = None) -> None:
+    instruments = lbank.get_instruments("linear", symbol=symbol)
+    if not instruments:
+        notify("برای این نماد قرارداد خطی فعالی در فهرست LBank پیدا نشد.")
+        return
+    lines = ["📚 مشخصات قراردادهای LBank Futures", "این فهرست فقط اطلاعات بازار است؛ هیچ نمادی خودکار به سیگنال متصل نمی‌شود."]
+    for item in instruments[:25]:
+        lines.append(
+            f"\\n{item.get('symbol', '?')} | {item.get('status', '?')} | state={item.get('state', '?')}"
+            f"\\nحداقل مقدار: {item.get('minOrderQty', '?')} | حداقل ارزش: {item.get('minOrderAmount', '?')}"
+            f"\\nگام مقدار: {item.get('quantityPrecision', '?')} | دقت قیمت: {item.get('pricePrecision', '?')}"
+        )
+    notify("\\n".join(lines))
+
+
+def send_order_history(lbank: LBankClient) -> None:
+    end_time = time.time_ns() // 1_000_000
+    start_time = end_time - 7 * 24 * 60 * 60 * 1000
+    orders = lbank.get_order_history(start_time, end_time, page_size=100)
+    if not orders:
+        notify("در هفت روز اخیر سفارشی در تاریخچه LBank پیدا نشد.")
+        return
+    lines = ["🧾 تاریخچه سفارش‌های LBank | ۷ روز اخیر"]
+    for order in orders[:12]:
+        lines.append(
+            f"\\n{order.get('symbol', '?')} | {order.get('side', '?')} | {order.get('orderStatus', '?')}"
+            f"\\nمقدار: {order.get('orderQty', '?')} | اجراشده: {order.get('cumExecQty', '?')}"
+            f" | میانگین اجرا: {order.get('avgPrice', '?')}"
+            f"\\nOrder ID: {order.get('orderId', '?')}"
+        )
+    if len(orders) > 12:
+        lines.append(f"\\nفقط ۱۲ مورد از {len(orders)} سفارش نمایش داده شد.")
+    notify("\\n".join(lines))
+
+
 def send_positions(lbank: LBankClient) -> None:
     positions = lbank.get_positions()
     active = [p for p in positions if float(p.get("qty") or 0) != 0]
@@ -106,7 +141,9 @@ def send_signals(store: SignalStore) -> None:
 
 
 def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
-    command = (text or "").strip().split(maxsplit=1)[0].split("@")[0].lower()
+    parts = (text or "").strip().split(maxsplit=1)
+    command = parts[0].split("@")[0].lower() if parts else ""
+    argument = parts[1].strip().upper() if len(parts) > 1 else None
     if command in {"/start", "/help"}:
         notify(
             "NEXUS TRADE HUB\n"
@@ -115,7 +152,7 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
             "/signals — آخرین سیگنال‌ها و وضعیت ثبت‌شده\n"
             "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها"
         )
-    elif command in {"/balance", "/positions", "/signals", "/report"}:
+    elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders"}:
         try:
             if command in {"/balance", "/report"}:
                 send_balance(lbank)
@@ -123,6 +160,10 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
                 send_positions(lbank)
             if command in {"/signals", "/report"}:
                 send_signals(store)
+            if command == "/contracts":
+                send_contracts(lbank, argument)
+            if command == "/orders":
+                send_order_history(lbank)
         except Exception as exc:
             # Keep polling alive when exchange credentials or API access are unavailable.
             notify(f"⚠️ دریافت اطلاعات ناموفق بود: {exc}")
