@@ -115,16 +115,17 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
             "/signals — آخرین سیگنال‌ها و وضعیت ثبت‌شده\n"
             "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها"
         )
-    elif command == "/balance":
-        send_balance(lbank)
-    elif command == "/positions":
-        send_positions(lbank)
-    elif command == "/signals":
-        send_signals(store)
-    elif command == "/report":
-        send_balance(lbank)
-        send_positions(lbank)
-        send_signals(store)
+    elif command in {"/balance", "/positions", "/signals", "/report"}:
+        try:
+            if command in {"/balance", "/report"}:
+                send_balance(lbank)
+            if command in {"/positions", "/report"}:
+                send_positions(lbank)
+            if command in {"/signals", "/report"}:
+                send_signals(store)
+        except Exception as exc:
+            # Keep polling alive when exchange credentials or API access are unavailable.
+            notify(f"⚠️ دریافت اطلاعات ناموفق بود: {exc}")
     else:
         return False
     return True
