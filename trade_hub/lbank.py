@@ -48,7 +48,7 @@ class LBankClient:
         method = method.upper()
         body_hash = hashlib.sha256(body).hexdigest() if method == "POST" else ""
         canonical_query = query if method == "GET" else ""
-        payload = f"{method}\\n{path}\\n{canonical_query}\\n{body_hash}\\n{timestamp}\\n{nonce}"
+        payload = f"{method}\n{path}\n{canonical_query}\n{body_hash}\n{timestamp}\n{nonce}"
         return hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
     @staticmethod
