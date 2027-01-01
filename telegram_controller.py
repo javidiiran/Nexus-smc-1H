@@ -217,18 +217,18 @@ def send_hyperliquid_account(client: HyperliquidClient, address: str | None,
                 continue
             if size:
                 active.append((position, size))
-        lines.append("\\nپوزیشن‌های باز:")
+        lines.append("\nپوزیشن‌های باز:")
         if not active:
             lines.append("پوزیشن بازی وجود ندارد.")
         for position, size in active:
             direction = "LONG" if size > 0 else "SHORT"
             lines.append(
-                f"\\n{position.get('coin', '?')} | {direction} | اندازه: {abs(size)}"
-                f"\\nورود: {_money(position.get('entryPx'))} | لیکوییدیشن: {_money(position.get('liquidationPx'))}"
-                f"\\nاهرم: {(position.get('leverage') or {}).get('value', '?')}x"
+                f"\n{position.get('coin', '?')} | {direction} | اندازه: {abs(size)}"
+                f"\nورود: {_money(position.get('entryPx'))} | لیکوییدیشن: {_money(position.get('liquidationPx'))}"
+                f"\nاهرم: {(position.get('leverage') or {}).get('value', '?')}x"
                 f" | PnL شناور: {_money(position.get('unrealizedPnl'))}"
             )
-    notify("\\n".join(lines))
+    notify("\n".join(lines))
 
 
 def send_hyperliquid_orders(client: HyperliquidClient, address: str | None) -> None:
@@ -243,11 +243,11 @@ def send_hyperliquid_orders(client: HyperliquidClient, address: str | None) -> N
     for order in orders[:15]:
         side = "BUY" if order.get("side") == "B" else "SELL"
         lines.append(
-            f"\\n{order.get('coin', '?')} | {side} | {order.get('orderType', '?')}"
-            f"\\nقیمت: {order.get('limitPx', '?')} | اندازه باقیمانده: {order.get('sz', '?')}"
+            f"\n{order.get('coin', '?')} | {side} | {order.get('orderType', '?')}"
+            f"\nقیمت: {order.get('limitPx', '?')} | اندازه باقیمانده: {order.get('sz', '?')}"
             f" | Trigger: {order.get('triggerPx', '?')} | ID: {order.get('oid', '?')}"
         )
-    notify("\\n".join(lines))
+    notify("\n".join(lines))
 
 
 def send_positions(lbank: LBankClient) -> None:
@@ -402,7 +402,8 @@ def send_signals(store: SignalStore) -> None:
     notify("\n".join(lines))
 
 
-def handle_command(text: str, store: SignalStore, lbank: LBankClient,\n                   hyperliquid: HyperliquidClient, hl_address: str | None) -> bool:\n    parts = (text or "").strip().split(maxsplit=1)
+def handle_command(text: str, store: SignalStore, lbank: LBankClient,
+                   hyperliquid: HyperliquidClient, hl_address: str | None) -> bool:\n    parts = (text or "").strip().split(maxsplit=1)
     command = parts[0].split("@")[0].lower() if parts else ""
     argument = parts[1].strip().upper() if len(parts) > 1 else None
     if command in {"/start", "/help"}:
