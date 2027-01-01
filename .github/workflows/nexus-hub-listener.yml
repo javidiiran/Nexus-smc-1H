@@ -37,6 +37,9 @@ jobs:
           restore-keys: |
             nexus-hub-ledger-
 
+      - name: اجرای تست‌های واحد
+        run: python -m unittest discover -s tests -v
+
       - name: اجرای دریافت‌کننده تلگرام
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
