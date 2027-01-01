@@ -47,5 +47,6 @@ jobs:
           BTC_LOG_CHAT_ID: ${{ secrets.BTC_LOG_CHAT_ID }}
           LBANK_API_KEY: ${{ secrets.LBANK_API_KEY }}
           LBANK_API_SECRET: ${{ secrets.LBANK_API_SECRET }}
+          LBANK_SYMBOL_MAP: ${{ secrets.LBANK_SYMBOL_MAP }}
           LISTENER_RUN_SECONDS: "240"
         run: python telegram_controller.py
