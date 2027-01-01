@@ -67,7 +67,7 @@ class LBankV3Tests(unittest.TestCase):
 
     def test_public_instruments_request_and_explicit_mapping(self):
         session = FakeSession({"code": 200, "data": {"list": [
-            {"symbol": "BTCUSDT", "category": "linear", "status": "online", "state": 1}
+            {"symbol": "BTCUSDT", "baseCoin": "BTC", "category": "linear", "status": "online", "state": 1}
         ]}})
         client = LBankClient(session=session)
         instruments = client.get_instruments()
