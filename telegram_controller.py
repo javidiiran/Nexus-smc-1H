@@ -8,6 +8,7 @@ import requests
 from trade_hub.database import SignalStore
 from trade_hub.parser import parse_message
 from trade_hub.lbank import LBankClient
+from trade_hub.hyperliquid import HyperliquidClient
 from trade_hub.risk import calculate_exchange_position
 
 API = "https://api.telegram.org"
@@ -193,6 +194,62 @@ def send_order_history(lbank: LBankClient) -> None:
     notify("\n".join(lines))
 
 
+def send_hyperliquid_account(client: HyperliquidClient, address: str | None,
+                             *, include_positions: bool = True) -> None:
+    if not address:
+        notify("برای اتصال خواندنی Hyperliquid، متغیر HL_ACCOUNT_ADDRESS را در GitHub Actions تنظیم کن.")
+        return
+    state = client.get_user_state(address)
+    margin = state.get("marginSummary") or {}
+    lines = [
+        f"📊 حساب Hyperliquid | {client.environment.upper()} | فقط خواندنی",
+        f"ارزش حساب: {_money(margin.get('accountValue'))} USDC",
+        f"مارجین مصرف‌شده: {_money(margin.get('totalMarginUsed'))} USDC",
+        f"موجودی قابل برداشت: {_money(state.get('withdrawable'))} USDC",
+    ]
+    if include_positions:
+        active = []
+        for row in state.get("assetPositions", []):
+            position = row.get("position") or {}
+            try:
+                size = float(position.get("szi") or 0)
+            except (TypeError, ValueError):
+                continue
+            if size:
+                active.append((position, size))
+        lines.append("\\nپوزیشن‌های باز:")
+        if not active:
+            lines.append("پوزیشن بازی وجود ندارد.")
+        for position, size in active:
+            direction = "LONG" if size > 0 else "SHORT"
+            lines.append(
+                f"\\n{position.get('coin', '?')} | {direction} | اندازه: {abs(size)}"
+                f"\\nورود: {_money(position.get('entryPx'))} | لیکوییدیشن: {_money(position.get('liquidationPx'))}"
+                f"\\nاهرم: {(position.get('leverage') or {}).get('value', '?')}x"
+                f" | PnL شناور: {_money(position.get('unrealizedPnl'))}"
+            )
+    notify("\\n".join(lines))
+
+
+def send_hyperliquid_orders(client: HyperliquidClient, address: str | None) -> None:
+    if not address:
+        notify("برای اتصال خواندنی Hyperliquid، متغیر HL_ACCOUNT_ADDRESS را در GitHub Actions تنظیم کن.")
+        return
+    orders = client.get_open_orders(address)
+    if not orders:
+        notify(f"در Hyperliquid ({client.environment.upper()}) سفارش بازی وجود ندارد.")
+        return
+    lines = [f"📋 سفارش‌های باز Hyperliquid | {client.environment.upper()} | فقط خواندنی"]
+    for order in orders[:15]:
+        side = "BUY" if order.get("side") == "B" else "SELL"
+        lines.append(
+            f"\\n{order.get('coin', '?')} | {side} | {order.get('orderType', '?')}"
+            f"\\nقیمت: {order.get('limitPx', '?')} | اندازه باقیمانده: {order.get('sz', '?')}"
+            f" | Trigger: {order.get('triggerPx', '?')} | ID: {order.get('oid', '?')}"
+        )
+    notify("\\n".join(lines))
+
+
 def send_positions(lbank: LBankClient) -> None:
     positions = lbank.get_positions()
     active = [p for p in positions if float(p.get("qty") or 0) != 0]
@@ -345,8 +402,7 @@ def send_signals(store: SignalStore) -> None:
     notify("\n".join(lines))
 
 
-def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
-    parts = (text or "").strip().split(maxsplit=1)
+def handle_command(text: str, store: SignalStore, lbank: LBankClient,\n                   hyperliquid: HyperliquidClient, hl_address: str | None) -> bool:\n    parts = (text or "").strip().split(maxsplit=1)
     command = parts[0].split("@")[0].lower() if parts else ""
     argument = parts[1].strip().upper() if len(parts) > 1 else None
     if command in {"/start", "/help"}:
@@ -361,10 +417,13 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
             "/orders — تاریخچه سفارش‌های هفت روز اخیر\n"
             "/trades SYMBOL — اجراهای واقعی هفت روز اخیر\n"
             "/order ORDER_ID — جزئیات سفارش\n"
-            "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها"
+            "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها\\n"
+            "/hl_balance — موجودی و پوزیشن‌های Hyperliquid (فقط خواندنی)\\n"
+            "/hl_orders — سفارش‌های باز Hyperliquid (فقط خواندنی)"
         )
     elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders",
-                     "/candidates", "/openorders", "/trades", "/order", "/settings", "/size"}:
+                     "/candidates", "/openorders", "/trades", "/order", "/settings", "/size",
+                     "/hl_balance", "/hl_positions", "/hl_orders"}:
         try:
             if command in {"/balance", "/report"}:
                 send_balance(lbank)
@@ -388,6 +447,11 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
                 send_contract_settings(lbank, argument)
             if command == "/size":
                 send_position_size(store, lbank, argument)
+            if command in {"/hl_balance", "/hl_positions"}:
+                send_hyperliquid_account(hyperliquid, hl_address,
+                                         include_positions=(command == "/hl_positions"))
+            if command == "/hl_orders":
+                send_hyperliquid_orders(hyperliquid, hl_address)
         except Exception as exc:
             # Keep polling alive when exchange credentials or API access are unavailable.
             notify(f"⚠️ دریافت اطلاعات ناموفق بود: {exc}")
@@ -404,6 +468,8 @@ def run() -> None:
 
     store = SignalStore(os.getenv("TRADE_HUB_DB", "trade_hub.sqlite3"))
     lbank = LBankClient()
+    hyperliquid = HyperliquidClient(environment=os.getenv("HL_ENV", "testnet"))
+    hl_address = os.getenv("HL_ACCOUNT_ADDRESS", "").strip() or None
     me = telegram("getMe", {})
     print(f"Telegram receiver online as @{me.get('username', 'unknown')}", flush=True)
 
@@ -423,7 +489,7 @@ def run() -> None:
             text = message.get("text") or message.get("caption") or ""
 
             if chat_id == str(DESTINATION_CHAT) and text.startswith("/"):
-                handle_command(text, store, lbank)
+                handle_command(text, store, lbank, hyperliquid, hl_address)
             elif chat_id == str(SOURCE_CHAT):
                 parsed = parse_message(
                     text, message_id=message.get("message_id"),
