@@ -69,3 +69,18 @@ The sizing module calculates a theoretical position size using entry-to-stop dis
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
+
+## Hyperliquid (read-only phase)
+
+The HUB includes an independent Hyperliquid read-only adapter. It defaults to Testnet and does not implement private-key signing, leverage changes, order placement, cancellation, or transfers.
+
+Configure these optional GitHub Actions repository variables:
+- HL_ACCOUNT_ADDRESS: public master-account address (use the master address, not an agent-wallet address).
+- HL_ENV: testnet by default; set to mainnet only deliberately.
+
+Telegram commands:
+- /hl_balance: account value, margin used, and withdrawable balance.
+- /hl_positions: account value and open positions.
+- /hl_orders: open orders.
+
+The integration only calls the public /info endpoint. No Hyperliquid private key or agent wallet is required for this read-only phase. Agent-wallet approval and signed Testnet order testing are not enabled.
