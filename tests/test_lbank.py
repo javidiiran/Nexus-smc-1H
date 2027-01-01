@@ -114,7 +114,7 @@ class LBankV3Tests(unittest.TestCase):
         orders = client.get_current_orders(symbol="BTCUSDT")
         self.assertEqual(orders, [{"orderId": "o1"}])
         self.assertTrue(session.calls[0][1].endswith("/api/v3/order/realtime"))
-        self.assertEqual(session.calls[0][2]["params"]["symbol"], "BTCUSDT")
+        self.assertIn("symbol=BTCUSDT", session.calls[0][2]["params"])
 
     def test_order_details_uses_order_id_and_returns_item(self):
         session = FakeSession({"code": 200, "data": {"item": {"orderId": "o1"}}})
