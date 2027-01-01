@@ -17,8 +17,9 @@ Independent Telegram-to-LBank Futures monitoring hub.
 Send these commands in the configured HUB destination chat:
 
 - `/start` or `/help`: command guide.
-- `/balance`: live Futures wallet equity, wallet balance, available balance, margin balance, and frozen amount by currency.
+- `/balance`: live Futures wallet equity, wallet balance, available balance, margin balance, frozen amount, and account margin mode by currency.
 - `/positions`: current LBank Futures positions, entry/mark prices, exchange SL/TP, unrealized PnL, and initial margin.
+- `/settings SYMBOL`: read-only leverage, margin mode, and position mode for a contract (including when no position is open).
 - `/signals`: latest 20 received signals and their explicit lifecycle status.
 - `/contracts [page|SYMBOL]`: live linear-contract metadata; 12 contracts per page, or one requested symbol.
 - `/candidates PF_SYMBOL`: informational base-asset matches for a Kraken Futures source symbol. This is not an approved mapping.
