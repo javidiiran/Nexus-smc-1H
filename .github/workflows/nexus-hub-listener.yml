@@ -1,0 +1,48 @@
+name: NEXUS Trade Hub Listener
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-trade-hub-listener
+  cancel-in-progress: false
+
+jobs:
+  telegram-listener:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: دریافت کد
+        uses: actions/checkout@v4
+
+      - name: آماده‌سازی Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: نصب وابستگی‌ها
+        run: pip install -r requirements.txt
+
+      - name: بازیابی دفتر محلی HUB
+        uses: actions/cache@v4
+        with:
+          path: trade_hub.sqlite3
+          key: nexus-hub-ledger-${{ github.run_id }}
+          restore-keys: |
+            nexus-hub-ledger-
+
+      - name: اجرای دریافت‌کننده تلگرام
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BTC_LOG_CHAT_ID: ${{ secrets.BTC_LOG_CHAT_ID }}
+          LBANK_API_KEY: ${{ secrets.LBANK_API_KEY }}
+          LBANK_API_SECRET: ${{ secrets.LBANK_API_SECRET }}
+          LISTENER_RUN_SECONDS: "240"
+        run: python telegram_controller.py
