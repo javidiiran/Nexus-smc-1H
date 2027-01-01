@@ -19,6 +19,7 @@ concurrency:
 jobs:
   delete-history:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - name: بررسی عبارت تأیید
         env:
@@ -37,10 +38,32 @@ jobs:
             const repo = context.repo.repo;
             const currentRunId = context.runId;
 
+            async function withRateLimitRetry(operation) {
+              for (let attempt = 0; attempt < 12; attempt++) {
+                try {
+                  return await operation();
+                } catch (error) {
+                  const headers = error.response?.headers || {};
+                  const remaining = headers["x-ratelimit-remaining"];
+                  const resetAt = Number(headers["x-ratelimit-reset"] || 0) * 1000;
+                  const primaryLimit = error.status === 403 && remaining === "0";
+                  const secondaryLimit = error.status === 429 ||
+                    (error.status === 403 && /secondary rate limit|abuse detection/i.test(error.message || ""));
+                  if (!primaryLimit && !secondaryLimit) throw error;
+                  const waitMs = primaryLimit
+                    ? Math.max(2000, resetAt - Date.now() + 2000)
+                    : 60000;
+                  core.warning(`GitHub API rate limit reached; waiting ${Math.ceil(waitMs / 1000)} seconds.`);
+                  await new Promise(resolve => setTimeout(resolve, waitMs));
+                }
+              }
+              throw new Error("GitHub API rate limit retry budget exhausted.");
+            }
+
             async function collectPages(fetchPage, key) {
               const all = [];
               for (let page = 1; page <= 1000; page++) {
-                const response = await fetchPage(page);
+                const response = await withRateLimitRetry(() => fetchPage(page));
                 const items = response.data[key] || [];
                 all.push(...items);
                 if (items.length < 100) break;
@@ -60,9 +83,9 @@ jobs:
             let deletedArtifacts = 0;
             for (const artifact of artifacts) {
               try {
-                await github.rest.actions.deleteArtifact({
+                await withRateLimitRetry(() => github.rest.actions.deleteArtifact({
                   owner, repo, artifact_id: artifact.id
-                });
+                }));
                 deletedArtifacts++;
               } catch (error) {
                 core.warning(`Artifact ${artifact.id} حذف نشد: ${error.message}`);
@@ -86,15 +109,15 @@ jobs:
               }
               try {
                 if (run.status !== "completed") {
-                  await github.rest.actions.cancelWorkflowRun({
+                  await withRateLimitRetry(() => github.rest.actions.cancelWorkflowRun({
                     owner, repo, run_id: run.id
-                  });
+                  }));
                   cancelledRuns++;
                   continue;
                 }
-                await github.rest.actions.deleteWorkflowRun({
+                await withRateLimitRetry(() => github.rest.actions.deleteWorkflowRun({
                   owner, repo, run_id: run.id
-                });
+                }));
                 deletedRuns++;
               } catch (error) {
                 core.warning(`Run ${run.id} حذف نشد: ${error.message}`);
