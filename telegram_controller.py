@@ -69,11 +69,11 @@ def send_contracts(lbank: LBankClient, symbol: str | None = None) -> None:
     lines = ["📚 مشخصات قراردادهای LBank Futures", "این فهرست فقط اطلاعات بازار است؛ هیچ نمادی خودکار به سیگنال متصل نمی‌شود."]
     for item in instruments[:25]:
         lines.append(
-            f"\\n{item.get('symbol', '?')} | {item.get('status', '?')} | state={item.get('state', '?')}"
-            f"\\nحداقل مقدار: {item.get('minOrderQty', '?')} | حداقل ارزش: {item.get('minOrderAmount', '?')}"
-            f"\\nگام مقدار: {item.get('quantityPrecision', '?')} | دقت قیمت: {item.get('pricePrecision', '?')}"
+            f"\n{item.get('symbol', '?')} | {item.get('status', '?')} | state={item.get('state', '?')}"
+            f"\nحداقل مقدار: {item.get('minOrderQty', '?')} | حداقل ارزش: {item.get('minOrderAmount', '?')}"
+            f"\nگام مقدار: {item.get('quantityPrecision', '?')} | دقت قیمت: {item.get('pricePrecision', '?')}"
         )
-    notify("\\n".join(lines))
+    notify("\n".join(lines))
 
 
 def send_order_history(lbank: LBankClient) -> None:
@@ -86,14 +86,14 @@ def send_order_history(lbank: LBankClient) -> None:
     lines = ["🧾 تاریخچه سفارش‌های LBank | ۷ روز اخیر"]
     for order in orders[:12]:
         lines.append(
-            f"\\n{order.get('symbol', '?')} | {order.get('side', '?')} | {order.get('orderStatus', '?')}"
-            f"\\nمقدار: {order.get('orderQty', '?')} | اجراشده: {order.get('cumExecQty', '?')}"
+            f"\n{order.get('symbol', '?')} | {order.get('side', '?')} | {order.get('orderStatus', '?')}"
+            f"\nمقدار: {order.get('orderQty', '?')} | اجراشده: {order.get('cumExecQty', '?')}"
             f" | میانگین اجرا: {order.get('avgPrice', '?')}"
-            f"\\nOrder ID: {order.get('orderId', '?')}"
+            f"\nOrder ID: {order.get('orderId', '?')}"
         )
     if len(orders) > 12:
-        lines.append(f"\\nفقط ۱۲ مورد از {len(orders)} سفارش نمایش داده شد.")
-    notify("\\n".join(lines))
+        lines.append(f"\nفقط ۱۲ مورد از {len(orders)} سفارش نمایش داده شد.")
+    notify("\n".join(lines))
 
 
 def send_positions(lbank: LBankClient) -> None:
