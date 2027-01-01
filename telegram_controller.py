@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import time
 import requests
@@ -7,6 +8,7 @@ import requests
 from trade_hub.database import SignalStore
 from trade_hub.parser import parse_message
 from trade_hub.lbank import LBankClient
+from trade_hub.risk import calculate_exchange_position
 
 API = "https://api.telegram.org"
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -208,6 +210,94 @@ def send_positions(lbank: LBankClient) -> None:
     notify("\n".join(lines))
 
 
+def _load_symbol_mapping() -> dict[str, str]:
+    raw = os.getenv("LBANK_SYMBOL_MAP", "{}")
+    try:
+        mapping = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("LBANK_SYMBOL_MAP must be valid JSON") from exc
+    if not isinstance(mapping, dict) or any(
+        not isinstance(k, str) or not isinstance(v, str) for k, v in mapping.items()
+    ):
+        raise RuntimeError("LBANK_SYMBOL_MAP must be a JSON object of source-symbol to LBank-symbol strings")
+    return mapping
+
+
+def send_position_size(store: SignalStore, lbank: LBankClient,
+                       source_symbol: str | None) -> None:
+    if not source_symbol:
+        notify("نماد سیگنال را مشخص کن؛ نمونه: /size PF_XBTUSD")
+        return
+    mapping = _load_symbol_mapping()
+    instruments = lbank.get_instruments("linear")
+    exchange_symbol = lbank.resolve_symbol(source_symbol, mapping, instruments)
+    if not exchange_symbol:
+        notify(
+            f"برای {source_symbol} نگاشت تأییدشده‌ای در LBANK_SYMBOL_MAP وجود ندارد "
+            "یا قرارداد با دارایی پایه/وضعیت آنلاین مطابقت ندارد. ابتدا /candidates را بررسی کن."
+        )
+        return
+
+    signal = next(
+        (item for item in store.list_signals(100) if item.get("symbol") == source_symbol),
+        None,
+    )
+    if not signal:
+        notify(f"سیگنال ذخیره‌شده‌ای برای {source_symbol} پیدا نشد.")
+        return
+
+    instrument = next((item for item in instruments
+                       if item.get("symbol", "").upper() == exchange_symbol.upper()), None)
+    if not instrument:
+        notify("مشخصات قرارداد از فهرست زنده LBank پیدا نشد.")
+        return
+    wallet_info = lbank.get_wallet_info("linear")
+    quote_coin = str(instrument.get("quoteCoin", "")).upper()
+    wallet = next((item for item in wallet_info["currencyWalletList"]
+                   if str(item.get("currency", "")).upper() == quote_coin), None)
+    if not wallet:
+        notify(f"کیف پول تسویه {quote_coin or 'نامشخص'} در حساب Futures پیدا نشد.")
+        return
+
+    settings = lbank.get_positions(symbol=exchange_symbol)
+    if not settings:
+        notify("تنظیمات اهرم و مارجین قرارداد از LBank قابل‌خواندن نبود؛ محاسبه متوقف شد.")
+        return
+    setting = settings[0]
+    actual_leverage = str(setting.get("leverage", ""))
+    account_mode = str(setting.get("accountMode", ""))
+    if account_mode.upper() != "ISOLATED" or actual_leverage not in {"10", "10.0"}:
+        notify(
+            f"محاسبه متوقف شد: تنظیم فعلی {exchange_symbol} برابر اهرم {actual_leverage or '?'}x "
+            f"و حالت {account_mode or '?'} است؛ سیاست محاسبه HUB اهرم 10x و ISOLATED است. "
+            "این ربات تنظیمات صرافی را تغییر نمی‌دهد."
+        )
+        return
+
+    try:
+        sizing = calculate_exchange_position(
+            equity=wallet.get("equity", 0),
+            entry=signal["entry"],
+            stop_loss=signal["stop_loss"],
+            instrument=instrument,
+            leverage=10,
+            risk_fraction="0.01",
+            available_balance=wallet.get("availableBalance", 0),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        notify(f"محاسبه حجم برای {source_symbol} ممکن نیست: {exc}")
+        return
+
+    notify(
+        f"🧮 حجم پیشنهادی محاسباتی | {source_symbol} → {exchange_symbol}\\n"
+        f"جهت: {signal.get('direction')} | ورود: {signal['entry']} | حد ضرر: {signal['stop_loss']}\\n"
+        f"حجم: {sizing.quantity} | ارزش اسمی: {sizing.notional} {quote_coin}\\n"
+        f"مارجین تخمینی: {sizing.margin_required} {quote_coin} | اهرم: 10x ISOLATED\\n"
+        f"بودجه ریسک ۱٪: {sizing.risk_budget} | زیان تخمینی با ذخیره کارمزد/لغزش: {sizing.estimated_risk}\\n"
+        "این فقط محاسبه است؛ هیچ سفارش یا تغییری در حساب ارسال نشده است."
+    )
+
+
 def send_contract_settings(lbank: LBankClient, symbol: str | None) -> None:
     if not symbol:
         notify("نماد قرارداد را مشخص کن؛ نمونه: /settings BTCUSDT")
@@ -274,7 +364,7 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
             "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها"
         )
     elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders",
-                     "/candidates", "/openorders", "/trades", "/order", "/settings"}:
+                     "/candidates", "/openorders", "/trades", "/order", "/settings", "/size"}:
         try:
             if command in {"/balance", "/report"}:
                 send_balance(lbank)
@@ -296,6 +386,8 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
                 send_order_detail(lbank, argument)
             if command == "/settings":
                 send_contract_settings(lbank, argument)
+            if command == "/size":
+                send_position_size(store, lbank, argument)
         except Exception as exc:
             # Keep polling alive when exchange credentials or API access are unavailable.
             notify(f"⚠️ دریافت اطلاعات ناموفق بود: {exc}")
