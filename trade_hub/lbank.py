@@ -6,6 +6,7 @@ import os
 import secrets
 import time
 from typing import Any
+from urllib.parse import quote
 
 import requests
 
