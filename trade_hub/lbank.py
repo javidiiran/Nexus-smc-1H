@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import time
@@ -12,9 +13,10 @@ import requests
 
 
 class LBankClient:
-    """Read-only LBank V3 client. Order placement is intentionally unavailable."""
+    """LBank V3 read-only client. Order placement is intentionally unavailable."""
 
     BASE_URL = "https://openapi.lbank.com"
+    MAX_HISTORY_DAYS = 90
 
     def __init__(self, *, api_key: str | None = None, api_secret: str | None = None,
                  session: requests.Session | None = None):
@@ -43,31 +45,14 @@ class LBankClient:
     @staticmethod
     def _signature(secret: str, method: str, path: str, query: str,
                    body: bytes, timestamp: str, nonce: str) -> str:
-        body_hash = hashlib.sha256(body).hexdigest() if method.upper() == "POST" else ""
-        payload = f"{method.upper()}\n{path}\n{query if method.upper() == 'GET' else ''}\n{body_hash}\n{timestamp}\n{nonce}"
-        return hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        method = method.upper()
+        body_hash = hashlib.sha256(body).hexdigest() if method == "POST" else ""
+        canonical_query = query if method == "GET" else ""
+        payload = f"{method}\\n{path}\\n{canonical_query}\\n{body_hash}\\n{timestamp}\\n{nonce}"
+        return hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
-    def _request(self, method: str, path: str, *, params: dict[str, Any] | None = None,
-                 body: dict[str, Any] | None = None) -> dict[str, Any]:
-        if not self.api_key or not self.api_secret:
-            raise RuntimeError("LBANK_API_KEY and LBANK_API_SECRET are required for private read-only API calls")
-
-        timestamp = str(time.time_ns())
-        nonce = secrets.token_hex(16)
-        query = self._canonical_query(params)
-        signature = self._signature(self.api_secret, method, path, query, b"", timestamp, nonce)
-        headers = {
-            "ex-api-key": self.api_key,
-            "ex-timestamp": timestamp,
-            "ex-nonce": nonce,
-            "ex-signature": signature,
-            "ex-client-type": "API",
-            "Content-Type": "application/json",
-        }
-        response = self.session.request(
-            method.upper(), f"{self.BASE_URL}{path}", params=query or None,
-            headers=headers, timeout=self.timeout,
-        )
+    @staticmethod
+    def _decode_data(response: requests.Response) -> dict[str, Any]:
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict) or payload.get("code") not in (0, 200, "0", "200"):
@@ -76,6 +61,76 @@ class LBankClient:
         if not isinstance(data, dict):
             raise RuntimeError("Unexpected LBank API response: data object is missing")
         return data
+
+    def _request(self, method: str, path: str, *, params: dict[str, Any] | None = None,
+                 body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not self.api_key or not self.api_secret:
+            raise RuntimeError("LBANK_API_KEY and LBANK_API_SECRET are required for private read-only API calls")
+
+        method = method.upper()
+        if method not in {"GET", "POST"}:
+            raise ValueError("Only GET and POST are supported")
+        if method == "POST" and params:
+            raise ValueError("Private POST requests must put parameters in the JSON body")
+        timestamp = str(time.time_ns())
+        nonce = secrets.token_hex(16)
+        query = self._canonical_query(params)
+        body_bytes = json.dumps(body or {}, separators=(",", ":"), ensure_ascii=False).encode("utf-8") if method == "POST" else b""
+        signature = self._signature(self.api_secret, method, path, query, body_bytes, timestamp, nonce)
+        headers = {
+            "ex-api-key": self.api_key,
+            "ex-timestamp": timestamp,
+            "ex-nonce": nonce,
+            "ex-signature": signature,
+            "ex-client-type": "API",
+            "Content-Type": "application/json",
+        }
+        kwargs: dict[str, Any] = {"headers": headers, "timeout": self.timeout}
+        if method == "GET":
+            kwargs["params"] = query or None
+        else:
+            # Sign and transmit the exact same serialized bytes.
+            kwargs["data"] = body_bytes
+        response = self.session.request(method, f"{self.BASE_URL}{path}", **kwargs)
+        return self._decode_data(response)
+
+    def _public_post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        body_bytes = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        response = self.session.post(
+            f"{self.BASE_URL}{path}",
+            data=body_bytes,
+            headers={"Content-Type": "application/json", "ex-timestamp": str(time.time_ns())},
+            timeout=self.timeout,
+        )
+        return self._decode_data(response)
+
+    def get_instruments(self, category: str = "linear",
+                        symbol: str | None = None) -> list[dict[str, Any]]:
+        if category not in {"spot", "linear"}:
+            raise ValueError("category must be 'spot' or 'linear'")
+        body: dict[str, Any] = {"category": category}
+        if symbol:
+            body["symbol"] = symbol
+        data = self._public_post("/api/v3/market/symbols", body)
+        instruments = data.get("list")
+        if not isinstance(instruments, list):
+            raise RuntimeError("LBank instruments response has no list")
+        return instruments
+
+    @staticmethod
+    def resolve_symbol(source_symbol: str, explicit_mapping: dict[str, str],
+                       instruments: list[dict[str, Any]]) -> str | None:
+        """Resolve only an explicitly configured source-to-LBank mapping."""
+        mapped = explicit_mapping.get(source_symbol)
+        if not mapped:
+            return None
+        for item in instruments:
+            if (str(item.get("symbol", "")).upper() == mapped.upper()
+                    and item.get("category") == "linear"
+                    and str(item.get("status", "")).lower() == "online"
+                    and int(item.get("state", 0)) == 1):
+                return str(item["symbol"])
+        return None
 
     def get_wallet_balance(self, category: str = "linear") -> list[dict[str, Any]]:
         if category not in {"spot", "linear"}:
@@ -105,6 +160,69 @@ class LBankClient:
                 return positions
             cursor = next_cursor
         raise RuntimeError("LBank position pagination exceeded the safety limit")
+
+    @classmethod
+    def _validate_history_window(cls, start_time: int, end_time: int) -> None:
+        if start_time <= 0 or end_time <= start_time:
+            raise ValueError("A valid start_time and end_time are required")
+        if end_time - start_time > cls.MAX_HISTORY_DAYS * 24 * 60 * 60 * 1000:
+            raise ValueError("LBank history queries are limited to 90 days")
+
+    def get_order_history(self, start_time: int, end_time: int, *,
+                          symbol: str | None = None, page_size: int = 100) -> list[dict[str, Any]]:
+        self._validate_history_window(start_time, end_time)
+        if not 1 <= page_size <= 100:
+            raise ValueError("page_size must be between 1 and 100")
+        results: list[dict[str, Any]] = []
+        cursor = ""
+        for page_index in range(1, 21):
+            body: dict[str, Any] = {
+                "category": "linear", "startTime": start_time, "endTime": end_time,
+                "pageIndex": page_index, "pageSize": page_size,
+            }
+            if symbol:
+                body["symbol"] = symbol
+            if cursor:
+                body["cursor"] = cursor
+            data = self._request("POST", "/api/v3/order/user/history", body=body)
+            page = data.get("itemList", [])
+            if not isinstance(page, list):
+                raise RuntimeError("LBank order history response has invalid itemList")
+            results.extend(page)
+            next_cursor = str(data.get("cursor") or "")
+            if not next_cursor or next_cursor == cursor or len(page) < page_size:
+                return results
+            cursor = next_cursor
+        raise RuntimeError("LBank order history pagination exceeded the safety limit")
+
+    def get_trade_history(self, start_time: int, end_time: int, *,
+                          symbol: str | None = None, order_id: str | None = None,
+                          page_size: int = 100) -> list[dict[str, Any]]:
+        self._validate_history_window(start_time, end_time)
+        if bool(symbol) == bool(order_id):
+            raise ValueError("Supply exactly one of symbol or order_id")
+        if not 1 <= page_size <= 100:
+            raise ValueError("page_size must be between 1 and 100")
+        results: list[dict[str, Any]] = []
+        cursor = ""
+        for page_index in range(1, 21):
+            body: dict[str, Any] = {
+                "category": "linear", "startTime": start_time, "endTime": end_time,
+                "pageIndex": page_index, "pageSize": page_size,
+                "symbol": symbol, "orderId": order_id,
+            }
+            if cursor:
+                body["cursor"] = cursor
+            data = self._request("POST", "/api/v3/order/user/trade-history", body=body)
+            page = data.get("list", [])
+            if not isinstance(page, list):
+                raise RuntimeError("LBank trade history response has invalid list")
+            results.extend(page)
+            next_cursor = str(data.get("cursor") or "")
+            if not next_cursor or next_cursor == cursor or len(page) < page_size:
+                return results
+            cursor = next_cursor
+        raise RuntimeError("LBank trade history pagination exceeded the safety limit")
 
     def place_order(self, *_args, **_kwargs):
         raise RuntimeError(
