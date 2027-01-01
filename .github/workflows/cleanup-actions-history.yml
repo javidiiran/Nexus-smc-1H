@@ -18,9 +18,16 @@ concurrency:
 
 jobs:
   delete-history:
-    if: ${{ inputs.confirm == 'DELETE_ALL_HISTORY' }}
     runs-on: ubuntu-latest
     steps:
+      - name: بررسی عبارت تأیید
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "DELETE_ALL_HISTORY" ]; then
+            echo "::error::عبارت تأیید اشتباه است. هیچ موردی حذف نشد."
+            exit 1
+          fi
       - name: حذف Artifactها و سوابق اجرای قبلی
         uses: actions/github-script@v7
         with:
@@ -76,8 +83,3 @@ jobs:
             core.notice(`Completed runs deleted: ${deletedRuns}`);
             core.notice(`Current cleanup run preserved: ${skippedCurrent}`);
             core.notice("اجراهای درحال‌اجرا لغو شدند؛ برای حذف آن‌ها پس از تکمیل، اکشن را دوباره اجرا کنید.");
-      - name: گزارش خطای تأیید
-        if: ${{ inputs.confirm != 'DELETE_ALL_HISTORY' }}
-        run: |
-          echo "::error::عبارت تأیید اشتباه است. هیچ موردی حذف نشد."
-          exit 1
