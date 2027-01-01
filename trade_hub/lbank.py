@@ -124,11 +124,17 @@ class LBankClient:
         mapped = explicit_mapping.get(source_symbol)
         if not mapped:
             return None
+        source = source_symbol.upper()
+        if not source.startswith("PF_") or not source.endswith("USD"):
+            return None
+        source_base = source[3:-3]
+        source_base = {"XBT": "BTC"}.get(source_base, source_base)
         for item in instruments:
             if (str(item.get("symbol", "")).upper() == mapped.upper()
+                    and str(item.get("baseCoin", "")).upper() == source_base
                     and item.get("category") == "linear"
                     and str(item.get("status", "")).lower() == "online"
-                    and int(item.get("state", 0)) == 1):
+                    and str(item.get("state", "")) == "1"):
                 return str(item["symbol"])
         return None
 
