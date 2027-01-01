@@ -403,7 +403,8 @@ def send_signals(store: SignalStore) -> None:
 
 
 def handle_command(text: str, store: SignalStore, lbank: LBankClient,
-                   hyperliquid: HyperliquidClient, hl_address: str | None) -> bool:\n    parts = (text or "").strip().split(maxsplit=1)
+                   hyperliquid: HyperliquidClient, hl_address: str | None) -> bool:
+    parts = (text or "").strip().split(maxsplit=1)
     command = parts[0].split("@")[0].lower() if parts else ""
     argument = parts[1].strip().upper() if len(parts) > 1 else None
     if command in {"/start", "/help"}:
@@ -418,8 +419,8 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient,
             "/orders — تاریخچه سفارش‌های هفت روز اخیر\n"
             "/trades SYMBOL — اجراهای واقعی هفت روز اخیر\n"
             "/order ORDER_ID — جزئیات سفارش\n"
-            "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها\\n"
-            "/hl_balance — موجودی و پوزیشن‌های Hyperliquid (فقط خواندنی)\\n"
+            "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها\n"
+            "/hl_balance — موجودی و پوزیشن‌های Hyperliquid (فقط خواندنی)\n"
             "/hl_orders — سفارش‌های باز Hyperliquid (فقط خواندنی)"
         )
     elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders",
