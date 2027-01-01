@@ -132,16 +132,18 @@ class LBankClient:
                 return str(item["symbol"])
         return None
 
-    def get_wallet_balance(self, category: str = "linear") -> list[dict[str, Any]]:
+    def get_wallet_info(self, category: str = "linear") -> dict[str, Any]:
         if category not in {"spot", "linear"}:
             raise ValueError("category must be 'spot' or 'linear'")
         data = self._request(
             "GET", "/api/v3/account/wallet-balance", params={"category": category}
         )
-        wallets = data.get("currencyWalletList")
-        if not isinstance(wallets, list):
+        if not isinstance(data.get("currencyWalletList"), list):
             raise RuntimeError("LBank wallet response has no currencyWalletList")
-        return wallets
+        return data
+
+    def get_wallet_balance(self, category: str = "linear") -> list[dict[str, Any]]:
+        return self.get_wallet_info(category).get("currencyWalletList", [])
 
     def get_positions(self, symbol: str | None = None) -> list[dict[str, Any]]:
         positions: list[dict[str, Any]] = []
