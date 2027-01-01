@@ -44,7 +44,7 @@ class LBankClient:
     def _signature(secret: str, method: str, path: str, query: str,
                    body: bytes, timestamp: str, nonce: str) -> str:
         body_hash = hashlib.sha256(body).hexdigest() if method.upper() == "POST" else ""
-        payload = f"{method.upper()}\\n{path}\\n{query if method.upper() == 'GET' else ''}\\n{body_hash}\\n{timestamp}\\n{nonce}"
+        payload = f"{method.upper()}\n{path}\n{query if method.upper() == 'GET' else ''}\n{body_hash}\n{timestamp}\n{nonce}"
         return hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
     def _request(self, method: str, path: str, *, params: dict[str, Any] | None = None,
