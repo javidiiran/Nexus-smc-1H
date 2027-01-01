@@ -355,7 +355,7 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
             "/balance — موجودی حساب Futures\n"
             "/positions — پوزیشن‌های باز واقعی LBank\n"
             "/signals — آخرین سیگنال‌ها و وضعیت ثبت‌شده\n"
-            "/contracts [page|SYMBOL] — فهرست قراردادها؛ ۲۵ مورد در هر صفحه\n"
+            "/contracts [page|SYMBOL] — فهرست قراردادها؛ ۱۲ مورد در هر صفحه\n"
             "/candidates PF_SYMBOL — نامزدهای احتمالی تطبیق نماد\n"
             "/openorders [SYMBOL] — سفارش‌های باز واقعی\n"
             "/orders — تاریخچه سفارش‌های هفت روز اخیر\n"
