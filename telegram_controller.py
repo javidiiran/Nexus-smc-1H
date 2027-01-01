@@ -71,7 +71,7 @@ def send_contracts(lbank: LBankClient, argument: str | None = None) -> None:
     if not instruments:
         notify("برای این نماد قرارداد خطی فعالی در فهرست LBank پیدا نشد.")
         return
-    page_size = 25
+    page_size = 12
     total_pages = max(1, (len(instruments) + page_size - 1) // page_size)
     if page > total_pages:
         notify(f"صفحه نامعتبر است؛ تعداد صفحات موجود: {total_pages}")
