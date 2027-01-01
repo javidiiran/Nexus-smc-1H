@@ -40,11 +40,16 @@ def _money(value) -> str:
 
 
 def send_balance(lbank: LBankClient) -> None:
-    wallets = lbank.get_wallet_balance("linear")
+    account = lbank.get_wallet_info("linear")
+    wallets = account["currencyWalletList"]
     if not wallets:
         notify("💰 حساب Futures در LBank موجودی قابل‌نمایشی برنگرداند.")
         return
-    lines = ["💰 موجودی حساب Futures در LBank", "مرجع: داده زنده صرافی"]
+    lines = [
+        "💰 موجودی حساب Futures در LBank",
+        f"حالت حساب: {account.get('accountMode', 'نامشخص')} | Margin mode: {account.get('isMarginMode', 'نامشخص')}",
+        "مرجع: داده زنده صرافی",
+    ]
     for wallet in wallets:
         currency = wallet.get("currency", "?")
         equity = _money(wallet.get("equity"))
@@ -203,6 +208,26 @@ def send_positions(lbank: LBankClient) -> None:
     notify("\n".join(lines))
 
 
+def send_contract_settings(lbank: LBankClient, symbol: str | None) -> None:
+    if not symbol:
+        notify("نماد قرارداد را مشخص کن؛ نمونه: /settings BTCUSDT")
+        return
+    rows = lbank.get_positions(symbol=symbol)
+    if not rows:
+        notify(f"اطلاعات تنظیمات قرارداد {symbol} از LBank دریافت نشد.")
+        return
+    item = rows[0]
+    lines = [
+        f"⚙️ تنظیمات حساب برای {symbol}",
+        f"اهرم: {item.get('leverage', 'نامشخص')}x",
+        f"حالت مارجین: {item.get('accountMode', 'نامشخص')}",
+        f"حالت پوزیشن: {item.get('positionMode', 'نامشخص')} (0=تک‌جهته، 3=دوطرفه)",
+        f"وضعیت پوزیشن: {item.get('positionStatus', 'بدون پوزیشن/نامشخص')}",
+        "این دستور فقط می‌خواند و هیچ تنظیمی را تغییر نمی‌دهد.",
+    ]
+    notify("\\n".join(lines))
+
+
 def send_signals(store: SignalStore) -> None:
     signals = store.list_signals(20)
     if not signals:
@@ -249,7 +274,7 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
             "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها"
         )
     elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders",
-                     "/candidates", "/openorders", "/trades", "/order"}:
+                     "/candidates", "/openorders", "/trades", "/order", "/settings"}:
         try:
             if command in {"/balance", "/report"}:
                 send_balance(lbank)
@@ -269,6 +294,8 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
                 send_trade_history(lbank, argument)
             if command == "/order":
                 send_order_detail(lbank, argument)
+            if command == "/settings":
+                send_contract_settings(lbank, argument)
         except Exception as exc:
             # Keep polling alive when exchange credentials or API access are unavailable.
             notify(f"⚠️ دریافت اطلاعات ناموفق بود: {exc}")
