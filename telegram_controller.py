@@ -101,11 +101,11 @@ def send_mapping_candidates(lbank: LBankClient, source_symbol: str | None) -> No
              "هشدار: تطبیق فقط بر اساس دارایی پایه است؛ این نتیجه تأیید نهایی نماد، نوع قرارداد یا ارز تسویه نیست."]
     for item in candidates:
         lines.append(
-            f"\\n{item.get('symbol')} | base={item.get('baseCoin')} | quote={item.get('quoteCoin')}"
-            f"\\nحداقل مقدار: {item.get('minOrderQty')} | حداقل ارزش: {item.get('minOrderAmount')}"
+            f"\n{item.get('symbol')} | base={item.get('baseCoin')} | quote={item.get('quoteCoin')}"
+            f"\nحداقل مقدار: {item.get('minOrderQty')} | حداقل ارزش: {item.get('minOrderAmount')}"
             f" | گام مقدار: {item.get('quantityPrecision')}"
         )
-    notify("\\n".join(lines))
+    notify("\n".join(lines))
 
 
 def send_open_orders(lbank: LBankClient, symbol: str | None = None) -> None:
@@ -116,12 +116,12 @@ def send_open_orders(lbank: LBankClient, symbol: str | None = None) -> None:
     lines = ["📋 سفارش‌های باز LBank"]
     for order in orders[:15]:
         lines.append(
-            f"\\n{order.get('symbol', '?')} | {order.get('side', '?')} | {order.get('orderStatus', '?')}"
-            f"\\nنوع: {order.get('orderType', '?')} | مقدار: {order.get('orderQty', '?')}"
+            f"\n{order.get('symbol', '?')} | {order.get('side', '?')} | {order.get('orderStatus', '?')}"
+            f"\nنوع: {order.get('orderType', '?')} | مقدار: {order.get('orderQty', '?')}"
             f" | اجراشده: {order.get('cumExecQty', '?')} | باقی‌مانده: {order.get('leavesQty', '?')}"
-            f"\\nOrder ID: {order.get('orderId', '?')}"
+            f"\nOrder ID: {order.get('orderId', '?')}"
         )
-    notify("\\n".join(lines))
+    notify("\n".join(lines))
 
 
 def send_trade_history(lbank: LBankClient, symbol: str | None) -> None:
@@ -137,12 +137,12 @@ def send_trade_history(lbank: LBankClient, symbol: str | None) -> None:
     lines = [f"🧾 اجراهای واقعی LBank | {symbol} | هفت روز اخیر"]
     for trade in trades[:15]:
         lines.append(
-            f"\\n{trade.get('action', '?')} | {trade.get('side', '?')} | قیمت: {trade.get('execPrice', '?')}"
-            f"\\nمقدار: {trade.get('execQty', '?')} | کارمزد: {trade.get('execFee', '?')} {trade.get('settleCoin', '')}"
+            f"\n{trade.get('action', '?')} | {trade.get('side', '?')} | قیمت: {trade.get('execPrice', '?')}"
+            f"\nمقدار: {trade.get('execQty', '?')} | کارمزد: {trade.get('execFee', '?')} {trade.get('settleCoin', '')}"
             f" | PnL تحقق‌یافته: {trade.get('cumClosedPnl', '?')}"
-            f"\\nOrder: {trade.get('orderId', '?')} | Exec: {trade.get('execId', '?')}"
+            f"\nOrder: {trade.get('orderId', '?')} | Exec: {trade.get('execId', '?')}"
         )
-    notify("\\n".join(lines))
+    notify("\n".join(lines))
 
 
 def send_order_detail(lbank: LBankClient, order_id: str | None) -> None:
@@ -156,14 +156,14 @@ def send_order_detail(lbank: LBankClient, order_id: str | None) -> None:
     lines = ["🔍 جزئیات سفارش LBank"]
     for item in items[:10]:
         lines.append(
-            f"\\n{item.get('symbol', '?')} | {item.get('side', '?')} | {item.get('orderStatus', '?')}"
-            f"\\nمقدار: {item.get('orderQty', '?')} | اجرا: {item.get('cumExecQty', '?')}"
+            f"\n{item.get('symbol', '?')} | {item.get('side', '?')} | {item.get('orderStatus', '?')}"
+            f"\nمقدار: {item.get('orderQty', '?')} | اجرا: {item.get('cumExecQty', '?')}"
             f" | میانگین: {item.get('avgPrice', '?')}"
-            f"\\nاهرم: {item.get('leverage', '?')}x | Margin: {item.get('isolated', '?')}"
+            f"\nاهرم: {item.get('leverage', '?')}x | Margin: {item.get('isolated', '?')}"
             f" | SL: {item.get('slTriggerPrice', '?')} | TP: {item.get('tpTriggerPrice', '?')}"
-            f"\\nOrder ID: {item.get('orderId', '?')} | Link: {item.get('orderLinkId', '?')}"
+            f"\nOrder ID: {item.get('orderId', '?')} | Link: {item.get('orderLinkId', '?')}"
         )
-    notify("\\n".join(lines))
+    notify("\n".join(lines))
 
 
 def send_order_history(lbank: LBankClient) -> None:
@@ -240,6 +240,12 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient) -> bool:
             "/balance — موجودی حساب Futures\n"
             "/positions — پوزیشن‌های باز واقعی LBank\n"
             "/signals — آخرین سیگنال‌ها و وضعیت ثبت‌شده\n"
+            "/contracts [page|SYMBOL] — فهرست قراردادها؛ ۲۵ مورد در هر صفحه\n"
+            "/candidates PF_SYMBOL — نامزدهای احتمالی تطبیق نماد\n"
+            "/openorders [SYMBOL] — سفارش‌های باز واقعی\n"
+            "/orders — تاریخچه سفارش‌های هفت روز اخیر\n"
+            "/trades SYMBOL — اجراهای واقعی هفت روز اخیر\n"
+            "/order ORDER_ID — جزئیات سفارش\n"
             "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها"
         )
     elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders",
