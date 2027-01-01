@@ -95,6 +95,43 @@ class LBankV3Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one"):
             client.get_trade_history(now - 1000, now)
 
+    def test_candidate_contracts_only_suggest_online_linear_base_matches(self):
+        instruments = [
+            {"symbol": "BTCUSDT", "baseCoin": "BTC", "quoteCoin": "USDT",
+             "category": "linear", "status": "online", "state": 1},
+            {"symbol": "BTCUSD", "baseCoin": "BTC", "quoteCoin": "USD",
+             "category": "linear", "status": "offline", "state": 0},
+            {"symbol": "ETHUSDT", "baseCoin": "ETH", "quoteCoin": "USDT",
+             "category": "linear", "status": "online", "state": 1},
+        ]
+        candidates = LBankClient.candidate_contracts("PF_XBTUSD", instruments)
+        self.assertEqual([x["symbol"] for x in candidates], ["BTCUSDT"])
+        self.assertEqual(LBankClient.candidate_contracts("BTCUSDT", instruments), [])
+
+    def test_current_orders_reads_open_orders_endpoint(self):
+        session = FakeSession({"code": 200, "data": {"orders": [{"orderId": "o1"}]}})
+        client = LBankClient(api_key="key", api_secret="secret", session=session)
+        orders = client.get_current_orders(symbol="BTCUSDT")
+        self.assertEqual(orders, [{"orderId": "o1"}])
+        self.assertTrue(session.calls[0][1].endswith("/api/v3/order/realtime"))
+        self.assertEqual(session.calls[0][2]["params"]["symbol"], "BTCUSDT")
+
+    def test_order_details_uses_order_id_and_returns_item(self):
+        session = FakeSession({"code": 200, "data": {"item": {"orderId": "o1"}}})
+        client = LBankClient(api_key="key", api_secret="secret", session=session)
+        self.assertEqual(client.get_order_details(order_id="o1"), [{"orderId": "o1"}])
+        self.assertEqual(json.loads(session.calls[0][2]["data"]),
+                         {"category": "linear", "orderId": "o1"})
+
+    def test_trade_history_omits_unused_filter(self):
+        session = FakeSession({"code": 200, "data": {"list": []}})
+        client = LBankClient(api_key="key", api_secret="secret", session=session)
+        now = 1_800_000_000_000
+        client.get_trade_history(now - 1000, now, symbol="BTCUSDT")
+        body = json.loads(session.calls[0][2]["data"])
+        self.assertEqual(body["symbol"], "BTCUSDT")
+        self.assertNotIn("orderId", body)
+
     def test_private_calls_fail_closed_without_credentials(self):
         client = LBankClient(api_key="", api_secret="")
         with self.assertRaisesRegex(RuntimeError, "LBANK_API_KEY"):
