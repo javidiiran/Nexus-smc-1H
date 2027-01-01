@@ -20,7 +20,7 @@ Send these commands in the configured HUB destination chat:
 - `/balance`: live Futures wallet equity, wallet balance, available balance, margin balance, and frozen amount by currency.
 - `/positions`: current LBank Futures positions, entry/mark prices, exchange SL/TP, unrealized PnL, and initial margin.
 - `/signals`: latest 20 received signals and their explicit lifecycle status.
-- `/contracts [page|SYMBOL]`: live linear-contract metadata; 25 contracts per page, or one requested symbol.
+- `/contracts [page|SYMBOL]`: live linear-contract metadata; 12 contracts per page, or one requested symbol.
 - `/candidates PF_SYMBOL`: informational base-asset matches for a Kraken Futures source symbol. This is not an approved mapping.
 - `/openorders [SYMBOL]`: currently open LBank Futures orders.
 - `/orders`: historical orders from the last seven days.
