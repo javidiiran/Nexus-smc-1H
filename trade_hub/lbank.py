@@ -6,7 +6,6 @@ import os
 import secrets
 import time
 from typing import Any
-from urllib.parse import quote, urlencode
 
 import requests
 
@@ -65,7 +64,7 @@ class LBankClient:
             "Content-Type": "application/json",
         }
         response = self.session.request(
-            method.upper(), f"{self.BASE_URL}{path}", params=params,
+            method.upper(), f"{self.BASE_URL}{path}", params=query or None,
             headers=headers, timeout=self.timeout,
         )
         response.raise_for_status()
