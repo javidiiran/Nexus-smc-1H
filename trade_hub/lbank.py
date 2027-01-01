@@ -143,11 +143,13 @@ class LBankClient:
             raise RuntimeError("LBank wallet response has no currencyWalletList")
         return wallets
 
-    def get_positions(self) -> list[dict[str, Any]]:
+    def get_positions(self, symbol: str | None = None) -> list[dict[str, Any]]:
         positions: list[dict[str, Any]] = []
         cursor = ""
         for _ in range(20):
             params: dict[str, Any] = {"category": "linear", "limit": 100}
+            if symbol:
+                params["symbol"] = symbol
             if cursor:
                 params["cursor"] = cursor
             data = self._request("GET", "/api/v3/position/list", params=params)
@@ -160,6 +162,46 @@ class LBankClient:
                 return positions
             cursor = next_cursor
         raise RuntimeError("LBank position pagination exceeded the safety limit")
+
+    def get_current_orders(self, *, symbol: str | None = None,
+                          limit: int = 100) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        results: list[dict[str, Any]] = []
+        cursor = ""
+        for _ in range(20):
+            params: dict[str, Any] = {"category": "linear", "limit": limit}
+            if symbol:
+                params["symbol"] = symbol
+            if cursor:
+                params["cursor"] = cursor
+            data = self._request("GET", "/api/v3/order/realtime", params=params)
+            page = data.get("orders", [])
+            if not isinstance(page, list):
+                raise RuntimeError("LBank current-orders response has invalid orders")
+            results.extend(page)
+            next_cursor = str(data.get("cursor") or "")
+            if not next_cursor or next_cursor == cursor or len(page) < limit:
+                return results
+            cursor = next_cursor
+        raise RuntimeError("LBank current-orders pagination exceeded the safety limit")
+
+    def get_order_details(self, *, order_id: str | None = None,
+                          order_link_id: str | None = None) -> list[dict[str, Any]]:
+        if bool(order_id) == bool(order_link_id):
+            raise ValueError("Supply exactly one of order_id or order_link_id")
+        field = "orderId" if order_id else "orderLinkId"
+        value = order_id or order_link_id
+        data = self._request(
+            "POST", "/api/v3/order/user/his/detail",
+            body={"category": "linear", field: value},
+        )
+        if isinstance(data.get("itemList"), list):
+            return data["itemList"]
+        item = data.get("item")
+        if isinstance(item, dict):
+            return [item]
+        raise RuntimeError("LBank order-detail response has neither item nor itemList")
 
     @classmethod
     def _validate_history_window(cls, start_time: int, end_time: int) -> None:
@@ -209,8 +251,11 @@ class LBankClient:
             body: dict[str, Any] = {
                 "category": "linear", "startTime": start_time, "endTime": end_time,
                 "pageIndex": page_index, "pageSize": page_size,
-                "symbol": symbol, "orderId": order_id,
             }
+            if symbol:
+                body["symbol"] = symbol
+            if order_id:
+                body["orderId"] = order_id
             if cursor:
                 body["cursor"] = cursor
             data = self._request("POST", "/api/v3/order/user/trade-history", body=body)
@@ -224,6 +269,24 @@ class LBankClient:
             cursor = next_cursor
         raise RuntimeError("LBank trade history pagination exceeded the safety limit")
 
+    @staticmethod
+    def candidate_contracts(source_symbol: str,
+                            instruments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Return informational base-asset matches; never treat them as approved mappings."""
+        source = source_symbol.upper()
+        if not source.startswith("PF_") or not source.endswith("USD"):
+            return []
+        base = source[3:-3]
+        base = {"XBT": "BTC"}.get(base, base)
+        matches = []
+        for item in instruments:
+            if (str(item.get("baseCoin", "")).upper() == base
+                    and item.get("category") == "linear"
+                    and str(item.get("status", "")).lower() == "online"
+                    and str(item.get("state", "")) == "1"):
+                matches.append(item)
+        return matches
+
     def place_order(self, *_args, **_kwargs):
         raise RuntimeError(
             "Live order placement is disabled. LBank V3 order endpoints are beta-gated "
@@ -231,4 +294,4 @@ class LBankClient:
         )
 
     def get_position(self, symbol: str) -> list[dict[str, Any]]:
-        return [p for p in self.get_positions() if p.get("symbol") == symbol]
+        return self.get_positions(symbol=symbol)
