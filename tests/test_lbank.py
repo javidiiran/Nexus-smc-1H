@@ -132,6 +132,16 @@ class LBankV3Tests(unittest.TestCase):
         self.assertEqual(body["symbol"], "BTCUSDT")
         self.assertNotIn("orderId", body)
 
+    def test_wallet_info_returns_account_mode_and_wallets(self):
+        session = FakeSession({"code": 200, "data": {
+            "accountMode": "ISOLATED", "isMarginMode": True,
+            "currencyWalletList": [{"currency": "USDT", "equity": "100"}],
+        }})
+        client = LBankClient(api_key="key", api_secret="secret", session=session)
+        info = client.get_wallet_info()
+        self.assertEqual(info["accountMode"], "ISOLATED")
+        self.assertEqual(info["currencyWalletList"][0]["currency"], "USDT")
+
     def test_private_calls_fail_closed_without_credentials(self):
         client = LBankClient(api_key="", api_secret="")
         with self.assertRaisesRegex(RuntimeError, "LBANK_API_KEY"):
