@@ -1,34 +1,62 @@
 # NEXUS TRADE HUB
 
-Independent automated-trading hub. Current rollout is **signal intake and risk calculation only**; live order placement remains disabled until the LBank contract mapping, API permissions, and end-to-end safety tests are verified.
+Independent Telegram-to-LBank Futures monitoring hub.
 
-## Current configuration
-- Signal source: BTC-Log Telegram channel
-- Execution venue: LBank Futures (adapter is intentionally disabled)
-- Risk budget: 1% of configured LBank account equity per accepted signal
-- Default leverage: 10x
-- Margin mode target: isolated
-- Branch: main only
+## Current operating scope
 
-## Telegram setup
-Configure repository Actions secrets:
-- `TELEGRAM_BOT_TOKEN`: bot token used by this service to receive updates and send notifications
-- `TELEGRAM_CHAT_ID`: destination chat for HUB notifications
-- `BTC_LOG_CHAT_ID`: source channel/group chat ID where BTC-Log posts signals; add this bot to that channel/group and grant permission to read posts
+- Signal source: BTC-Log Telegram channel.
+- Destination: the HUB Telegram chat.
+- Exchange: LBank Futures (V3, read-only account/position queries).
+- Risk policy target: 1% of configured account equity per accepted signal.
+- Default leverage target: 10x; isolated margin is the intended mode.
+- Default branch: `main` only.
+- Live order placement: **disabled**. Signals are recorded as received, never labeled traded until an exchange order and position are independently reconciled.
 
-The bot must be able to receive channel posts. The listener polls Telegram using `getUpdates`; do not configure a webhook for the same bot while polling is enabled.
+## Telegram commands
 
-## LBank secrets (not used for live orders yet)
-- `LBANK_API_KEY`
-- `LBANK_API_SECRET`
+Send these commands in the configured HUB destination chat:
 
-Do not enable withdrawals. Never commit credentials.
+- `/start` or `/help`: command guide.
+- `/balance`: live Futures wallet equity, wallet balance, available balance, margin balance, and frozen amount by currency.
+- `/positions`: current LBank Futures positions, entry/mark prices, exchange SL/TP, unrealized PnL, and initial margin.
+- `/signals`: latest 20 received signals and their explicit lifecycle status.
+- `/report`: balance, positions, and signal ledger.
 
-## Operation
-GitHub Actions runs the Telegram listener every five minutes for a short polling window. It parses only new messages from the configured BTC-Log source, stores a durable local SQLite ledger in the runner workspace, and reports accepted/rejected signal details. For production-grade durable deduplication across ephemeral runners, configure a persistent database before enabling live trading.
+A BTC-Log signal is initially recorded as `received` / `not_submitted`. The bot does not claim that it was traded. TP/SL completion is not inferred from BTC-Log portfolio commentary; it must be reconciled against LBank order/position history before a signal can be marked `closed_tp` or `closed_sl`.
 
-## Safety
-- Live order placement is deliberately disabled.
-- The portfolio report (SL/TP touched) is informational only; LBank position state must be the source of truth before any close action.
-- Risk sizing uses entry-to-stop distance and reduces size for fee/slippage reserve.
-- No order is sent if required fields, contract mapping, account equity, or exchange constraints are missing.
+## GitHub Actions
+
+- `NEXUS Trade Hub Listener` runs every five minutes and can also be started manually.
+- Runs are serialized to prevent overlapping Telegram polling.
+- The SQLite ledger is restored/saved through GitHub Actions cache. This is best-effort persistence, not a guaranteed permanent database; cache eviction or GitHub cache failure can interrupt offset/history continuity. Do not enable live execution on this persistence layer.
+- Unit tests run before the listener starts.
+- `پاکسازی یک‌جای سوابق Actions` is a manual destructive action. It requires the exact confirmation string `DELETE_ALL_HISTORY`, deletes repository Actions artifacts and completed workflow runs, and cancels active runs. The cleanup run itself is preserved because GitHub does not allow a workflow to delete its own in-progress run; run cleanup again later to remove runs that were cancelled during the first pass.
+
+## Required repository Actions secrets
+
+- `TELEGRAM_BOT_TOKEN`: Telegram bot token.
+- `TELEGRAM_CHAT_ID`: destination chat ID for commands and notifications.
+- `BTC_LOG_CHAT_ID`: source BTC-Log channel/group ID.
+- `LBANK_API_KEY`: LBank V3 API key with Futures read/query permission.
+- `LBANK_API_SECRET`: matching LBank V3 secret.
+
+Add the bot to the BTC-Log source channel/group and grant it permission to receive channel posts. Do not configure a webhook for the same bot while this service uses `getUpdates` polling.
+
+For LBank API keys, use read-only/query permissions only. Never grant withdrawal permission. Do not expose credentials in commits or Telegram messages.
+
+## LBank API and live-trading gate
+
+The adapter follows LBank's V3 signed-request format and currently implements read-only Futures wallet balance and position queries. LBank's current V3 documentation states that order placement is beta-gated and may return `1710018` unless LBank enables endpoint access. In addition, BTC-Log symbols such as `PF_XBTUSD` are not automatically mapped to LBank V3 contract symbols. Contract metadata, quantity precision, minimum notional, account mode, margin mode, leverage, order placement, fill reconciliation, TP/SL closure classification, and end-to-end sandbox/live verification remain mandatory before any real order feature can be enabled.
+
+No order is sent by this repository. The `place_order` method intentionally fails closed.
+
+## Risk calculation
+
+The sizing module calculates a theoretical position size using entry-to-stop distance, a maximum 1% equity risk budget, and fee/slippage reserve. It does not submit an order or guarantee realized loss will remain within 1% (gaps, slippage, funding, liquidation, and execution constraints can change the result).
+
+## Local tests
+
+```bash
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
