@@ -1,20 +1,21 @@
-name: NEXUS FUTURES - Telegram Listener
+name: NEXUS TRADE HUB - Telegram Receiver
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
 
 permissions:
-  actions: write
-  contents: write
+  contents: read
+
+concurrency:
+  group: nexus-trade-hub-telegram-receiver
+  cancel-in-progress: false
 
 jobs:
-  telegram-listener:
-    name: telegram-listener
+  telegram-receiver:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
-    concurrency:
-      group: nexus-telegram-listener-v3
-      cancel-in-progress: false
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,12 +23,10 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Install Chromium for TradingView chart snapshots
-        run: python -m playwright install --with-deps chromium
-      - name: Listen for Telegram commands and button clicks
+      - name: Receive BTC-Log Telegram messages
         run: python telegram_controller.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          BTC_LOG_CHAT_ID: ${{ secrets.BTC_LOG_CHAT_ID }}
+          LISTENER_RUN_SECONDS: "240"
