@@ -421,6 +421,7 @@ def handle_command(text: str, store: SignalStore, lbank: LBankClient,
             "/order ORDER_ID — جزئیات سفارش\n"
             "/report — گزارش موجودی، پوزیشن‌ها و سیگنال‌ها\n"
             "/hl_balance — موجودی و پوزیشن‌های Hyperliquid (فقط خواندنی)\n"
+            "/hl_positions — پوزیشن‌های باز Hyperliquid (فقط خواندنی)\n"
             "/hl_orders — سفارش‌های باز Hyperliquid (فقط خواندنی)"
         )
     elif command in {"/balance", "/positions", "/signals", "/report", "/contracts", "/orders",
