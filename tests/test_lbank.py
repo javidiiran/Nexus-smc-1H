@@ -79,6 +79,13 @@ class LBankV3Tests(unittest.TestCase):
             "BTCUSDT",
         )
 
+    def test_mapping_rejects_wrong_base_asset_even_when_explicit(self):
+        instruments = [{"symbol": "ETHUSDT", "baseCoin": "ETH", "category": "linear",
+                        "status": "online", "state": 1}]
+        self.assertIsNone(
+            LBankClient.resolve_symbol("PF_XBTUSD", {"PF_XBTUSD": "ETHUSDT"}, instruments)
+        )
+
     def test_mapping_rejects_offline_contract(self):
         instruments = [{"symbol": "ETHUSDT", "category": "linear", "status": "offline", "state": 0}]
         self.assertIsNone(
