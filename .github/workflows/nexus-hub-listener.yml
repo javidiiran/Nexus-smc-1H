@@ -48,5 +48,7 @@ jobs:
           LBANK_API_KEY: ${{ secrets.LBANK_API_KEY }}
           LBANK_API_SECRET: ${{ secrets.LBANK_API_SECRET }}
           LBANK_SYMBOL_MAP: ${{ secrets.LBANK_SYMBOL_MAP }}
+          HL_ACCOUNT_ADDRESS: ${{ vars.HL_ACCOUNT_ADDRESS }}
+          HL_ENV: ${{ vars.HL_ENV || 'testnet' }}
           LISTENER_RUN_SECONDS: "240"
         run: python telegram_controller.py
